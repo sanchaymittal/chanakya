@@ -8,14 +8,16 @@ export async function runCommand(intent: string, opts: { skipReview?: boolean } 
   try {
     const result = await run(intent, { skipReview: opts.skipReview })
 
+    const icon = result.status === 'success' ? chalk.green('✓') : chalk.yellow('~')
     console.log(chalk.green(`\n✓ Run completed`))
-    console.log(chalk.dim(`  Run ID: ${result.runId}`))
+    console.log(chalk.dim(`  Run ID:      ${result.runId}`))
     console.log(chalk.dim(`  Final state: ${result.finalState}`))
-    console.log(chalk.dim(`  Tasks: ${result.tasks.length}`))
+    console.log(`  ${icon} Status: ${result.status}`)
+    console.log(chalk.dim(`  Summary: ${result.summary}`))
 
-    for (const task of result.tasks) {
-      const icon = task.status === 'success' ? chalk.green('✓') : chalk.red('✗')
-      console.log(`  ${icon} [${task.id.slice(0, 8)}] ${task.intent}`)
+    if (result.diff) {
+      console.log(chalk.dim(`\n--- diff ---`))
+      console.log(result.diff)
     }
 
     console.log()
