@@ -31,7 +31,6 @@ export class GeminiAgent implements CodingAgent {
 
     // Write per-workdir .gemini/settings.json so gemini-cli picks up our MCP server.
     // Merges with global ~/.gemini/settings.json to preserve auth and other servers.
-    // Uses mcp-remote (via npx) to bridge the StreamableHTTP MCP server.
     if (workdir) {
       const geminiDir = path.join(workdir, '.gemini')
       fs.mkdirSync(geminiDir, { recursive: true })
