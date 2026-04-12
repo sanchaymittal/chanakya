@@ -1,0 +1,5 @@
+.worktrees/
+.chanakya/
+node_modules/
+dist/
+*.js.map
