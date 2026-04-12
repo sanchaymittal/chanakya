@@ -39,7 +39,9 @@ export class Harness {
     }
 
     const errChunks: Buffer[] = []
-    proc.stderr?.on('data', (chunk: Buffer) => errChunks.push(chunk))
+    proc.stderr?.on('data', (chunk: Buffer) => {
+      if (errChunks.length < 10) errChunks.push(chunk) // cap ~5KB
+    })
 
     // Wait for completion or process exit (no timeout)
     const { reason } = await this._waitForSignal(session, proc)
