@@ -26,20 +26,25 @@ export class ObserverServer {
           return
         }
 
-        const state = this.getState()
-        const body = JSON.stringify({
-          runId: this.runId,
-          status: state.status,
-          tasks: state.tasks.map(t => ({
-            taskId: t.taskId,
-            name: t.name,
-            status: t.status,
-            dependsOn: t.dependsOn,
-            ...(t.summary !== undefined ? { summary: t.summary } : {}),
-          })),
-        })
-        res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(body)
+        try {
+          const state = this.getState()
+          const body = JSON.stringify({
+            runId: this.runId,
+            status: state.status,
+            tasks: state.tasks.map(t => ({
+              taskId: t.taskId,
+              name: t.name,
+              status: t.status,
+              dependsOn: t.dependsOn,
+              ...(t.summary !== undefined ? { summary: t.summary } : {}),
+            })),
+          })
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(body)
+        } catch {
+          res.writeHead(500)
+          res.end()
+        }
       })
 
       server.listen(0, '127.0.0.1', () => {
@@ -48,10 +53,14 @@ export class ObserverServer {
         this._url = `http://127.0.0.1:${this._port}`
         this._server = server
 
-        // Write discovery file
-        const urlFile = path.join(process.cwd(), '.chanakya', 'runs', this.runId, 'observer-url')
-        fs.mkdirSync(path.dirname(urlFile), { recursive: true })
-        fs.writeFileSync(urlFile, this._url, 'utf8')
+        try {
+          const urlFile = path.join(process.cwd(), '.chanakya', 'runs', this.runId, 'observer-url')
+          fs.mkdirSync(path.dirname(urlFile), { recursive: true })
+          fs.writeFileSync(urlFile, this._url, 'utf8')
+        } catch (err) {
+          server.close(() => reject(err))
+          return
+        }
 
         resolve()
       })
