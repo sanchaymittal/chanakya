@@ -78,7 +78,7 @@ export class ToolRegistry {
             type: 'object',
             properties: {
               question: { type: 'string', description: 'Natural language question about the codebase' },
-              files: { type: 'string', description: 'Comma-separated list of relevant file paths' },
+              files: { type: 'string', description: 'JSON array of file paths, e.g. ["src/foo.ts","src/bar.ts"]' },
             },
             required: ['question'],
           },

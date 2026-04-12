@@ -56,12 +56,17 @@ export class RunCoordinator {
   }
 
   private async _selectAgent(type: string, model?: string): Promise<CodingAgent> {
-    if (type === 'gemini' || type === 'auto') {
+    if (type === 'gemini') {
       const g = new GeminiAgent(model)
       if (await g.available()) return g
-    }
-    if (type === 'claude-code' || type === 'auto') {
+    } else if (type === 'claude-code') {
       const c = new ClaudeAgent(model)
+      if (await c.available()) return c
+    } else {
+      // auto: try gemini first (no model override), then claude
+      const g = new GeminiAgent()
+      if (await g.available()) return g
+      const c = new ClaudeAgent()
       if (await c.available()) return c
     }
     throw new Error(

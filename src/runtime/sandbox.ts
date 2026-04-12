@@ -1,4 +1,4 @@
-import { execSync } from 'child_process'
+import { execSync, execFileSync } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 
@@ -25,8 +25,8 @@ export class Sandbox {
   }
 
   async commitAll(message: string): Promise<void> {
-    execSync('git add -A', { cwd: this.root, stdio: 'pipe' })
-    execSync(`git commit -m "${message}" --allow-empty`, { cwd: this.root, stdio: 'pipe' })
+    execFileSync('git', ['add', '-A'], { cwd: this.root, stdio: 'pipe' })
+    execFileSync('git', ['commit', '-m', message, '--allow-empty'], { cwd: this.root, stdio: 'pipe' })
   }
 
   async remove(): Promise<void> {

@@ -2,15 +2,27 @@ import fs from 'fs'
 import path from 'path'
 import type { ToolFn } from './index'
 
-function isSafe(sandboxRoot: string, resolved: string): boolean {
-  return resolved.startsWith(path.resolve(sandboxRoot) + path.sep) ||
-    resolved === path.resolve(sandboxRoot)
+function safeResolve(sandboxRoot: string, relPath: string): string | null {
+  const sandboxReal = fs.realpathSync(path.resolve(sandboxRoot))
+  const resolved = path.resolve(sandboxRoot, relPath)
+  // For existing paths, resolve symlinks
+  let realResolved: string
+  try {
+    realResolved = fs.realpathSync(resolved)
+  } catch {
+    // File doesn't exist — check resolved path (no symlink to follow)
+    realResolved = resolved
+  }
+  if (!realResolved.startsWith(sandboxReal + path.sep) && realResolved !== sandboxReal) {
+    return null  // escapes sandbox
+  }
+  return resolved  // return original resolved (not symlink target, for use in readFileSync)
 }
 
 export const readFile: ToolFn = async (input, ctx) => {
   const { path: relPath } = input as { path: string }
-  const resolved = path.resolve(ctx.sandboxRoot, relPath)
-  if (!isSafe(ctx.sandboxRoot, resolved)) {
+  const resolved = safeResolve(ctx.sandboxRoot, relPath)
+  if (!resolved) {
     return `Error: path "${relPath}" escapes the sandbox`
   }
   try {

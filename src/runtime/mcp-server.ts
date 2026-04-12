@@ -64,12 +64,12 @@ export class ChanakayMCPServer {
       if (!transport) {
         transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
-          onsessioninitialized: (id) => { this._transports.set(id, transport!) },
+          onsessioninitialized: (id) => {
+            this._transports.set(id, transport!)
+            transport!.onclose = () => { this._transports.delete(id) }
+          },
         })
         await this._mcpServer.connect(transport)
-        transport.onclose = () => {
-          if (sessionId) this._transports.delete(sessionId)
-        }
       }
 
       await transport.handleRequest(req, res, body)

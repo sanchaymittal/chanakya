@@ -23,7 +23,13 @@ export class Harness {
     session.append('agent_started', { agent: agent.name, mcpUrl: url, ts: new Date().toISOString() })
 
     // Spawn agent subprocess
-    const proc = await agent.start(session.sessionId, url, intent)
+    let proc: import('child_process').ChildProcess
+    try {
+      proc = await agent.start(session.sessionId, url, intent)
+    } catch (err) {
+      await mcpServer.stop().catch(() => {})
+      throw err
+    }
 
     const errChunks: Buffer[] = []
     proc.stderr?.on('data', (chunk: Buffer) => errChunks.push(chunk))
