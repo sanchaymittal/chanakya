@@ -32,7 +32,7 @@ export class Harness {
     // Spawn agent subprocess
     let proc: import('child_process').ChildProcess
     try {
-      proc = await agent.start(session.sessionId, url, intent)
+      proc = await agent.start(session.sessionId, url, intent, sandbox.root)
     } catch (err) {
       await mcpServer.stop().catch(() => {})
       throw err

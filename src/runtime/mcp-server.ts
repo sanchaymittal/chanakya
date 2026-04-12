@@ -58,7 +58,8 @@ export class ChanakayMCPServer {
     const sessionId = req.headers['mcp-session-id'] as string | undefined
 
     if (req.method === 'POST' && url === '/mcp') {
-      const body = await readBody(req)
+      const rawBody = await readBody(req)
+      const parsedBody = rawBody ? JSON.parse(rawBody) : undefined
       let transport = sessionId ? this._transports.get(sessionId) : undefined
 
       if (!transport) {
@@ -72,7 +73,7 @@ export class ChanakayMCPServer {
         await this._mcpServer.connect(transport)
       }
 
-      await transport.handleRequest(req, res, body)
+      await transport.handleRequest(req, res, parsedBody)
     } else if ((req.method === 'GET' || req.method === 'DELETE') && url === '/mcp') {
       const transport = sessionId ? this._transports.get(sessionId) : undefined
       if (!transport) {

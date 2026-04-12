@@ -7,7 +7,8 @@ const WORKTREES_BASE = path.resolve('.chanakya/worktrees')
 export class Sandbox {
   constructor(
     public readonly root: string,
-    public readonly branch: string = ''
+    public readonly branch: string = '',
+    private readonly baseBranch: string = 'main'
   ) {}
 
   static async create(runId: string, taskId: string, baseBranch = 'main'): Promise<Sandbox> {
@@ -15,13 +16,17 @@ export class Sandbox {
     const branch = `chanakya/${runId}/${taskId}`
     fs.mkdirSync(WORKTREES_BASE, { recursive: true })
     execSync(`git worktree add "${root}" -b "${branch}" "${baseBranch}"`, { stdio: 'pipe' })
-    return new Sandbox(root, branch)
+    return new Sandbox(root, branch, baseBranch)
   }
 
   async diffSinceBase(): Promise<string> {
     try {
       execSync('git add -A', { cwd: this.root, stdio: 'pipe' })
-      return execSync('git diff --cached', { cwd: this.root, stdio: 'pipe' }).toString('utf8')
+      // Staged changes (task sandbox before commit)
+      const staged = execSync('git diff --cached', { cwd: this.root, stdio: 'pipe' }).toString('utf8')
+      if (staged) return staged
+      // Committed changes (coordinator sandbox after merge)
+      return execFileSync('git', ['diff', `${this.baseBranch}...HEAD`], { cwd: this.root, stdio: 'pipe' }).toString('utf8')
     } catch {
       return ''
     }

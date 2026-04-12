@@ -4,14 +4,15 @@ import path from 'path'
 import type { RunState } from '../types/state'
 import type { TaskNode, TaskStatus } from '../types/task'
 
-const DB_PATH = path.resolve('.chanakya/db/chanakya.db')
-
 let _db: Database.Database | null = null
 
 function getDb(): Database.Database {
   if (!_db) {
-    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true })
-    _db = new Database(DB_PATH)
+    const dbPath = process.env.CHANAKYA_DB_PATH ?? path.resolve('.chanakya/db/chanakya.db')
+    if (dbPath !== ':memory:') {
+      fs.mkdirSync(path.dirname(dbPath), { recursive: true })
+    }
+    _db = new Database(dbPath)
     _db.pragma('journal_mode = WAL')
     initSchema(_db)
   }

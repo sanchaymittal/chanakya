@@ -16,8 +16,8 @@ export class ClaudeAgent implements CodingAgent {
     }
   }
 
-  async start(sessionId: string, mcpUrl: string, intent: string): Promise<ChildProcess> {
-    const systemPrompt = [
+  async start(sessionId: string, mcpUrl: string, intent: string, _workdir?: string): Promise<ChildProcess> {
+    const prompt = [
       `You are a coding agent. Session ID: ${sessionId}`,
       'Rules:',
       '- Use MCP tools to read and write files. Do NOT write files directly.',
@@ -26,9 +26,23 @@ export class ClaudeAgent implements CodingAgent {
       `Task: ${intent}`,
     ].join('\n')
 
-    // NOTE: Verify exact flag with `claude --help` before running integration tests.
-    // Common variants: --mcp-url <url>, --mcp <url>
-    return spawn('claude', ['--mcp-url', mcpUrl, '-p', systemPrompt], {
+    // --mcp-config accepts an inline JSON string configuring MCP servers.
+    // mcp-remote bridges the StreamableHTTP MCP server to the stdio transport claude expects.
+    const mcpConfig = JSON.stringify({
+      mcpServers: {
+        chanakya: {
+          command: 'npx',
+          args: ['-y', 'mcp-remote', `${mcpUrl}/mcp`, '--allow-http', '--transport', 'http-only'],
+        },
+      },
+    })
+
+    return spawn('claude', [
+      '--model', this.model,
+      '--mcp-config', mcpConfig,
+      '--dangerously-skip-permissions',
+      '-p', prompt,
+    ], {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env },
     })

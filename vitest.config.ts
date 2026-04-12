@@ -6,6 +6,9 @@ export default defineConfig({
     environment: 'node',
     testTimeout: 90000,
     hookTimeout: 30000,
+    env: {
+      CHANAKYA_DB_PATH: ':memory:',
+    },
     exclude: [
       '**/node_modules/**',
       '**/.worktrees/**',
