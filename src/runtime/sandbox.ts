@@ -5,14 +5,17 @@ import path from 'path'
 const WORKTREES_BASE = path.resolve('.chanakya/worktrees')
 
 export class Sandbox {
-  constructor(public readonly root: string) {}
+  constructor(
+    public readonly root: string,
+    public readonly branch: string = ''
+  ) {}
 
   static async create(runId: string, taskId: string, baseBranch = 'main'): Promise<Sandbox> {
     const root = path.join(WORKTREES_BASE, `${runId}-${taskId}`)
     const branch = `chanakya/${runId}/${taskId}`
     fs.mkdirSync(WORKTREES_BASE, { recursive: true })
     execSync(`git worktree add "${root}" -b "${branch}" "${baseBranch}"`, { stdio: 'pipe' })
-    return new Sandbox(root)
+    return new Sandbox(root, branch)
   }
 
   async diffSinceBase(): Promise<string> {

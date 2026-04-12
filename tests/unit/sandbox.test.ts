@@ -27,4 +27,11 @@ describe('Sandbox', () => {
     const diff = await sandbox.diffSinceBase()
     expect(diff).toContain('new-file.txt')
   })
+
+  it('Sandbox.create exposes branch property matching chanakya/<runId>/<taskId>', async () => {
+    const runId = 'branchtest-run'
+    const taskId = 'branchtest-task'
+    sandbox = await Sandbox.create(runId, taskId)
+    expect(sandbox.branch).toBe(`chanakya/${runId}/${taskId}`)
+  })
 })
