@@ -41,4 +41,28 @@ describe('Session', () => {
     expect(types).toContain('evt_a')
     expect(types).toContain('evt_b')
   })
+
+  it('markFailed sets isFailed=true and stores reason', () => {
+    const s = new Session('run-fail', 'task-fail')
+    s.markFailed('agent crashed')
+    expect(s.isComplete()).toBe(true)
+    expect(s.isFailed()).toBe(true)
+    expect(s.failureReason).toBe('agent crashed')
+  })
+
+  it('markComplete does not set isFailed', () => {
+    const s = new Session('run-ok', 'task-ok')
+    s.markComplete('all done')
+    expect(s.isFailed()).toBe(false)
+    expect(s.failureReason).toBe('')
+  })
+
+  it('markFailed appends task_failed event to JSONL', () => {
+    const s = new Session('run-fail-evt', 'task-1')
+    s.markFailed('boom')
+    const evts = s.events()
+    const failEvt = evts.find(e => e.type === 'task_failed')
+    expect(failEvt).toBeDefined()
+    expect((failEvt!.payload as { reason: string }).reason).toBe('boom')
+  })
 })

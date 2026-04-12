@@ -16,6 +16,8 @@ export class Session {
 
   private _complete = false
   private _summary = ''
+  private _failed = false
+  private _failureReason = ''
 
   constructor(
     readonly runId: string,
@@ -43,12 +45,27 @@ export class Session {
     this.append('task_complete', { taskId: this.taskId, summary })
   }
 
+  markFailed(reason: string): void {
+    this._complete = true
+    this._failed = true
+    this._failureReason = reason
+    this.append('task_failed', { reason, ts: new Date().toISOString() })
+  }
+
   isComplete(): boolean {
     return this._complete
   }
 
+  isFailed(): boolean {
+    return this._failed
+  }
+
   get completionSummary(): string {
     return this._summary
+  }
+
+  get failureReason(): string {
+    return this._failureReason
   }
 
   events(): SessionEvent[] {
