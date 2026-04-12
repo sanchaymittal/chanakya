@@ -1,0 +1,129 @@
+import Database from 'better-sqlite3'
+import fs from 'fs'
+import path from 'path'
+import type { RunState } from '../types/state'
+
+const DB_PATH = path.resolve('.chanakya/db/chanakya.db')
+
+let _db: Database.Database | null = null
+
+function getDb(): Database.Database {
+  if (!_db) {
+    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true })
+    _db = new Database(DB_PATH)
+    _db.pragma('journal_mode = WAL')
+    initSchema(_db)
+  }
+  return _db
+}
+
+function initSchema(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS runs (
+      id TEXT PRIMARY KEY,
+      state TEXT NOT NULL,
+      intent TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS tasks (
+      id TEXT PRIMARY KEY,
+      run_id TEXT NOT NULL,
+      state TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'implementer',
+      cost_tokens INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (run_id) REFERENCES runs(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      ts TEXT NOT NULL,
+      FOREIGN KEY (run_id) REFERENCES runs(id)
+    );
+  `)
+}
+
+export interface RunRow {
+  id: string
+  state: RunState
+  intent: string
+  created_at: string
+  updated_at: string
+}
+
+export interface TaskRow {
+  id: string
+  run_id: string
+  state: string
+  role: string
+  cost_tokens: number
+  created_at: string
+}
+
+export function createRun(id: string, intent: string): void {
+  const now = new Date().toISOString()
+  getDb()
+    .prepare('INSERT INTO runs (id, state, intent, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+    .run(id, 'queued', intent, now, now)
+}
+
+export function updateRunState(id: string, state: RunState): void {
+  getDb()
+    .prepare('UPDATE runs SET state = ?, updated_at = ? WHERE id = ?')
+    .run(state, new Date().toISOString(), id)
+}
+
+export function getRun(id: string): RunRow | undefined {
+  return getDb().prepare('SELECT * FROM runs WHERE id = ?').get(id) as RunRow | undefined
+}
+
+export function listRuns(): RunRow[] {
+  return getDb().prepare('SELECT * FROM runs ORDER BY created_at DESC').all() as RunRow[]
+}
+
+export function createTask(taskId: string, runId: string, role: string): void {
+  const now = new Date().toISOString()
+  getDb()
+    .prepare('INSERT INTO tasks (id, run_id, state, role, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(taskId, runId, 'pending', role, now)
+}
+
+export function updateTaskState(taskId: string, state: string, costTokens?: number): void {
+  if (costTokens !== undefined) {
+    getDb()
+      .prepare('UPDATE tasks SET state = ?, cost_tokens = ? WHERE id = ?')
+      .run(state, costTokens, taskId)
+  } else {
+    getDb()
+      .prepare('UPDATE tasks SET state = ? WHERE id = ?')
+      .run(state, taskId)
+  }
+}
+
+export function getRunTasks(runId: string): TaskRow[] {
+  return getDb().prepare('SELECT * FROM tasks WHERE run_id = ? ORDER BY created_at').all(runId) as TaskRow[]
+}
+
+export function appendEvent(runId: string, type: string, payload: unknown): void {
+  getDb()
+    .prepare('INSERT INTO events (run_id, type, payload, ts) VALUES (?, ?, ?, ?)')
+    .run(runId, type, JSON.stringify(payload), new Date().toISOString())
+}
+
+export function getRunEvents(runId: string, limit = 100): Array<{ id: number; run_id: string; type: string; payload: string; ts: string }> {
+  return getDb()
+    .prepare('SELECT * FROM events WHERE run_id = ? ORDER BY ts DESC LIMIT ?')
+    .all(runId, limit) as Array<{ id: number; run_id: string; type: string; payload: string; ts: string }>
+}
+
+export function closeDb(): void {
+  if (_db) {
+    _db.close()
+    _db = null
+  }
+}
