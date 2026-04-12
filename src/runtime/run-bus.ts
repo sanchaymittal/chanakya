@@ -14,9 +14,8 @@ export class RunBus extends EventEmitter {
   }
 
   emitTask(event: BusEvent, taskId: string, payload: Record<string, unknown> = {}): void {
-    // SQLite FIRST — source of truth
+    // SQLite FIRST (better-sqlite3 is synchronous — write is durable before emit fires)
     appendEvent(this.runId, event, { taskId, ...payload })
-    // Then notify listeners
     this.emit(event, taskId, payload)
   }
 }
