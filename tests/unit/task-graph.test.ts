@@ -94,25 +94,14 @@ describe('TaskGraph', () => {
     expect(() => g.add(id, spec('selfref'), [id])).toThrow(TaskGraphCycleError)
   })
 
-  it('throws TaskGraphCycleError on transitive cycle (A→B, B→A)', () => {
-    // Since add() only adds NEW nodes, a true transitive cycle (A→B→A) can only
-    // happen when the new node's taskId is passed as a dep of an existing node,
-    // which isn't possible via add(). The real transitive cycle is:
-    // add A (no deps), add B (deps=[A]), add C (deps=[B]) — all fine.
-    // A cycle would require re-adding A with dep=[C], which isn't supported.
-    // So the only testable cycle from outside is self-reference.
-    // We verify that valid chains don't throw, and self-reference does.
+  it('throws TaskGraphCycleError on transitive cycle via forward reference (A→B, B→A)', () => {
     const g = new TaskGraph()
     const a = uuidv4()
     const b = uuidv4()
-    const c = uuidv4()
-    g.add(a, spec('na'), [])
-    g.add(b, spec('nb'), [a])
-    // Adding c with dep on b is fine — no cycle
-    expect(() => g.add(c, spec('nc'), [b])).not.toThrow()
-    // Self-reference always throws
-    const selfId = uuidv4()
-    expect(() => g.add(selfId, spec('selfref2'), [selfId])).toThrow(TaskGraphCycleError)
+    // A declares dep on B (forward ref — B not in graph yet). Fine.
+    g.add(a, spec('na'), [b])
+    // B declares dep on A — creates A→B→A cycle. Must throw.
+    expect(() => g.add(b, spec('nb'), [a])).toThrow(TaskGraphCycleError)
   })
 
   it('throws TaskGraphDuplicateNameError on duplicate name', () => {
