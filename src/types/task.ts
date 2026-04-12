@@ -35,3 +35,5 @@ export interface ContextPacket {
   taskId: string
   taskIntent: string
 }
+
+export type RunState = 'running' | 'completed' | 'failed'
