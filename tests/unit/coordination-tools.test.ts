@@ -128,3 +128,24 @@ describe('register_task', () => {
     expect(row?.status).toBe('ready')
   })
 })
+
+describe('task_failed tool', () => {
+  it('calls session.markFailed with the given reason', async () => {
+    const { taskFailed } = await import('../../src/tools/task-failed')
+    const { Session } = await import('../../src/runtime/session')
+    const session = new Session(uuidv4(), uuidv4())
+    const ctx = { sandboxRoot: '/tmp', session }
+    await taskFailed({ reason: 'I give up' }, ctx)
+    expect(session.isFailed()).toBe(true)
+    expect(session.failureReason).toBe('I give up')
+    expect(session.isComplete()).toBe(true)
+  })
+
+  it('returns { ok: true }', async () => {
+    const { taskFailed } = await import('../../src/tools/task-failed')
+    const { Session } = await import('../../src/runtime/session')
+    const session = new Session(uuidv4(), uuidv4())
+    const result = await taskFailed({ reason: 'oops' }, { sandboxRoot: '/tmp', session })
+    expect(JSON.parse(result).ok).toBe(true)
+  })
+})
