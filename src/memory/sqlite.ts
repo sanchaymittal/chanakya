@@ -179,7 +179,7 @@ export function updateDagTaskStatus(
   status: TaskStatus,
   extra: { diff?: string; summary?: string; failureReason?: string } = {}
 ): void {
-  getDb()
+  const result = getDb()
     .prepare(`
       UPDATE dag_tasks
       SET status = ?, diff = COALESCE(?, diff), summary = COALESCE(?, summary),
@@ -194,6 +194,7 @@ export function updateDagTaskStatus(
       Date.now(),
       taskId,
     )
+  if (result.changes === 0) throw new Error(`updateDagTaskStatus: task not found: ${taskId}`)
 }
 
 function rowToTaskNode(row: Record<string, unknown>): TaskNode {
@@ -204,6 +205,7 @@ function rowToTaskNode(row: Record<string, unknown>): TaskNode {
       name: row.name as string,
       intent: row.intent as string,
       scope: row.scope ? JSON.parse(row.scope as string) : undefined,
+      // agent values are only written by insertDagTask which enforces the union at compile time
       agent: row.agent as TaskNode['spec']['agent'],
       model: row.model as string | undefined,
     },
