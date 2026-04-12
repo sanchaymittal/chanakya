@@ -25,6 +25,7 @@ Success criterion: an integration test where a stub root agent registers two sub
 - `ToolRegistry` coordination-aware assembly
 - `Harness` context packet for subtask agents
 - Sandbox merge with conflict handling
+- `ObserverServer` — read-only HTTP server for external run visibility
 - Unit + integration tests (stub agents, no real LLM)
 
 **Out of scope:**
@@ -299,6 +300,44 @@ Reads from the target session's JSONL file. Any agent can read any session withi
 
 ---
 
+## ObserverServer
+
+A lightweight read-only HTTP server started by RunCoordinator when a run begins. Allows any external agent, tool, or human to observe the live state of a run without needing internal MCP access.
+
+```typescript
+class ObserverServer {
+  readonly port: number
+  readonly url: string   // http://127.0.0.1:<port>
+
+  start(): Promise<void>
+  stop(): Promise<void>
+}
+```
+
+**Single endpoint:**
+```
+GET /
+→ {
+    runId: string,
+    status: RunState,
+    tasks: Array<{
+      taskId: string,
+      name: string,
+      status: TaskStatus,
+      dependsOn: string[],
+      summary?: string
+    }>
+  }
+```
+
+**Discovery:** When RunCoordinator starts the observer, it writes the URL to `.chanakya/runs/<runId>/observer-url`. Any process on the same machine can read this file to find the endpoint. Agents can call it via `run_command("curl http://127.0.0.1:<port>/")`.
+
+**Lifecycle:** Started at run begin, stopped when `RunCoordinator.execute()` resolves (success or failure). Read-only — no state mutations via this server.
+
+**Out of scope for Phase 5:** `launch_run`, authentication, remote access, streaming/SSE.
+
+---
+
 ## SQLite Schema Addition
 
 ```sql
@@ -391,6 +430,7 @@ No timeouts. Agent liveness is determined by process exit only.
 src/types/task.ts                    — TaskStatus, TaskSpec, TaskNode types
 src/runtime/run-bus.ts
 src/runtime/task-graph.ts
+src/runtime/observer-server.ts
 src/tools/register-task.ts
 src/tools/task-failed.ts
 src/tools/get-task-status.ts
