@@ -6,5 +6,11 @@ export default defineConfig({
     environment: 'node',
     testTimeout: 90000,
     hookTimeout: 30000,
+    exclude: [
+      '**/node_modules/**',
+      '**/.worktrees/**',
+      '**/.chanakya/**',
+      '**/dist/**',
+    ],
   },
 })
