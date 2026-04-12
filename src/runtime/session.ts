@@ -49,7 +49,7 @@ export class Session {
     this._complete = true
     this._failed = true
     this._failureReason = reason
-    this.append('task_failed', { reason, ts: new Date().toISOString() })
+    this.append('task_failed', { reason })
   }
 
   isComplete(): boolean {
