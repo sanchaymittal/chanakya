@@ -14,6 +14,7 @@ export default defineConfig({
       '**/.worktrees/**',
       '**/.chanakya/**',
       '**/dist/**',
+      '**/spawn-claude.test.ts',
     ],
   },
 })
