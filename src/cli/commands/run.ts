@@ -1,12 +1,12 @@
 import chalk from 'chalk'
 import { run } from '../../core/orchestrator'
 
-export async function runCommand(intent: string, opts: { skipReview?: boolean } = {}): Promise<void> {
+export async function runCommand(intent: string, opts: { skipReview?: boolean; agent?: 'claude-code' | 'gemini' | 'auto'; model?: string } = {}): Promise<void> {
   console.log(chalk.cyan(`\nChanakya › Starting run for intent:`))
   console.log(chalk.white(`  "${intent}"\n`))
 
   try {
-    const result = await run(intent, { skipReview: opts.skipReview })
+    const result = await run(intent, { skipReview: opts.skipReview, agent: opts.agent, model: opts.model })
 
     const icon = result.status === 'success' ? chalk.green('✓') : chalk.yellow('~')
     console.log(chalk.green(`\n✓ Run completed`))

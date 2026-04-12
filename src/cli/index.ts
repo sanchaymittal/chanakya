@@ -15,8 +15,11 @@ program
   .command('run <intent>')
   .description('Execute a run for the given intent')
   .option('--skip-review', 'Skip the review phase', false)
-  .action(async (intent: string, opts: { skipReview: boolean }) => {
-    await runCommand(intent, { skipReview: opts.skipReview })
+  .option('--agent <type>', 'Agent to use: claude-code, gemini, auto (default: auto)')
+  .option('--model <name>', 'Model override for the selected agent')
+  .action(async (intent: string, opts: { skipReview: boolean; agent?: string; model?: string }) => {
+    const agent = opts.agent as 'claude-code' | 'gemini' | 'auto' | undefined
+    await runCommand(intent, { skipReview: opts.skipReview, agent, model: opts.model })
   })
 
 program
