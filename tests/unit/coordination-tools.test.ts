@@ -254,3 +254,34 @@ describe('session_read', () => {
     expect(result.events).toEqual([])
   })
 })
+
+import { ToolRegistry } from '../../src/runtime/tool-registry'
+import { Sandbox } from '../../src/runtime/sandbox'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+
+describe('ToolRegistry.assembleWithCoordination', () => {
+  it('produces a ToolSet with 12 tools including all coordination tools', () => {
+    const runId7 = uuidv4()
+    const session7 = new Session(runId7, uuidv4())
+    const bus7 = new RunBus(runId7)
+    const graph7 = new TaskGraph()
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chanakya-tool-'))
+    const fakeSandbox = new Sandbox(tmpDir, 'fake/branch')
+
+    const toolset = ToolRegistry.assembleWithCoordination(fakeSandbox, session7, bus7, graph7, runId7)
+    const names = toolset.definitions().map(d => d.name)
+
+    const expected = [
+      'read_file', 'write_file', 'run_command', 'git_diff', 'graphify_query', 'task_complete',
+      'register_task', 'task_failed', 'get_task_status', 'get_task_result', 'get_run_graph', 'session_read',
+    ]
+    for (const name of expected) {
+      expect(names).toContain(name)
+    }
+    expect(names.length).toBe(12)
+
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  })
+})
