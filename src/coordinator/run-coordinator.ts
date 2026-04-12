@@ -7,6 +7,7 @@ import { GeminiAgent } from '../agents/gemini-agent'
 import { ClaudeAgent } from '../agents/claude-agent'
 import type { CodingAgent } from '../agents/index'
 import type { WorkOutput } from '../types/artifacts'
+import type { ContextPacket } from '../types/task'
 
 export interface RunCoordinatorOptions {
   intent: string
@@ -40,7 +41,13 @@ export class RunCoordinator {
     const harness = new Harness()
     let output: WorkOutput
     try {
-      output = await harness.run(agent, intent, toolset, session, sandbox)
+      const contextPacket: ContextPacket = {
+        runGoal: intent,
+        taskName: 'root',
+        taskId: 'root',
+        taskIntent: intent,
+      }
+      output = await harness.run(agent, toolset, session, sandbox, contextPacket)
     } finally {
       // Always clean up the worktree
       await sandbox.remove().catch(() => { /* best-effort */ })
