@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import fs from 'fs'
 import path from 'path'
 import type { RunState } from '../types/state'
+import type { TaskNode, TaskStatus } from '../types/task'
 
 const DB_PATH = path.resolve('.chanakya/db/chanakya.db')
 
@@ -45,6 +46,25 @@ function initSchema(db: Database.Database): void {
       ts TEXT NOT NULL,
       FOREIGN KEY (run_id) REFERENCES runs(id)
     );
+
+    CREATE TABLE IF NOT EXISTS dag_tasks (
+      task_id        TEXT    PRIMARY KEY,
+      run_id         TEXT    NOT NULL,
+      name           TEXT    NOT NULL,
+      intent         TEXT    NOT NULL,
+      scope          TEXT,
+      agent          TEXT,
+      model          TEXT,
+      depends_on     TEXT    NOT NULL DEFAULT '[]',
+      status         TEXT    NOT NULL DEFAULT 'pending',
+      diff           TEXT,
+      summary        TEXT,
+      failure_reason TEXT,
+      created_at     INTEGER NOT NULL,
+      updated_at     INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_dag_tasks_run_id ON dag_tasks(run_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_dag_tasks_run_name ON dag_tasks(run_id, name);
   `)
 }
 
@@ -126,4 +146,94 @@ export function closeDb(): void {
     _db.close()
     _db = null
   }
+}
+
+export function insertDagTask(task: TaskNode, runId: string): void {
+  getDb()
+    .prepare(`
+      INSERT INTO dag_tasks
+        (task_id, run_id, name, intent, scope, agent, model, depends_on,
+         status, diff, summary, failure_reason, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    .run(
+      task.taskId,
+      runId,
+      task.name,
+      task.spec.intent,
+      task.spec.scope ? JSON.stringify(task.spec.scope) : null,
+      task.spec.agent ?? null,
+      task.spec.model ?? null,
+      JSON.stringify(task.dependsOn),
+      task.status,
+      task.diff ?? null,
+      task.summary ?? null,
+      task.failureReason ?? null,
+      task.createdAt,
+      task.updatedAt,
+    )
+}
+
+export function updateDagTaskStatus(
+  taskId: string,
+  status: TaskStatus,
+  extra: { diff?: string; summary?: string; failureReason?: string } = {}
+): void {
+  getDb()
+    .prepare(`
+      UPDATE dag_tasks
+      SET status = ?, diff = COALESCE(?, diff), summary = COALESCE(?, summary),
+          failure_reason = COALESCE(?, failure_reason), updated_at = ?
+      WHERE task_id = ?
+    `)
+    .run(
+      status,
+      extra.diff ?? null,
+      extra.summary ?? null,
+      extra.failureReason ?? null,
+      Date.now(),
+      taskId,
+    )
+}
+
+function rowToTaskNode(row: Record<string, unknown>): TaskNode {
+  return {
+    taskId: row.task_id as string,
+    name: row.name as string,
+    spec: {
+      name: row.name as string,
+      intent: row.intent as string,
+      scope: row.scope ? JSON.parse(row.scope as string) : undefined,
+      agent: row.agent as TaskNode['spec']['agent'],
+      model: row.model as string | undefined,
+    },
+    dependsOn: JSON.parse(row.depends_on as string),
+    status: row.status as TaskStatus,
+    diff: (row.diff as string | null) ?? undefined,
+    summary: (row.summary as string | null) ?? undefined,
+    failureReason: (row.failure_reason as string | null) ?? undefined,
+    createdAt: row.created_at as number,
+    updatedAt: row.updated_at as number,
+  }
+}
+
+export function getDagTaskById(taskId: string): TaskNode | undefined {
+  const row = getDb()
+    .prepare('SELECT * FROM dag_tasks WHERE task_id = ?')
+    .get(taskId) as Record<string, unknown> | undefined
+  return row ? rowToTaskNode(row) : undefined
+}
+
+export function getDagTaskByName(runId: string, name: string): TaskNode | undefined {
+  const row = getDb()
+    .prepare('SELECT * FROM dag_tasks WHERE run_id = ? AND name = ?')
+    .get(runId, name) as Record<string, unknown> | undefined
+  return row ? rowToTaskNode(row) : undefined
+}
+
+export function getDagTasksByRun(runId: string): TaskNode[] {
+  const rows = getDb()
+    .prepare('SELECT * FROM dag_tasks WHERE run_id = ? ORDER BY created_at')
+    .all(runId) as Record<string, unknown>[]
+  return rows.map(rowToTaskNode)
 }
