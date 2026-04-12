@@ -125,5 +125,6 @@ describe('register_task', () => {
     const row = getDagTaskById(taskId)
     expect(row).toBeDefined()
     expect(row?.name).toBe('persisted')
+    expect(row?.status).toBe('ready')
   })
 })

@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid'
-import { insertDagTask, updateDagTaskStatus } from '../memory/sqlite'
+import { insertDagTask } from '../memory/sqlite'
 import { TaskGraphCycleError, TaskGraphDuplicateNameError } from '../runtime/task-graph'
 import type { ToolFn } from './index'
 import type { RunBus } from '../runtime/run-bus'
@@ -35,21 +35,23 @@ export function makeRegisterTask(bus: RunBus, graph: TaskGraph, runId: string): 
       throw err
     }
 
-    // Write to SQLite FIRST (source of truth)
+    // Evaluate readiness BEFORE persisting (SQLite gets the final status from the start)
+    const isReady = resolvedDeps.length === 0 || graph.depsCompleted(taskId)
+    const newStatus = isReady ? 'ready' : 'blocked'
+
+    // Transition in-memory graph
+    graph.transition(taskId, newStatus)
+
+    // Write to SQLite with final status (source of truth, written once)
     const now = Date.now()
+    // Safe: graph.add() guarantees node exists
     const node: TaskNode = graph.get(taskId)!
     insertDagTask({ ...node, createdAt: now, updatedAt: now }, runId)
 
-    // Emit registration
+    // Emit registration (SQLite is already consistent)
     bus.emitTask('task:registered', taskId, { name: spec.name })
 
-    // Evaluate readiness
-    const isReady = resolvedDeps.length === 0 || graph.depsCompleted(taskId)
-    const newStatus = isReady ? 'ready' : 'blocked'
-    graph.transition(taskId, newStatus)
-    updateDagTaskStatus(taskId, newStatus)
-
-    // Emit ready or blocked
+    // Emit ready if applicable
     if (isReady) {
       bus.emitTask('task:ready', taskId, { name: spec.name })
     }
