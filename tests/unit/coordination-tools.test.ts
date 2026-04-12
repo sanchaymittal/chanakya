@@ -4,6 +4,11 @@ import { RunBus } from '../../src/runtime/run-bus'
 import { TaskGraph } from '../../src/runtime/task-graph'
 import { makeRegisterTask } from '../../src/tools/register-task'
 import { closeDb, createRun } from '../../src/memory/sqlite'
+import { makeGetTaskStatus } from '../../src/tools/get-task-status'
+import { makeGetTaskResult } from '../../src/tools/get-task-result'
+import { makeGetRunGraph } from '../../src/tools/get-run-graph'
+import { sessionRead } from '../../src/tools/session-read'
+import { Session } from '../../src/runtime/session'
 
 afterAll(() => closeDb())
 
@@ -147,5 +152,105 @@ describe('task_failed tool', () => {
     const session = new Session(uuidv4(), uuidv4())
     const result = await taskFailed({ reason: 'oops' }, { sandboxRoot: '/tmp', session })
     expect(JSON.parse(result).ok).toBe(true)
+  })
+})
+
+describe('get_task_status', () => {
+  it('returns status for a known task by name', async () => {
+    const runId2 = uuidv4()
+    createRun(runId2, 'test-intent')
+    const bus2 = new RunBus(runId2)
+    const graph2 = new TaskGraph()
+    const reg = makeRegisterTask(bus2, graph2, runId2)
+    const { taskId } = JSON.parse(await reg({ spec: { name: 'status-test', intent: 'x' }, dependsOn: [] }, {}))
+
+    const getStatus = makeGetTaskStatus(runId2)
+    const result = JSON.parse(await getStatus({ nameOrId: 'status-test' }, {}))
+    expect(result.name).toBe('status-test')
+    expect(result.status).toBe('ready')
+    expect(result.taskId).toBe(taskId)
+  })
+
+  it('returns error for unknown task', async () => {
+    const getStatus = makeGetTaskStatus(uuidv4())
+    const result = JSON.parse(await getStatus({ nameOrId: 'ghost' }, {}))
+    expect(result.error).toBeDefined()
+  })
+})
+
+describe('get_task_result', () => {
+  it('returns error when task not yet completed', async () => {
+    const runId3 = uuidv4()
+    createRun(runId3, 'test-intent')
+    const bus3 = new RunBus(runId3)
+    const graph3 = new TaskGraph()
+    const reg = makeRegisterTask(bus3, graph3, runId3)
+    await reg({ spec: { name: 'result-test', intent: 'x' }, dependsOn: [] }, {})
+
+    const getResult = makeGetTaskResult(runId3)
+    const result = JSON.parse(await getResult({ nameOrId: 'result-test' }, {}))
+    expect(result.error).toContain('not yet completed')
+  })
+
+  it('returns diff and summary for completed task', async () => {
+    const runId4 = uuidv4()
+    createRun(runId4, 'test-intent')
+    const bus4 = new RunBus(runId4)
+    const graph4 = new TaskGraph()
+    const reg = makeRegisterTask(bus4, graph4, runId4)
+    const { taskId } = JSON.parse(await reg({ spec: { name: 'done-task', intent: 'x' }, dependsOn: [] }, {}))
+
+    const { updateDagTaskStatus: upd } = await import('../../src/memory/sqlite')
+    upd(taskId, 'completed', { diff: '+ foo', summary: 'done!' })
+
+    const getResult = makeGetTaskResult(runId4)
+    const result = JSON.parse(await getResult({ nameOrId: 'done-task' }, {}))
+    expect(result.diff).toBe('+ foo')
+    expect(result.summary).toBe('done!')
+    expect(result.status).toBe('completed')
+  })
+})
+
+describe('get_run_graph', () => {
+  it('returns all tasks for the current run', async () => {
+    const runId5 = uuidv4()
+    createRun(runId5, 'test-intent')
+    const bus5 = new RunBus(runId5)
+    const graph5 = new TaskGraph()
+    const reg = makeRegisterTask(bus5, graph5, runId5)
+    await reg({ spec: { name: 'graph-a', intent: 'x' }, dependsOn: [] }, {})
+    await reg({ spec: { name: 'graph-b', intent: 'y' }, dependsOn: [] }, {})
+
+    const getGraph = makeGetRunGraph(runId5)
+    const result = JSON.parse(await getGraph({}, {}))
+    expect(result.runId).toBe(runId5)
+    expect(result.tasks.length).toBe(2)
+    const names = result.tasks.map((t: { name: string }) => t.name)
+    expect(names).toContain('graph-a')
+    expect(names).toContain('graph-b')
+  })
+})
+
+describe('session_read', () => {
+  it('returns events for a given sessionId', async () => {
+    const runId6 = uuidv4()
+    const taskId6 = uuidv4()
+    const session6 = new Session(runId6, taskId6)
+    session6.append('hello', { msg: 'world' })
+
+    const result = JSON.parse(
+      await sessionRead({ sessionId: session6.sessionId }, { sandboxRoot: '/tmp', session: session6 })
+    )
+    expect(result.events.length).toBeGreaterThan(0)
+    expect(result.events[0].type).toBe('hello')
+  })
+
+  it('returns empty events for unknown sessionId', async () => {
+    const runId7 = uuidv4()
+    const session7 = new Session(runId7, 'task-1')
+    const result = JSON.parse(
+      await sessionRead({ sessionId: 'nope:task-1' }, { sandboxRoot: '/tmp', session: session7 })
+    )
+    expect(result.events).toEqual([])
   })
 })
