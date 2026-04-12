@@ -16,7 +16,7 @@ export class ClaudeAgent implements CodingAgent {
     }
   }
 
-  async start(sessionId: string, mcpUrl: string, intent: string, _workdir?: string): Promise<ChildProcess> {
+  async start(sessionId: string, mcpUrl: string, intent: string, workdir?: string): Promise<ChildProcess> {
     const prompt = [
       `You are a coding agent. Session ID: ${sessionId}`,
       'Rules:',
@@ -43,6 +43,7 @@ export class ClaudeAgent implements CodingAgent {
       '--dangerously-skip-permissions',
       '-p', prompt,
     ], {
+      cwd: workdir,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env },
     })
