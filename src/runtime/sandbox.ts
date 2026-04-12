@@ -30,11 +30,44 @@ export class Sandbox {
   }
 
   async remove(): Promise<void> {
+    // Derive branch name from the worktree path to delete it after removal
+    const worktreesBase = path.resolve('.chanakya/worktrees')
+    const rel = path.relative(worktreesBase, this.root)
+    // rel is "<runId>-<taskId>"; branch is stored separately so we look it up
+    let branch: string | null = null
+    try {
+      branch = execSync(`git worktree list --porcelain`, { stdio: 'pipe' })
+        .toString('utf8')
+        .split('\n\n')
+        .map(block => {
+          const lines = block.trim().split('\n')
+          const wtLine = lines.find(l => l.startsWith('worktree '))
+          const branchLine = lines.find(l => l.startsWith('branch '))
+          if (wtLine && branchLine && wtLine.includes(this.root)) {
+            // branch line: "branch refs/heads/chanakya/..."
+            return branchLine.replace('branch refs/heads/', '')
+          }
+          return null
+        })
+        .find(b => b != null) ?? null
+    } catch {
+      // ignore
+    }
+
     try {
       execSync(`git worktree remove --force "${this.root}"`, { stdio: 'pipe' })
     } catch {
       if (fs.existsSync(this.root)) {
         fs.rmSync(this.root, { recursive: true, force: true })
+      }
+    }
+
+    // Delete the branch so subsequent test runs with the same IDs can succeed
+    if (branch) {
+      try {
+        execSync(`git branch -D "${branch}"`, { stdio: 'pipe' })
+      } catch {
+        // branch may already be gone — ignore
       }
     }
   }
