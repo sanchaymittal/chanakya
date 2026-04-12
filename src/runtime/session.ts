@@ -1,0 +1,63 @@
+import fs from 'fs'
+import path from 'path'
+
+const EVENTS_DIR = path.resolve('.chanakya/events')
+
+export interface SessionEvent {
+  runId: string
+  taskId: string
+  type: string
+  payload: unknown
+  ts: string
+}
+
+export class Session {
+  readonly sessionId: string
+
+  private _complete = false
+  private _summary = ''
+
+  constructor(
+    readonly runId: string,
+    readonly taskId: string
+  ) {
+    this.sessionId = `${runId}:${taskId}`
+  }
+
+  append(type: string, payload: unknown): void {
+    fs.mkdirSync(EVENTS_DIR, { recursive: true })
+    const event: SessionEvent = {
+      runId: this.runId,
+      taskId: this.taskId,
+      type,
+      payload,
+      ts: new Date().toISOString(),
+    }
+    const file = path.join(EVENTS_DIR, `${this.runId}.jsonl`)
+    fs.appendFileSync(file, JSON.stringify(event) + '\n', 'utf8')
+  }
+
+  markComplete(summary: string): void {
+    this._complete = true
+    this._summary = summary
+    this.append('task_complete', { taskId: this.taskId, summary })
+  }
+
+  isComplete(): boolean {
+    return this._complete
+  }
+
+  get completionSummary(): string {
+    return this._summary
+  }
+
+  events(): SessionEvent[] {
+    const file = path.join(EVENTS_DIR, `${this.runId}.jsonl`)
+    if (!fs.existsSync(file)) return []
+    return fs
+      .readFileSync(file, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map(l => JSON.parse(l) as SessionEvent)
+  }
+}
