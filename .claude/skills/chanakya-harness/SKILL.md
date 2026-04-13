@@ -141,6 +141,40 @@ Push the fixes to the same branch and update the PR.' \
 
 Then re-dispatch reviewer (Step 3).
 
+## Parallel Dispatch
+
+When tasks are independent, dispatch ALL of them in the same message using multiple background Bash calls. Do NOT wait for one to finish before starting the next.
+
+### Pattern: dispatch N tasks simultaneously
+
+Send one message with N separate Bash tool calls, each with run_in_background: true:
+
+```bash
+# Call 1 (background):
+node dist/cli/index.js run 'implement task A...' --agent gemini 2>&1
+
+# Call 2 (background):  
+node dist/cli/index.js run 'implement task B...' --agent gemini 2>&1
+
+# Call 3 (background):
+node dist/cli/index.js run 'implement task C...' --agent gemini 2>&1
+```
+
+You get 3 task IDs immediately. Each fires a completion notification independently. Route each result to its reviewer when it lands.
+
+### What can run in parallel
+- Independent tasks with no shared files → always parallel
+- Reviewer + next implementer → parallel (reviewer reads PR, implementer works on different files)
+- Multiple reviewers → always parallel
+
+### What must be sequential
+- Task B depends on Task A's output → wait for A's PR to merge first
+- Fixer + re-reviewer → sequential (fixer must push before reviewer reads)
+
+### Example: 3 tasks in one shot
+Instead of: dispatch A → wait → review A → wait → dispatch B → wait → ...
+Do: dispatch A + B + C simultaneously → as each completes, route to reviewer → merge when approved
+
 ## Harness Leak Detector
 
 Before ANY tool call, ask: **"Would a pure orchestrator need to do this?"**
