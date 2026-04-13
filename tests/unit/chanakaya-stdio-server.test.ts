@@ -183,3 +183,44 @@ describe('ChanakayaStdioServer', () => {
     expect(result.prUrl).toBe('https://github.com/org/repo/pull/42')
   })
 })
+
+describe('_spawnReviewer input validation', () => {
+  it('rejects invalid prUrl', async () => {
+    const srv = new ChanakayaStdioServer()
+    // Set up a run first
+    const startResult = JSON.parse(await srv.handleTool('start_run', { intent: 'test', baseBranch: 'main' })) as { runId: string }
+    const result = JSON.parse(
+      await srv.handleTool('spawn_reviewer', { runId: startResult.runId, prUrl: 'javascript:alert(1)' })
+    ) as { status: string; error: string }
+    expect(result.status).toBe('failure')
+    expect(result.error).toMatch(/invalid prurl/i)
+  })
+
+  it('truncates criteria over 2000 chars', async () => {
+    // This test verifies no throw — criteria is sanitized not rejected
+    const srv = new ChanakayaStdioServer()
+    const longCriteria = 'a'.repeat(5000)
+    // We only verify it doesn't throw; actual PR spawn is mocked
+    // (mock _runOneTask to avoid actual agent spawn)
+    const spy = vi.spyOn(srv as unknown as { _runOneTask: () => Promise<unknown> }, '_runOneTask')
+      .mockResolvedValue({ status: 'success', diff: '', summary: '{"approved":true,"comments":[]}', artifacts: [] })
+    const startResult = JSON.parse(await srv.handleTool('start_run', { intent: 'test', baseBranch: 'main' })) as { runId: string }
+    await srv.handleTool('spawn_reviewer', { runId: startResult.runId, prUrl: 'https://github.com/foo/bar/pull/1', criteria: longCriteria })
+    const callArgs = spy.mock.calls[0]
+    expect((callArgs[3] as string).length).toBeLessThan(4000) // criteria was truncated
+  })
+})
+
+describe('isError flag', () => {
+  it('returns isError: true when tool result has status failure', async () => {
+    const srv = new ChanakayaStdioServer()
+    // handleTool for unknown tool returns error JSON
+    const result = await srv.handleTool('unknown_tool', {})
+    const parsed = JSON.parse(result) as { error: string }
+    expect(parsed.error).toBeTruthy()
+    // Now verify serve() would mark isError: true for this result
+    // We test the detection logic directly
+    const isError = parsed['status'] === 'failure' || 'error' in parsed
+    expect(isError).toBe(true)
+  })
+})

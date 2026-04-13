@@ -14,22 +14,20 @@ export class Harness {
     toolset: ToolSet,
     session: Session,
     sandbox: Sandbox,
-    contextPacket: ContextPacket
+    contextPacket: ContextPacket,
+    timeoutMs: number = 300_000
   ): Promise<WorkOutput> {
-    // Format intent string from context packet
     const intent = [
       `Run goal: ${contextPacket.runGoal}`,
       `Your task [${contextPacket.taskName}]: ${contextPacket.taskIntent}`,
       `Call task_complete() when your work is done, or task_failed() if you cannot proceed.`,
     ].join('\n')
 
-    // Start MCP server
     const mcpServer = new ChanakayMCPServer(toolset, session)
     const { url } = await mcpServer.start()
 
     session.append('agent_started', { agent: agent.name, mcpUrl: url, ts: new Date().toISOString() })
 
-    // Spawn agent subprocess
     let proc: import('child_process').ChildProcess
     try {
       proc = await agent.start(session.sessionId, url, intent, sandbox.root)
@@ -40,17 +38,22 @@ export class Harness {
 
     const errChunks: Buffer[] = []
     proc.stderr?.on('data', (chunk: Buffer) => {
-      if (errChunks.length < 10) errChunks.push(chunk) // cap ~5KB
+      if (errChunks.length < 10) errChunks.push(chunk)
     })
 
-    // Wait for completion or process exit (no timeout)
-    const { reason } = await this._waitForSignal(session, proc)
+    const { reason } = await this._waitForSignal(session, proc, timeoutMs)
 
-    // Shut down MCP server
     await mcpServer.stop().catch(() => { /* best-effort */ })
 
-    // Kill agent process if still running
     try { proc.kill('SIGTERM') } catch { /* already gone */ }
+
+    if (reason === 'timeout' && !session.isComplete()) {
+      return {
+        status: 'failure',
+        summary: `Agent timed out after ${Math.round(timeoutMs / 1000)}s without calling task_complete`,
+        artifacts: [],
+      }
+    }
 
     if (reason === 'process_exit' && !session.isComplete()) {
       const stderr = Buffer.concat(errChunks).toString('utf8').slice(0, 500)
@@ -61,7 +64,6 @@ export class Harness {
       }
     }
 
-    // Check if task was explicitly failed
     if (session.isFailed()) {
       return {
         status: 'failure',
@@ -70,7 +72,6 @@ export class Harness {
       }
     }
 
-    // Capture diff
     const diff = await sandbox.diffSinceBase().catch(() => '')
     session.append('run_complete', { status: 'success', ts: new Date().toISOString() })
 
@@ -84,15 +85,17 @@ export class Harness {
 
   private _waitForSignal(
     session: Session,
-    proc: import('child_process').ChildProcess
-  ): Promise<{ reason: 'complete' | 'process_exit' }> {
+    proc: import('child_process').ChildProcess,
+    timeoutMs: number
+  ): Promise<{ reason: 'complete' | 'process_exit' | 'timeout' }> {
     return new Promise((resolve) => {
       let done = false
 
-      const finish = (reason: 'complete' | 'process_exit') => {
+      const finish = (reason: 'complete' | 'process_exit' | 'timeout') => {
         if (done) return
         done = true
         clearInterval(pollInterval)
+        clearTimeout(timeoutHandle)
         resolve({ reason })
       }
 
@@ -102,6 +105,8 @@ export class Harness {
 
       proc.on('exit', () => finish('process_exit'))
       proc.on('error', () => finish('process_exit'))
+
+      const timeoutHandle = setTimeout(() => finish('timeout'), timeoutMs)
     })
   }
 }
