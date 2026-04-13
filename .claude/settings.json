@@ -10,6 +10,16 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'Handover checkpoint: update handover.md with current state (updated date, phase, last_completed, next_task, active_prs, active_runs, resume). Max 10 lines. If context > 60%, exit after updating — start fresh session next time.'"
+          }
+        ]
+      }
     ]
   }
 }

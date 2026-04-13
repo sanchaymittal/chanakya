@@ -1,3 +1,16 @@
+## Session start
+
+Read `handover.md` FIRST if it exists — tells you exactly where to resume (current task, active PRs, next action). Then read memory files for full context.
+
+## session-handover skill
+
+Local skill at `.claude/skills/session-handover/SKILL.md`.
+
+- Trigger: `/session-handover`
+- Invoke after every PR merge to update `handover.md`
+- If context > 60%, update handover.md then exit — start fresh session
+- Stop hook auto-reminds at session end
+
 ## chanakya-harness skill
 
 Local skill at `.claude/skills/chanakya-harness/SKILL.md`.
