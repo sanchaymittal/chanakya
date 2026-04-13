@@ -1,6 +1,6 @@
 import chalk from 'chalk'
 import { query } from '../../memory/mempalace'
-import { getRunEvents } from '../../memory/sqlite'
+
 
 export function replayCommand(runId: string): void {
   const events = query(runId)

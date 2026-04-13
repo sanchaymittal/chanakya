@@ -20,6 +20,11 @@ program
   .option('--agent <type>', 'Agent to use: claude-code, gemini, auto (default: auto)')
   .option('--model <name>', 'Model override for the selected agent')
   .action(async (intent: string, opts: { skipReview: boolean; agent?: string; model?: string }) => {
+    const validAgents = ['claude-code', 'gemini', 'auto'];
+    if (opts.agent && !validAgents.includes(opts.agent)) {
+      console.error(`Error: Invalid agent type "${opts.agent}". Must be one of: ${validAgents.join(', ')}`);
+      process.exit(1);
+    }
     const agent = opts.agent as 'claude-code' | 'gemini' | 'auto' | undefined
     await runCommand(intent, { skipReview: opts.skipReview, agent, model: opts.model })
   })
