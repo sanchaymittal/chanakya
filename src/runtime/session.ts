@@ -27,16 +27,20 @@ export class Session {
   }
 
   append(type: string, payload: unknown): void {
-    fs.mkdirSync(EVENTS_DIR, { recursive: true })
-    const event: SessionEvent = {
-      runId: this.runId,
-      taskId: this.taskId,
-      type,
-      payload,
-      ts: new Date().toISOString(),
+    try {
+      fs.mkdirSync(EVENTS_DIR, { recursive: true })
+      const event: SessionEvent = {
+        runId: this.runId,
+        taskId: this.taskId,
+        type,
+        payload,
+        ts: new Date().toISOString(),
+      }
+      const file = path.join(EVENTS_DIR, `${this.runId}.jsonl`)
+      fs.appendFileSync(file, JSON.stringify(event) + '\n', 'utf8')
+    } catch (error) {
+      console.error(`Error appending event to session ${this.sessionId}:`, error)
     }
-    const file = path.join(EVENTS_DIR, `${this.runId}.jsonl`)
-    fs.appendFileSync(file, JSON.stringify(event) + '\n', 'utf8')
   }
 
   markComplete(summary: string): void {
@@ -70,11 +74,24 @@ export class Session {
 
   events(): SessionEvent[] {
     const file = path.join(EVENTS_DIR, `${this.runId}.jsonl`)
-    if (!fs.existsSync(file)) return []
-    return fs
-      .readFileSync(file, 'utf8')
-      .split('\n')
-      .filter(Boolean)
-      .map(l => JSON.parse(l) as SessionEvent)
+    try {
+      if (!fs.existsSync(file)) return []
+      return fs
+        .readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map(l => {
+          try {
+            return JSON.parse(l) as SessionEvent
+          } catch (error) {
+            console.error(`Error parsing session event from file ${file}:`, error)
+            return undefined // or handle as appropriate for your application
+          }
+        })
+        .filter(Boolean) as SessionEvent[]
+    } catch (error) {
+      console.error(`Error reading session events from file ${file}:`, error)
+      return []
+    }
   }
 }

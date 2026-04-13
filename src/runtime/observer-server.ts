@@ -41,7 +41,8 @@ export class ObserverServer {
           })
           res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end(body)
-        } catch {
+        } catch (error) {
+          console.error('Error in ObserverServer request handler:', error)
           res.writeHead(500)
           res.end()
         }

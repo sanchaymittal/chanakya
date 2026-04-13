@@ -59,7 +59,17 @@ export class ChanakayMCPServer {
 
     if (req.method === 'POST' && url === '/mcp') {
       const rawBody = await readBody(req)
-      const parsedBody = rawBody ? JSON.parse(rawBody) : undefined
+      let parsedBody: unknown
+      if (rawBody) {
+        try {
+          parsedBody = JSON.parse(rawBody)
+        } catch (error) {
+          console.error('Error parsing JSON request body:', error)
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'Invalid JSON body' }))
+          return
+        }
+      }
       let transport = sessionId ? this._transports.get(sessionId) : undefined
 
       if (!transport) {
@@ -100,7 +110,11 @@ export class ChanakayMCPServer {
 
   async stop(): Promise<void> {
     for (const transport of this._transports.values()) {
-      try { (transport as unknown as { close?: () => void }).close?.() } catch { /* best-effort */ }
+      try {
+        (transport as unknown as { close?: () => void }).close?.()
+      } catch (error) {
+        console.error('Error closing MCP transport:', error)
+      }
     }
     await new Promise<void>((resolve) => this._httpServer.close(() => resolve()))
   }
