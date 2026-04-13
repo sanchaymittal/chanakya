@@ -15,8 +15,14 @@ import { testAgentSpawnAndWrite } from './agent-spawn-helper'
 // Requires gemini-cli installed. Skips gracefully if not available.
 
 describe('Test 1: Gemini agent spawns and writes a file', () => {
+  let cleanup: () => Promise<void> = async () => {} // Initialize with a no-op function
+
+  afterEach(async () => {
+    await cleanup()
+  })
+
   it('run completes with write_file tool call in session log', async () => {
-    await testAgentSpawnAndWrite(GeminiAgent, 'gemini')
+    cleanup = await testAgentSpawnAndWrite(GeminiAgent, 'gemini')
   }, 90_000)
 })
 
