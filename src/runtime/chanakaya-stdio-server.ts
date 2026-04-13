@@ -126,8 +126,7 @@ export class ChanakayaStdioServer {
       `Use 'gh pr diff ${prUrl}' to read the changes.`,
       criteria ? `Review criteria: ${criteria}` : '',
       `When done, call task_complete with a JSON summary: {"approved": true/false, "comments": ["..."]}`,
-    ].filter(Boolean).join('
-')
+    ].filter(Boolean).join('\n')
 
     const record: TaskRecord = { taskId, name: `review-${taskId.slice(0, 8)}`, status: 'running' }
     run.tasks.set(taskId, record)

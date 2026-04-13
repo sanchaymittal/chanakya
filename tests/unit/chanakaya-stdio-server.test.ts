@@ -2,14 +2,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ChanakayaStdioServer } from '../../src/runtime/chanakaya-stdio-server'
 
 vi.mock('../../src/runtime/harness', () => ({
-  Harness: vi.fn().mockImplementation(() => ({
-    run: vi.fn().mockResolvedValue({
+  Harness: vi.fn().mockImplementation(function() {
+    this.run = vi.fn().mockResolvedValue({
       status: 'success',
       diff: 'diff --git a/test.txt...',
       summary: 'wrote test.txt',
       artifacts: [],
-    }),
-  })),
+    })
+  }),
 }))
 
 vi.mock('../../src/runtime/sandbox', () => ({
@@ -27,14 +27,40 @@ vi.mock('../../src/runtime/sandbox', () => ({
 }))
 
 vi.mock('../../src/agents/gemini-agent', () => ({
-  GeminiAgent: vi.fn().mockImplementation(() => ({
-    name: 'gemini',
-    available: vi.fn().mockResolvedValue(true),
-  })),
+  GeminiAgent: vi.fn().mockImplementation(function() {
+    this.name = 'gemini'
+    this.available = vi.fn().mockResolvedValue(true)
+    this.start = vi.fn().mockResolvedValue(undefined)
+  }),
+}))
+
+vi.mock('../../src/agents/claude-agent', () => ({
+  ClaudeAgent: vi.fn().mockImplementation(function() {
+    this.name = 'claude-code'
+    this.available = vi.fn().mockResolvedValue(false)
+    this.start = vi.fn().mockResolvedValue(undefined)
+  }),
 }))
 
 vi.mock('../../src/memory/sqlite', () => ({
   createRun: vi.fn(),
+}))
+
+vi.mock('../../src/runtime/session', () => ({
+  Session: vi.fn().mockImplementation(function() {
+    this.sessionId = 'mock-session'
+    this.isComplete = vi.fn().mockReturnValue(false)
+    this.isFailed = vi.fn().mockReturnValue(false)
+    this.markComplete = vi.fn()
+    this.markFailed = vi.fn()
+    this.append = vi.fn()
+  }),
+}))
+
+vi.mock('../../src/runtime/tool-registry', () => ({
+  ToolRegistry: {
+    assemble: vi.fn().mockReturnValue({ tools: [] }),
+  },
 }))
 
 describe('ChanakayaStdioServer', () => {
@@ -96,5 +122,20 @@ describe('ChanakayaStdioServer', () => {
     )
     expect(result.status).toBe('failure')
     expect(result.error).toContain('run not found')
+  })
+
+  it('spawn_reviewer constructs review intent with prUrl and criteria', async () => {
+    const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test' }))
+    const result = JSON.parse(
+      await server.handleTool('spawn_reviewer', {
+        runId,
+        prUrl: 'https://github.com/org/repo/pull/42',
+        criteria: 'tests must cover happy path',
+      })
+    )
+    expect(result.taskId).toBeTruthy()
+    expect(typeof result.approved).toBe('boolean')
+    expect(Array.isArray(result.comments)).toBe(true)
+    expect(result.prUrl).toBe('https://github.com/org/repo/pull/42')
   })
 })

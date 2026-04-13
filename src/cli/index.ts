@@ -3,6 +3,7 @@ import { Command } from 'commander'
 import { runCommand } from './commands/run'
 import { statusCommand } from './commands/status'
 import { replayCommand } from './commands/replay'
+import { serveCommand } from './commands/serve'
 
 const program = new Command()
 
@@ -34,6 +35,14 @@ program
   .description('Replay the event log for a run')
   .action((runId: string) => {
     replayCommand(runId)
+  })
+
+program
+  .command("serve")
+  .description("Start chanakya as an MCP server")
+  .option("--stdio", "Use stdio transport (for MCP clients like Claude Code)")
+  .action(async (opts: { stdio?: boolean }) => {
+    await serveCommand(opts)
   })
 
 program.parseAsync(process.argv).catch((err: Error) => {
