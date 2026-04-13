@@ -53,15 +53,50 @@ FOR each task:
 ```bash
 node dist/cli/index.js run \
 'Read the plan at docs/superpowers/plans/<plan-file>.md, implement Task N.
-At the end: commit all changes, push your branch, create a PR with gh pr create.
-Call task_complete with the PR URL as summary.' \
+
+At the end:
+1. git checkout -b chanakya/phase6/task-N-<slug>
+2. git add <files>
+3. git commit -m "<conventional-commit-message>"
+4. git push origin chanakya/phase6/task-N-<slug>
+5. gh pr create --title "<type>(<scope>): <what>" --body "$(printf "## Task\nPhase 6 / Task N — <name>\n\n## Changes\n- <bullet>\n\n## Plan reference\ndocs/superpowers/plans/<plan-file>.md — Task N")"
+6. Call task_complete with the PR URL' \
 --agent gemini 2>&1
 ```
 
 Key points:
 - Tell Gemini to READ the plan itself — do NOT load plan content here
-- Tell Gemini to push branch + create PR at the end
+- Branch name: `chanakya/phase6/task-N-<slug>` (human-readable, not UUIDs)
+- PR title: conventional commits format `type(scope): what`
+- PR body: structured with Task, Changes, Plan reference sections
 - Tell Gemini to call `task_complete("<PR URL>")`
+- If push/PR fails: `task_complete("PUSH_FAILED: <error>")` — never leave partial status
+
+## Branch and PR Naming Convention
+
+**Branch:** `chanakya/phase6/task-<N>-<slug>`
+Examples: `chanakya/phase6/task-3-serve-command`, `chanakya/phase6/task-5-readme`
+
+**PR title:** conventional commits
+- `feat(<scope>): <what>` — new feature
+- `fix(<scope>): <what>` — bug fix
+- `test(<scope>): <what>` — tests only
+- `docs: <what>` — documentation
+
+**PR body template:**
+```
+## Task
+Phase 6 / Task N — <task name>
+
+## Changes
+- <bullet 1>
+- <bullet 2>
+
+## Plan reference
+docs/superpowers/plans/<plan-file>.md — Task N
+```
+
+**Why:** UUID-based branches (`chanakya/<runId>/<taskId>`) are unreadable in PR lists. Human-readable branches make review, status tracking, and history navigation possible.
 
 ### Step 2: Extract PR URL
 
