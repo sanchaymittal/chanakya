@@ -14,8 +14,14 @@ export class RunBus extends EventEmitter {
   }
 
   emitTask(event: BusEvent, taskId: string, payload: Record<string, unknown> = {}): void {
-    // SQLite FIRST (better-sqlite3 is synchronous — write is durable before emit fires)
-    appendEvent(this.runId, event, { taskId, ...payload })
+    try {
+      // SQLite FIRST (better-sqlite3 is synchronous — write is durable before emit fires)
+      appendEvent(this.runId, event, { taskId, ...payload })
+    } catch (error) {
+      console.error(`Error appending event for run ${this.runId}, task ${taskId}:`, error)
+      // Decide if you want to re-throw or just log and continue.
+      // For now, we'll just log and continue to avoid blocking the bus.
+    }
     this.emit(event, taskId, payload)
   }
 }
