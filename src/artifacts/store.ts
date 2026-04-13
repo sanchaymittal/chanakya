@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import type { TaskSpec, ContextPacket, WorkOutput, ReviewPacket, LearningPacket } from '../types/artifacts'
+import type { WorkOutput } from '../types/artifacts'
 import type { RunState } from '../types/state'
 
 const RUNS_DIR = path.resolve('.chanakya/runs')
@@ -30,28 +30,12 @@ export function readRunState(runId: string): { state: RunState; updatedAt: strin
   return readJson(path.join(RUNS_DIR, runId, 'state.json'))
 }
 
-export function writeTaskSpec(runId: string, task: TaskSpec): void {
-  writeJson(path.join(taskDir(runId, task.id), 'task.json'), task)
-}
-
-export function writeContext(runId: string, taskId: string, ctx: ContextPacket): void {
-  writeJson(path.join(taskDir(runId, taskId), 'context.json'), ctx)
-}
-
 export function writeResult(runId: string, taskId: string, output: WorkOutput): void {
   const dir = taskDir(runId, taskId)
   writeJson(path.join(dir, 'result.json'), output)
   if (output.diff) {
     fs.writeFileSync(path.join(dir, 'result.md'), `# Task Result\n\n${output.summary}\n\n## Diff\n\`\`\`diff\n${output.diff}\n\`\`\``, 'utf8')
   }
-}
-
-export function writeReview(runId: string, taskId: string, review: ReviewPacket): void {
-  writeJson(path.join(taskDir(runId, taskId), 'review.json'), review)
-}
-
-export function writeLearning(runId: string, packet: LearningPacket): void {
-  writeJson(path.join(RUNS_DIR, runId, 'learning.json'), packet)
 }
 
 export function writeTaskStatus(runId: string, taskId: string, status: { state: string; startedAt?: string; completedAt?: string }): void {
@@ -67,8 +51,4 @@ export function listTasks(runId: string): string[] {
   const tasksDir = path.join(RUNS_DIR, runId, 'tasks')
   if (!fs.existsSync(tasksDir)) return []
   return fs.readdirSync(tasksDir).filter((f: string) => fs.statSync(path.join(tasksDir, f)).isDirectory())
-}
-
-export function readTaskSpec(runId: string, taskId: string): TaskSpec {
-  return readJson(path.join(taskDir(runId, taskId), 'task.json'))
 }
