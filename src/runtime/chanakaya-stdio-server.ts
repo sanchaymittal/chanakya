@@ -80,6 +80,17 @@ export class ChanakayaStdioServer {
     const { runId, name, intent, agent: agentType = 'auto' } = input as {
       runId: string; name: string; intent: string; agent?: string
     }
+
+    // Explicit validation for required fields
+    if (!runId || typeof runId !== 'string') {
+      return JSON.stringify({ status: 'failure', error: 'Validation Error: runId is required and must be a string.', diff: '', summary: '', artifacts: [] })
+    }
+    if (!name || typeof name !== 'string') {
+      return JSON.stringify({ status: 'failure', error: 'Validation Error: name is required and must be a string.', diff: '', summary: '', artifacts: [] })
+    }
+    if (!intent || typeof intent !== 'string') {
+      return JSON.stringify({ status: 'failure', error: 'Validation Error: intent is required and must be a string.', diff: '', summary: '', artifacts: [] })
+    }
     const run = this._runs.get(runId)
     if (!run) return JSON.stringify({ status: 'failure', error: 'run not found: ' + runId, diff: '', summary: '', artifacts: [] })
 
