@@ -1,16 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, type MockedClass } from 'vitest'
 import { ChanakayaStdioServer } from '../../src/runtime/chanakaya-stdio-server'
+import { Harness as OriginalHarness } from '../../src/runtime/harness'
 
 vi.mock('../../src/runtime/harness', () => ({
-  Harness: vi.fn().mockImplementation(function() {
-    this.run = vi.fn().mockResolvedValue({
-      status: 'success',
-      diff: 'diff --git a/test.txt...',
-      summary: 'wrote test.txt',
-      artifacts: [],
-    })
-  }),
+  Harness: vi.fn(),
 }))
+
+const MockHarness = OriginalHarness as unknown as MockedClass<typeof OriginalHarness>;
 
 vi.mock('../../src/runtime/sandbox', () => ({
   Sandbox: {
@@ -67,6 +63,15 @@ describe('ChanakayaStdioServer', () => {
   let server: ChanakayaStdioServer
 
   beforeEach(() => {
+    vi.clearAllMocks()
+    MockHarness.mockImplementation(function() {
+      this.run = vi.fn().mockResolvedValue({
+        status: 'success',
+        diff: 'diff --git a/test.txt...',
+        summary: 'wrote test.txt',
+        artifacts: [],
+      })
+    })
     server = new ChanakayaStdioServer()
   })
 
@@ -79,13 +84,15 @@ describe('ChanakayaStdioServer', () => {
 
   it('spawn_agent returns failure status if agent run fails', async () => {
     // Temporarily override the mock for Harness to simulate a failed run
-    const originalHarnessRun = (Harness as any).mock.results[0].value.run;
-    (Harness as any).mockImplementationOnce(function() {
+    MockHarness.mockImplementationOnce(function() {
       this.run = vi.fn().mockResolvedValue({
         status: 'failure',
         error: 'mock agent failed',
-      });
-    });
+        diff: '',
+        summary: 'mock agent failed',
+        artifacts: [],
+      })
+    })
 
     const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test-fail' }))
     const result = JSON.parse(
@@ -94,8 +101,6 @@ describe('ChanakayaStdioServer', () => {
     expect(result.taskId).toBeTruthy()
     expect(result.status).toBe('failure')
     expect(result.error).toBe('mock agent failed')
-    // Restore original mock
-    (Harness as any).mockImplementationOnce(function() { this.run = originalHarnessRun; });
   })
 
   it('spawn_agent with malformed input returns failure status', async () => {
