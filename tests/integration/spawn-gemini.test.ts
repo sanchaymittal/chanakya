@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, afterEach } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
@@ -9,28 +9,14 @@ import { ToolRegistry } from '../../src/runtime/tool-registry'
 import { readFile } from '../../src/tools/read-file'
 import { writeFile } from '../../src/tools/write-file'
 import type { ToolContext } from '../../src/tools/index'
+import { testAgentSpawnAndWrite } from './agent-spawn-helper'
 
 // ─── Test 1: Gemini agent spawns and uses tools ────────────────────────────
 // Requires gemini-cli installed. Skips gracefully if not available.
 
 describe('Test 1: Gemini agent spawns and writes a file', () => {
   it('run completes with write_file tool call in session log', async () => {
-    const g = new GeminiAgent()
-    if (!(await g.available())) {
-      console.log('SKIP: gemini not installed')
-      return
-    }
-
-    const { RunCoordinator } = await import('../../src/coordinator/run-coordinator')
-    const coordinator = new RunCoordinator()
-    const output = await coordinator.execute({
-      intent: "write the text 'hello from chanakya' to a file called chanakya-test-output.txt",
-      agent: 'gemini',
-    })
-
-    expect(output.status).toBe('success')
-    expect(output.diff).toBeTruthy()
-    expect(output.diff).toContain('chanakya-test-output.txt')
+    await testAgentSpawnAndWrite(GeminiAgent, 'gemini')
   }, 90_000)
 })
 

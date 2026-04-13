@@ -29,7 +29,9 @@ describe('ToolSet', () => {
     expect(names).toContain('git_diff')
     expect(names).toContain('graphify_query')
     expect(names).toContain('task_complete')
-    expect(names).toHaveLength(6)
+    expect(names).toEqual(['read_file', 'write_file', 'run_command', 'git_diff', 'graphify_query', 'task_complete'])
+
+
   })
 
   it('execute("write_file") writes a file to the sandbox', async () => {

@@ -1,7 +1,31 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach, beforeAll } from 'vitest'
 import { Session } from '../../src/runtime/session'
 import fs from 'fs'
 import path from 'path'
+
+const EVENTS_DIR = '.chanakya/events'
+
+beforeAll(() => {
+  if (!fs.existsSync(EVENTS_DIR)) {
+    fs.mkdirSync(EVENTS_DIR, { recursive: true })
+  }
+})
+
+afterEach(() => {
+  // Clean up files created by tests
+  const filesToDelete = [
+    path.join(EVENTS_DIR, 'run-append.jsonl'),
+    path.join(EVENTS_DIR, 'run-events.jsonl'),
+    path.join(EVENTS_DIR, 'run-fail-evt.jsonl'),
+    path.join(EVENTS_DIR, 'run-fail.jsonl'),
+    path.join(EVENTS_DIR, 'run-ok.jsonl'),
+  ]
+  filesToDelete.forEach(file => {
+    if (fs.existsSync(file)) {
+      fs.unlinkSync(file)
+    }
+  })
+})
 
 describe('Session', () => {
   it('starts incomplete', () => {
