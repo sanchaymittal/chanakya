@@ -2,8 +2,16 @@ import { describe, it, expect, afterAll, beforeEach } from 'vitest'
 import { v4 as uuidv4 } from 'uuid'
 import { RunBus } from '../../src/runtime/run-bus'
 import { closeDb, createRun, getRunEvents } from '../../src/memory/sqlite'
+import fs from 'fs'
+import path from 'path'
 
-afterAll(() => closeDb())
+afterAll(() => {
+  closeDb()
+  const dbPath = path.resolve('.chanakya/db/chanakya.db')
+  if (fs.existsSync(dbPath)) {
+    fs.unlinkSync(dbPath)
+  }
+})
 
 describe('RunBus', () => {
   let runId: string

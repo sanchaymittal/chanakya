@@ -77,6 +77,45 @@ describe('ChanakayaStdioServer', () => {
     expect(typeof parsed.runId).toBe('string')
   })
 
+  it('spawn_agent returns failure status if agent run fails', async () => {
+    // Temporarily override the mock for Harness to simulate a failed run
+    const originalHarnessRun = (Harness as any).mock.results[0].value.run;
+    (Harness as any).mockImplementationOnce(function() {
+      this.run = vi.fn().mockResolvedValue({
+        status: 'failure',
+        error: 'mock agent failed',
+      });
+    });
+
+    const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test-fail' }))
+    const result = JSON.parse(
+      await server.handleTool('spawn_agent', { runId, name: 'fail-agent', intent: 'cause failure' })
+    )
+    expect(result.taskId).toBeTruthy()
+    expect(result.status).toBe('failure')
+    expect(result.error).toBe('mock agent failed')
+    // Restore original mock
+    (Harness as any).mockImplementationOnce(function() { this.run = originalHarnessRun; });
+  })
+
+  it('spawn_agent with malformed input returns failure status', async () => {
+    const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test-malformed' }))
+
+    // Test missing 'name'
+    let result = JSON.parse(
+      await server.handleTool('spawn_agent', { runId, intent: 'write file' })
+    )
+    expect(result.status).toBe('failure')
+    expect(result.error).toContain('Validation Error') // Assuming a validation error is thrown by the tool handler
+
+    // Test missing 'intent'
+    result = JSON.parse(
+      await server.handleTool('spawn_agent', { runId, name: 'write-file' })
+    )
+    expect(result.status).toBe('failure')
+    expect(result.error).toContain('Validation Error') // Assuming a validation error is thrown by the tool handler
+  })
+
   it('spawn_agent returns structured result with prUrl', async () => {
     const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test' }))
     const result = JSON.parse(

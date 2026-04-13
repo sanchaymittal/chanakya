@@ -25,16 +25,27 @@ async function getJson(url: string): Promise<unknown> {
 
 describe('ObserverServer', () => {
   const servers: ObserverServer[] = []
+  const createdRunDirs: string[] = []
 
   afterEach(async () => {
     for (const s of servers) {
       await s.stop().catch(() => {})
     }
     servers.length = 0
+
+    // Clean up created observer-url files and their parent directories
+    for (const runDir of createdRunDirs) {
+      const fullPath = path.join(process.cwd(), '.chanakya', 'runs', runDir)
+      if (fs.existsSync(fullPath)) {
+        fs.rmSync(fullPath, { recursive: true, force: true })
+      }
+    }
+    createdRunDirs.length = 0
   })
 
   it('start() assigns a port and URL', async () => {
     const runId = `obs-port-${Date.now()}`
+    createdRunDirs.push(runId) // Track the created run directory
     const server = new ObserverServer(runId, () => ({ status: 'running', tasks: [] }))
     servers.push(server)
 
@@ -46,6 +57,7 @@ describe('ObserverServer', () => {
 
   it('GET / returns correct structure', async () => {
     const runId = `obs-struct-${Date.now()}`
+    createdRunDirs.push(runId) // Track the created run directory
     const node = makeNode()
     const server = new ObserverServer(runId, () => ({ status: 'running' as RunState, tasks: [node] }))
     servers.push(server)
@@ -66,6 +78,7 @@ describe('ObserverServer', () => {
 
   it('GET / reflects live state changes', async () => {
     const runId = `obs-live-${Date.now()}`
+    createdRunDirs.push(runId) // Track the created run directory
     let currentStatus: RunState = 'running'
     const server = new ObserverServer(runId, () => ({ status: currentStatus, tasks: [] }))
     servers.push(server)
@@ -82,6 +95,7 @@ describe('ObserverServer', () => {
 
   it('writes observer-url file on start()', async () => {
     const runId = `obs-file-${Date.now()}`
+    createdRunDirs.push(runId) // Track the created run directory
     const server = new ObserverServer(runId, () => ({ status: 'running', tasks: [] }))
     servers.push(server)
     await server.start()
@@ -94,6 +108,7 @@ describe('ObserverServer', () => {
 
   it('stop() closes the server', async () => {
     const runId = `obs-stop-${Date.now()}`
+    createdRunDirs.push(runId) // Track the created run directory
     const server = new ObserverServer(runId, () => ({ status: 'running', tasks: [] }))
     servers.push(server)
     await server.start()

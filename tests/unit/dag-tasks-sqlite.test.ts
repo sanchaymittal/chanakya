@@ -8,7 +8,9 @@ import {
   getDagTasksByRun,
   closeDb,
 } from '../../src/memory/sqlite'
-import type { TaskNode } from '../../src/types/task'
+import type { TaskNode }
+import fs from 'fs'
+import path from 'path'
 
 function makeTask(overrides: Partial<TaskNode> = {}): TaskNode {
   const name = overrides.name ?? `test-task-${uuidv4()}`
@@ -27,7 +29,13 @@ function makeTask(overrides: Partial<TaskNode> = {}): TaskNode {
 describe('dag_tasks SQLite', () => {
   const runId = uuidv4()
 
-  afterAll(() => closeDb())
+  afterAll(() => {
+    closeDb()
+    const dbPath = path.resolve('.chanakya/db/chanakya.db')
+    if (fs.existsSync(dbPath)) {
+      fs.unlinkSync(dbPath)
+    }
+  })
 
   it('insertDagTask + getDagTaskById roundtrip', () => {
     const task = makeTask()

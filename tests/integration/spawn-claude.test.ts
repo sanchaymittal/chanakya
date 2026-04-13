@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it } from 'vitest'
 import { ClaudeAgent } from '../../src/agents/claude-agent'
+import { testAgentSpawnAndWrite } from './agent-spawn-helper'
 
 // ─── Test: Claude agent spawns and uses tools ──────────────────────────────
 // Requires claude CLI + network (npx mcp-remote download on first run).
@@ -8,21 +9,6 @@ import { ClaudeAgent } from '../../src/agents/claude-agent'
 
 describe('Claude agent spawns and writes a file', () => {
   it('run completes with a non-empty diff', async () => {
-    const c = new ClaudeAgent()
-    if (!(await c.available())) {
-      console.log('SKIP: claude not installed')
-      return
-    }
-
-    const { RunCoordinator } = await import('../../src/coordinator/run-coordinator')
-    const coordinator = new RunCoordinator()
-    const output = await coordinator.execute({
-      intent: "write the text 'hello from chanakya' to a file called chanakya-test-output.txt",
-      agent: 'claude-code',
-    })
-
-    expect(output.status).toBe('success')
-    expect(output.diff).toBeTruthy()
-    expect(output.diff).toContain('chanakya-test-output.txt')
+    await testAgentSpawnAndWrite(ClaudeAgent, 'claude-code', 180_000)
   }, 180_000)
 })
