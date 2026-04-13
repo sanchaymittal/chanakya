@@ -1,4 +1,4 @@
-import { describe, it } from 'vitest'
+import { describe, it, afterEach } from 'vitest'
 import { ClaudeAgent } from '../../src/agents/claude-agent'
 import { testAgentSpawnAndWrite } from './agent-spawn-helper'
 
@@ -8,7 +8,13 @@ import { testAgentSpawnAndWrite } from './agent-spawn-helper'
 // Excluded from default suite via vitest.config.ts to avoid timeout flakiness.
 
 describe('Claude agent spawns and writes a file', () => {
+  let cleanup: () => Promise<void> = async () => {} // Initialize with a no-op function
+
+  afterEach(async () => {
+    await cleanup()
+  })
+
   it('run completes with a non-empty diff', async () => {
-    await testAgentSpawnAndWrite(ClaudeAgent, 'claude-code', 180_000)
+    cleanup = await testAgentSpawnAndWrite(ClaudeAgent, 'claude-code', 180_000)
   }, 180_000)
 })
