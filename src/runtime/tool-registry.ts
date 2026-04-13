@@ -17,7 +17,7 @@ import { sessionRead } from '../tools/session-read'
 import type { RunBus } from './run-bus'
 import type { TaskGraph } from './task-graph'
 
-const CORE_TOOL_DEFINITIONS: Map<string, ToolEntry> = new Map([
+const CORE_TOOL_DEFINITIONS: Map<string, ToolEntry> = new Map(<[string, ToolEntry][]>[
   ['read_file', {
     fn: readFile,
     definition: {
@@ -103,6 +103,8 @@ const CORE_TOOL_DEFINITIONS: Map<string, ToolEntry> = new Map([
     },
   }],
 ])
+
+export class ToolRegistry {
 
   static assemble(sandbox: Sandbox, session: Session): ToolSet {
     const ctx = { sandboxRoot: sandbox.root, session }
