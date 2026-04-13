@@ -1,12 +1,24 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { Sandbox } from '../../src/runtime/sandbox'
 import fs from 'fs'
 import path from 'path'
+
+vi.mock('child_process', async (importOriginal) => {
+  const actual = await importOriginal() as typeof import('child_process')
+  return {
+    ...actual,
+    execFileSync: vi.fn(actual.execFileSync),
+  }
+})
+
+const { execFileSync } = await import('child_process')
+const mockedExecFileSync = vi.mocked(execFileSync)
 
 let sandbox: Sandbox | null = null
 
 afterEach(async () => {
   if (sandbox) { await sandbox.remove(); sandbox = null }
+  mockedExecFileSync.mockRestore()
 })
 
 describe('Sandbox', () => {
@@ -33,5 +45,25 @@ describe('Sandbox', () => {
     const taskId = 'branchtest-task'
     sandbox = await Sandbox.create(runId, taskId)
     expect(sandbox.branch).toBe(`chanakya/${runId}/${taskId}`)
+  })
+})
+
+describe('Sandbox.push()', () => {
+  it('calls git push with the branch name', async () => {
+    const sb = new Sandbox('/fake/root', 'chanakya/run/task', 'main')
+    mockedExecFileSync.mockReturnValueOnce(Buffer.from(''))
+    await sb.push()
+    expect(mockedExecFileSync).toHaveBeenCalledWith('git', ['push', 'origin', 'chanakya/run/task'], expect.anything())
+  })
+})
+
+describe('Sandbox.createPR()', () => {
+  it('calls gh pr create and returns trimmed URL', async () => {
+    const sb = new Sandbox('/fake/root', 'chanakya/run/task', 'main')
+    mockedExecFileSync.mockReturnValueOnce(
+      Buffer.from('https://github.com/org/repo/pull/42\n')
+    )
+    const url = await sb.createPR('test title', 'test body')
+    expect(url).toBe('https://github.com/org/repo/pull/42')
   })
 })

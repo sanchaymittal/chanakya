@@ -37,6 +37,18 @@ export class Sandbox {
     execFileSync('git', ['commit', '-m', message, '--allow-empty'], { cwd: this.root, stdio: 'pipe' })
   }
 
+  async push(remote = 'origin'): Promise<void> {
+    execFileSync('git', ['push', remote, this.branch], { cwd: this.root, stdio: 'pipe' })
+  }
+
+  async createPR(title: string, body: string): Promise<string> {
+    const result = execFileSync(
+      'gh', ['pr', 'create', '--title', title, '--body', body, '--head', this.branch],
+      { cwd: this.root, stdio: 'pipe' }
+    )
+    return result.toString('utf8').trim()
+  }
+
   async remove(): Promise<void> {
     // Derive branch name from the worktree path to delete it after removal
     const worktreesBase = path.resolve('.chanakya/worktrees')
