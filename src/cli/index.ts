@@ -4,6 +4,7 @@ import { runCommand } from './commands/run'
 import { statusCommand } from './commands/status'
 import { replayCommand } from './commands/replay'
 import { serveCommand } from './commands/serve'
+import { runParallelCommand } from './commands/run-parallel'
 
 const program = new Command()
 
@@ -43,6 +44,14 @@ program
   .option("--stdio", "Use stdio transport (for MCP clients like Claude Code)")
   .action(async (opts: { stdio?: boolean }) => {
     await serveCommand(opts)
+  })
+
+program
+  .command('run-parallel [intents...]')
+  .description('Spawn multiple agents in parallel, one per intent')
+  .option('--agent <type>', 'Agent type: gemini, claude-code, auto (default: auto)', 'auto')
+  .action(async (intents: string[], opts: { agent?: string }) => {
+    await runParallelCommand(intents, opts)
   })
 
 program.parseAsync(process.argv).catch((err: Error) => {
