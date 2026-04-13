@@ -8,30 +8,12 @@ To integrate Chanakya as an MCP server with Claude Code, use the following confi
 
 ```json
 {
-  "command": ["node", "dist/cli/index.js", "serve", "--stdio"],
-  "args": [],
-  "tools": [
-    {
-      "name": "start_run",
-      "description": "Starts a new run of the multi-agent system."
-    },
-    {
-      "name": "spawn_agent",
-      "description": "Spawns a new agent to execute a specific task within a run."
-    },
-    {
-      "name": "spawn_agents_parallel",
-      "description": "Spawns multiple agents in parallel to execute independent tasks within a run."
-    },
-    {
-      "name": "spawn_reviewer",
-      "description": "Spawns a reviewer agent to review the work of other agents."
-    },
-    {
-      "name": "get_run_status",
-      "description": "Retrieves the current status of a multi-agent run."
+  "mcpServers": {
+    "chanakya": {
+      "command": "node",
+      "args": ["dist/cli/index.js", "serve", "--stdio"]
     }
-  ]
+  }
 }
 ```
 
@@ -51,8 +33,11 @@ The `spawn_agent` tool typically returns a result object similar to this:
 
 ```json
 {
-  "agentId": "agent-123",
-  "status": "spawned",
-  "message": "Agent 'agent-123' successfully spawned with task 'analyze-logs'."
+  "taskId": "a1b2c3d4-...",
+  "status": "success",
+  "prUrl": "https://github.com/org/repo/pull/42",
+  "diff": "diff --git a/src/auth.ts ...",
+  "summary": "Fixed session token expiry check",
+  "artifacts": []
 }
 ```
