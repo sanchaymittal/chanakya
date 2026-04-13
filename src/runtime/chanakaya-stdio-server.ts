@@ -177,21 +177,27 @@ export class ChanakayaStdioServer {
       } catch {
         comments = [result.summary]
       }
-      return JSON.stringify({ taskId, approved, comments, prUrl })
+      return JSON.stringify({ status: result.status, taskId, approved, comments, prUrl })
     } catch (err) {
       record.status = 'failure'
-      return JSON.stringify({ taskId, approved: false, comments: [String(err)], prUrl })
+      return JSON.stringify({ status: 'failure', taskId, approved: false, comments: [String(err)], prUrl })
     }
   }
 
   private _getRunStatus(input: Record<string, unknown>): string {
     const { runId } = input as { runId: string }
     const run = this._runs.get(runId)
-    if (!run) return JSON.stringify({ error: 'run not found: ' + runId })
+    if (!run) return JSON.stringify({ status: 'failure', error: 'run not found: ' + runId })
     const tasks = Array.from(run.tasks.values()).map(t => ({
-      taskId: t.taskId, name: t.name, status: t.status, prUrl: t.prUrl,
+      taskId: t.taskId,
+      name: t.name,
+      status: t.status,
+      prUrl: t.prUrl,
+      summary: t.summary,
+      diff: t.diff,
+      error: t.error,
     }))
-    return JSON.stringify({ tasks })
+    return JSON.stringify({ status: 'success', tasks })
   }
 
   private async _runOneTask(

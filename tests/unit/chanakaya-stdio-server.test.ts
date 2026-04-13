@@ -224,3 +224,50 @@ describe('isError flag', () => {
     expect(isError).toBe(true)
   })
 })
+
+describe('MCP response shape normalization', () => {
+  async function setupRun(srv: ChanakayaStdioServer) {
+    const r = JSON.parse(await srv.handleTool('start_run', { intent: 'test', baseBranch: 'main' })) as { runId: string }
+    return r.runId
+  }
+
+  it('get_run_status returns failure status with error field when runId unknown', async () => {
+    const srv = new ChanakayaStdioServer()
+    const result = JSON.parse(await srv.handleTool('get_run_status', { runId: 'no-such-run' })) as Record<string, unknown>
+    expect(result['status']).toBe('failure')
+    expect(result['error']).toMatch(/run not found/)
+  })
+
+  it('get_run_status includes summary, error, diff fields per task', async () => {
+    const srv = new ChanakayaStdioServer()
+    const runId = await setupRun(srv)
+    // Inject a completed task record directly
+    const run = (srv as unknown as { _runs: Map<string, { tasks: Map<string, unknown> }> })._runs.get(runId)!
+    run.tasks.set('t1', {
+      taskId: 't1', name: 'test-task', status: 'success',
+      prUrl: 'https://github.com/foo/bar/pull/1',
+      summary: 'did the thing', diff: 'diff --git', error: undefined,
+    })
+    const result = JSON.parse(await srv.handleTool('get_run_status', { runId })) as {
+      status: string; tasks: Array<{ summary: string; diff: string }>
+    }
+    expect(result.status).toBe('success')
+    expect(result.tasks[0].summary).toBe('did the thing')
+    expect(result.tasks[0].diff).toBe('diff --git')
+  })
+
+  it('spawn_reviewer result includes status field', async () => {
+    const srv = new ChanakayaStdioServer()
+    const runId = await setupRun(srv)
+    vi.spyOn(srv as unknown as { _runOneTask: () => Promise<unknown> }, '_runOneTask')
+      .mockResolvedValue({
+        status: 'success', diff: '', summary: '{"approved":true,"comments":["looks good"]}', artifacts: [],
+      })
+    const result = JSON.parse(
+      await srv.handleTool('spawn_reviewer', { runId, prUrl: 'https://github.com/foo/bar/pull/1' })
+    ) as { status: string; approved: boolean; comments: string[] }
+    expect(result.status).toBe('success')
+    expect(result.approved).toBe(true)
+    expect(result.comments).toEqual(['looks good'])
+  })
+})
