@@ -23,6 +23,14 @@ export class Harness {
       `Call task_complete() when your work is done, or task_failed() if you cannot proceed.`,
     ].join('\n')
 
+    // Bootstrap agent — validates requirements and writes config files
+    try {
+      await agent.bootstrap(sandbox.root)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      return { status: 'failure', summary: `Agent bootstrap failed: ${msg}`, artifacts: [] }
+    }
+
     const mcpServer = new ChanakayMCPServer(toolset, session)
     const { url } = await mcpServer.start()
 

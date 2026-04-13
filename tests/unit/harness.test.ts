@@ -74,3 +74,40 @@ describe('Harness timeout', () => {
     expect(result.reason).toBe('complete')
   })
 })
+
+describe('Harness bootstrap enforcement', () => {
+  it('calls agent.bootstrap() before agent.start()', async () => {
+    const callOrder: string[] = []
+    const fakeAgent: CodingAgent = {
+      name: 'fake',
+      available: async () => true,
+      bootstrap: async () => { callOrder.push('bootstrap') },
+      start: async () => {
+        callOrder.push('start')
+        return makeFakeProc({ exitAfterMs: 50 }) as unknown as ChildProcess
+      },
+    }
+    const harness = new Harness()
+    await harness.run(fakeAgent, makeEmptyToolset(), makeTestSession(), makeFakeSandbox(), {
+      runGoal: 'test', taskName: 'test', taskId: 'tid', taskIntent: 'do work',
+    })
+    expect(callOrder.indexOf('bootstrap')).toBeLessThan(callOrder.indexOf('start'))
+  })
+
+  it('returns failure without spawning agent if bootstrap() throws', async () => {
+    const fakeAgent: CodingAgent = {
+      name: 'fake',
+      available: async () => true,
+      bootstrap: async () => { throw new Error('mempalace MCP not configured') },
+      start: vi.fn(),
+    }
+    const harness = new Harness()
+    const result = await harness.run(fakeAgent, makeEmptyToolset(), makeTestSession(), makeFakeSandbox(), {
+      runGoal: 'test', taskName: 'test', taskId: 'tid', taskIntent: 'do work',
+    })
+    expect(result.status).toBe('failure')
+    expect(result.summary).toMatch(/mempalace MCP not configured/)
+    expect(fakeAgent.start).not.toHaveBeenCalled()
+  })
+})
+
