@@ -130,6 +130,9 @@ If approved:
 gh pr merge <n> --merge && git pull
 ```
 
+Then invoke `/session-handover` to update `handover.md` with current state.
+If context > 60%, exit after updating — start fresh session for next task.
+
 If not approved — dispatch fixer:
 ```bash
 node dist/cli/index.js run \

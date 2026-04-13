@@ -1,17 +1,19 @@
 import { execSync, spawn } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import type { CodingAgent } from './index'
+import { AGENT_STDIO_CONFIG } from './constants'
 
 export class ClaudeAgent implements CodingAgent {
   name = 'claude-code'
 
-  constructor(private model = 'claude-sonnet-4-6') {}
+  constructor(private model: string = 'claude-sonnet-4-6') {}
 
   async available(): Promise<boolean> {
     try {
       execSync('which claude', { stdio: 'pipe' })
       return true
-    } catch {
+    } catch (error) {
+      console.error('Claude agent not available:', error)
       return false
     }
   }
@@ -44,7 +46,7 @@ export class ClaudeAgent implements CodingAgent {
       '-p', prompt,
     ], {
       cwd: workdir,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: AGENT_STDIO_CONFIG,
       env: { ...process.env },
     })
   }
