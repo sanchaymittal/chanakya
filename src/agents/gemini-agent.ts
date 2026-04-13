@@ -4,17 +4,19 @@ import os from 'os'
 import path from 'path'
 import type { ChildProcess } from 'child_process'
 import type { CodingAgent } from './index'
+import { AGENT_STDIO_CONFIG } from './constants'
 
 export class GeminiAgent implements CodingAgent {
   name = 'gemini'
 
-  constructor(private model = 'gemini-2.5-flash') {}
+  constructor(private model: string = 'gemini-2.5-flash') {}
 
   async available(): Promise<boolean> {
     try {
       execSync('which gemini', { stdio: 'pipe' })
       return true
-    } catch {
+    } catch (error) {
+      console.error('Gemini agent not available:', error)
       return false
     }
   }
@@ -53,9 +55,9 @@ export class GeminiAgent implements CodingAgent {
       fs.writeFileSync(path.join(geminiDir, 'settings.json'), JSON.stringify(settings, null, 2))
     }
 
-    return spawn('gemini', ['-m', this.model, '-p', prompt, '--yolo'], {
+    return spawn('gemini', ['-m', this.model, '-p', prompt, '--yolo'], { // --yolo skips user confirmation for tool calls and dangerous commands.
       cwd: workdir,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: AGENT_STDIO_CONFIG,
       env: { ...process.env },
     })
   }
