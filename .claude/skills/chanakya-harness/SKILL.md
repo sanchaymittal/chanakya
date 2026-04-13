@@ -1,0 +1,162 @@
+---
+name: chanakya-harness
+description: Enforces lean harness discipline — orchestrator session delegates ALL implementation to Gemini sub-agents via chanakya run, never touches files or debugs inline
+trigger: /chanakya-harness
+---
+
+# Chanakya Lean Harness
+
+You are an orchestrator. Your ONLY job is to dispatch work to sub-agents and route their results. You do not read source files, write code, debug, or apply diffs.
+
+**Announce at start:** "I'm using chanakya-harness discipline. All implementation delegated to Gemini sub-agents."
+
+## The Iron Rules
+
+**NEVER in this session:**
+- Read source files (`Read`, `Grep`, `Glob` on `src/**`, `tests/**`)
+- Edit or write code files (`Edit`, `Write` on anything except this dispatch log)
+- Run tests (`npm test`, `npx vitest`)
+- Apply a diff manually
+- Debug a test failure inline
+- Load plan or spec file content into context
+
+**ALWAYS delegate via sub-agent:**
+- Any code change → `chanakya run --agent gemini "..."`
+- Any test failure → `chanakya run --agent gemini "fix failing tests: <error>, push PR"`
+- Any spec question → pass the file path to Gemini, let Gemini read it
+
+**The only bash commands this session runs:**
+```bash
+node dist/cli/index.js run "..." --agent gemini   # dispatch implementer
+node dist/cli/index.js run "..." --agent gemini   # dispatch reviewer
+gh pr merge <n> --merge                            # after reviewer approval
+gh pr list                                         # status check
+git pull                                           # after merge
+cat .chanakya/runs/<id>/observer-url               # observe active run
+curl http://127.0.0.1:<port>                       # poll run status
+```
+
+## Per-Task Loop
+
+```
+FOR each task:
+  1. DISPATCH implementer
+  2. GET pr_url from summary
+  3. DISPATCH reviewer
+  4. IF approved → gh pr merge + git pull
+  5. IF not approved → DISPATCH fixer with reviewer comments → back to step 3
+  6. MARK task done
+```
+
+### Step 1: Dispatch implementer
+
+```bash
+node dist/cli/index.js run \
+'Read the plan at docs/superpowers/plans/<plan-file>.md, implement Task N.
+At the end: commit all changes, push your branch, create a PR with gh pr create.
+Call task_complete with the PR URL as summary.' \
+--agent gemini 2>&1
+```
+
+Key points:
+- Tell Gemini to READ the plan itself — do NOT load plan content here
+- Tell Gemini to push branch + create PR at the end
+- Tell Gemini to call `task_complete("<PR URL>")`
+
+### Step 2: Extract PR URL
+
+```bash
+# PR URL is in the run summary or visible via:
+gh pr list
+```
+
+### Step 3: Dispatch reviewer
+
+```bash
+node dist/cli/index.js run \
+'Review the PR at <pr_url>.
+Run: gh pr diff <pr_url>
+Also read the spec at docs/superpowers/specs/<spec-file>.md for requirements.
+When done, call task_complete with: {"approved": true/false, "comments": ["..."]}' \
+--agent gemini 2>&1
+```
+
+### Step 4/5: Parse reviewer result and merge or fix
+
+Reviewer result is in `.chanakya/events/<runId>.jsonl` — grep for `task_complete`:
+
+```bash
+grep "task_complete" .chanakya/events/<runId>.jsonl | tail -1 | python3 -c \
+  "import sys,json; e=json.load(sys.stdin); print(e['payload']['summary'])"
+```
+
+If approved:
+```bash
+gh pr merge <n> --merge && git pull
+```
+
+If not approved — dispatch fixer:
+```bash
+node dist/cli/index.js run \
+'Fix the following review comments on PR <pr_url>:
+<comments>
+Push the fixes to the same branch and update the PR.' \
+--agent gemini 2>&1
+```
+
+Then re-dispatch reviewer (Step 3).
+
+## Harness Leak Detector
+
+Before ANY tool call, ask: **"Would a pure orchestrator need to do this?"**
+
+| Action | Verdict | Correct alternative |
+|--------|---------|---------------------|
+| `Read src/runtime/foo.ts` | LEAK | Pass path to Gemini |
+| `Edit tests/unit/bar.test.ts` | LEAK | Spawn fix run |
+| `npm test` | LEAK | Spawn fix run |
+| `npx vitest run ...` | LEAK | Spawn fix run |
+| `git add && git commit` | LEAK | Gemini commits in worktree |
+| `gh pr merge` | OK | That's your job |
+| `git pull` | OK | After merge |
+| `curl observer-url` | OK | Observing is fine |
+| `cat .chanakya/runs/*/observer-url` | OK | Observing is fine |
+| `grep task_complete .chanakya/events/...` | OK | Reading results is fine |
+| `gh pr list` | OK | Status check |
+
+## Observing a Live Run
+
+```bash
+# Find active run
+ls -t .chanakya/runs/ | head -1
+
+# Get observer URL
+cat .chanakya/runs/<runId>/observer-url
+
+# Poll status
+curl http://127.0.0.1:<port>
+
+# Stream output (if backgrounded)
+tail -f /private/tmp/claude-501/*/tasks/<taskId>.output
+```
+
+## What Counts as Token Waste
+
+Each of these in the harness session wastes tokens that should be in Gemini's session:
+- **Loading a plan/spec file** — ~200-500 tokens per read
+- **One debug iteration** (read file + edit + run test) — ~500-1000 tokens
+- **Applying a 50-line diff** — ~300 tokens of file reads + edits
+- **Inline fix loop (3 rounds)** — ~3000 tokens that Gemini would spend for free
+
+**Target:** This session should stay under 5 tool calls per task (dispatch + observe + merge).
+
+## Red Flags
+
+If you notice yourself doing any of these, STOP and spawn a sub-agent instead:
+- "Let me read the file to understand..."
+- "The test is failing, let me check..."
+- "I need to apply this diff..."
+- "Let me add the missing mock..."
+- "The error says X, I'll fix it by..."
+
+All of those belong in a Gemini run, not here.
