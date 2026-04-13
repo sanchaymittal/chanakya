@@ -8,7 +8,7 @@ import {
   getDagTasksByRun,
   closeDb,
 } from '../../src/memory/sqlite'
-import type { TaskNode }
+import type { TaskNode } from '../../src/types/task'
 import fs from 'fs'
 import path from 'path'
 

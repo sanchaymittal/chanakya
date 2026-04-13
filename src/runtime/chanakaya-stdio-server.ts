@@ -11,6 +11,9 @@ import { ClaudeAgent } from '../agents/claude-agent'
 import { createRun } from '../memory/sqlite'
 import type { CodingAgent } from '../agents/index'
 
+const PR_URL_PATTERN = /^https?:\/\//
+const MAX_CRITERIA_LENGTH = 2000
+
 interface TaskRecord {
   taskId: string
   name: string
@@ -60,8 +63,21 @@ export class ChanakayaStdioServer {
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOL_DEFINITIONS }))
     server.setRequestHandler(CallToolRequestSchema, async (req) => {
       const { name, arguments: args } = req.params
-      const result = await this.handleTool(name, (args ?? {}) as Record<string, unknown>)
-      return { content: [{ type: 'text' as const, text: result }], isError: false }
+      try {
+        const result = await this.handleTool(name, (args ?? {}) as Record<string, unknown>)
+        let isError = false
+        try {
+          const parsed = JSON.parse(result) as Record<string, unknown>
+          isError = parsed['status'] === 'failure' || 'error' in parsed
+        } catch { /* non-JSON result — treat as success */ }
+        return { content: [{ type: 'text' as const, text: result }], isError }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        return {
+          content: [{ type: 'text' as const, text: JSON.stringify({ status: 'failure', error: msg }) }],
+          isError: true,
+        }
+      }
     })
     const transport = new StdioServerTransport()
     await server.connect(transport)
@@ -128,6 +144,13 @@ export class ChanakayaStdioServer {
     const { runId, prUrl, criteria = '' } = input as {
       runId: string; prUrl: string; criteria?: string
     }
+
+    if (!PR_URL_PATTERN.test(String(prUrl))) {
+      return JSON.stringify({ status: 'failure', error: 'Invalid prUrl: must start with http:// or https://' })
+    }
+
+    const safeCriteria = String(criteria).replace(/\n|\r/g, ' ').slice(0, MAX_CRITERIA_LENGTH)
+
     const run = this._runs.get(runId)
     if (!run) return JSON.stringify({ status: 'failure', error: 'run not found: ' + runId })
 
@@ -135,7 +158,7 @@ export class ChanakayaStdioServer {
     const reviewIntent = [
       `Review the pull request at: ${prUrl}`,
       `Use 'gh pr diff ${prUrl}' to read the changes.`,
-      criteria ? `Review criteria: ${criteria}` : '',
+      safeCriteria ? `Review criteria: ${safeCriteria}` : '',
       `When done, call task_complete with a JSON summary: {"approved": true/false, "comments": ["..."]}`,
     ].filter(Boolean).join('\n')
 

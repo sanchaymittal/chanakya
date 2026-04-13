@@ -58,7 +58,18 @@ export class ChanakayMCPServer {
     const sessionId = req.headers['mcp-session-id'] as string | undefined
 
     if (req.method === 'POST' && url === '/mcp') {
-      const rawBody = await readBody(req)
+      let rawBody: string
+      try {
+        rawBody = await readBody(req)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        if (msg === 'Request body too large') {
+          res.writeHead(413, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'Request body too large' }))
+          return
+        }
+        throw err
+      }
       let parsedBody: unknown
       if (rawBody) {
         try {
@@ -120,14 +131,25 @@ export class ChanakayMCPServer {
   }
 }
 
+const MAX_BODY_BYTES = 1_048_576 // 1 MB
+
 function readBody(req: http.IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
     let data = ''
-    req.on('data', (chunk: Buffer) => { data += chunk.toString('utf8') })
+    let size = 0
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length
+      if (size > MAX_BODY_BYTES) {
+        reject(new Error('Request body too large'))
+        return
+      }
+      data += chunk.toString('utf8')
+    })
     req.on('end', () => resolve(data))
     req.on('error', reject)
   })
 }
+
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
