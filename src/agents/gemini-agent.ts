@@ -5,6 +5,7 @@ import path from 'path'
 import type { ChildProcess } from 'child_process'
 import type { CodingAgent } from './index'
 import { AGENT_STDIO_CONFIG } from './constants'
+import { AGENT_BOOTSTRAP_RULES } from './bootstrap-content'
 
 export class GeminiAgent implements CodingAgent {
   name = 'gemini'
@@ -19,6 +20,25 @@ export class GeminiAgent implements CodingAgent {
       console.error('Gemini agent not available:', error)
       return false
     }
+  }
+
+  async bootstrap(sandboxRoot: string): Promise<void> {
+    // Read global settings to find mempalace config
+    const globalPath = path.join(os.homedir(), '.gemini', 'settings.json')
+    let globalSettings: Record<string, unknown> = {}
+    try {
+      globalSettings = JSON.parse(fs.readFileSync(globalPath, 'utf8')) as Record<string, unknown>
+    } catch { /* no global settings — mempalace check will fail below */ }
+
+    const globalMcpServers = (globalSettings.mcpServers as Record<string, unknown>) ?? {}
+    if (!globalMcpServers['mempalace']) {
+      throw new Error('mempalace MCP not configured in ~/.gemini/settings.json — cannot bootstrap agent')
+    }
+
+    // Write GEMINI.md to sandbox root
+    fs.writeFileSync(path.join(sandboxRoot, 'GEMINI.md'), AGENT_BOOTSTRAP_RULES)
+    // Note: .gemini/settings.json (with chanakya + mempalace merged) is written in start()
+    // because start() already merges global settings including the mempalace entry.
   }
 
   async start(sessionId: string, mcpUrl: string, intent: string, workdir?: string): Promise<ChildProcess> {

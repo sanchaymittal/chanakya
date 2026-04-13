@@ -82,3 +82,42 @@ describe('Test 3: task_complete captures git diff', () => {
     expect(diff).not.toBe('')
   })
 })
+
+describe('GeminiAgent.bootstrap()', () => {
+  it('writes GEMINI.md to sandboxRoot', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chanakya-test-'))
+    try {
+      // Mock global settings with mempalace entry
+      const actualFs = await vi.importActual<typeof fs>('fs')
+      vi.spyOn(fs, 'readFileSync').mockImplementation((p, enc) => {
+        if (String(p).includes('.gemini/settings.json') && String(p).includes(os.homedir())) {
+          return JSON.stringify({ mcpServers: { mempalace: { httpUrl: 'http://localhost:9000' } } })
+        }
+        return actualFs.readFileSync(p, enc)
+      })
+      const agent = new GeminiAgent()
+      await agent.bootstrap(dir)
+      const content = fs.readFileSync(path.join(dir, 'GEMINI.md'), 'utf8')
+      expect(content).toContain('HARD REQUIREMENTS')
+      expect(content).toContain('mempalace')
+    } finally {
+      fs.rmSync(dir, { recursive: true })
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('throws if mempalace not in global config', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chanakya-test-'))
+    try {
+      vi.spyOn(fs, 'readFileSync').mockImplementation(() => {
+        return JSON.stringify({ mcpServers: {} }) // no mempalace
+      })
+      const agent = new GeminiAgent()
+      await expect(agent.bootstrap(dir)).rejects.toThrow(/mempalace MCP not configured/)
+    } finally {
+      fs.rmSync(dir, { recursive: true })
+      vi.restoreAllMocks()
+    }
+  })
+})
+
