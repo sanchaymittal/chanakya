@@ -1,6 +1,6 @@
 import chalk from 'chalk'
 import { listRuns as listRunsFromDb, getRun, getRunTasks } from '../../memory/sqlite'
-import { listRuns as listRunsFromFs } from '../../artifacts/store'
+
 
 export function statusCommand(runId?: string): void {
   if (runId) {
