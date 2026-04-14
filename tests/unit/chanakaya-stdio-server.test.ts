@@ -243,7 +243,6 @@ describe('ChanakayaStdioServer', () => {
 
       expect(result.agents).toHaveLength(5)
       expect(result.agents.every((agent: { status: string }) => agent.status === 'success')).toBe(true)
-      // No RunCoordinator mock needed for this approach
     })
 
     it("returns failure for unknown runId", async () => {
