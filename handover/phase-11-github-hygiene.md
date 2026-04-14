@@ -1,15 +1,13 @@
 # Session Handover — Phase 11: github-hygiene
 updated: 2026-04-15
 phase: 11
-status: active
-last_completed: phase file created
-next_task: brainstorm → spec → plan → dispatch
+status: merged
+last_completed: all 3 PRs merged (#36 lint workflow, #37 gh templates, #39 branch autodelete)
+next_task: none
 active_prs: none
 active_runs: none
 resume: |
-  Phase 11: enforce structured branch names + PR titles/descriptions,
-  auto-delete branches on merge. Copy .github structure from obra/superpowers.
-  Steps: brainstorm → write spec → write impl plan → dispatch via chanakya-harness.
+  Phase 11 COMPLETE. All deliverables shipped.
 
 context: |
   Goal: enforce GitHub hygiene across chanakya repo.
