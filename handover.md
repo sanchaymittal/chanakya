@@ -10,5 +10,6 @@
 | 11 | github-hygiene | active | handover/phase-11-github-hygiene.md |
 | 12 | agents-md | complete | handover/phase-12-agents-md.md |
 | 13 | plugin-discovery | planned | handover/phase-13-plugin-discovery.md |
+| 14 | session-worktrees | planned | handover/phase-14-session-worktrees.md |
 
 <!-- Status values: planned | active | complete | blocked -->
