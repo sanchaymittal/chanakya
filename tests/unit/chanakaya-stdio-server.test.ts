@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, type MockedClass } from 'vitest'
 import { ChanakayaStdioServer } from '../../src/runtime/chanakaya-stdio-server'
 import { Harness as OriginalHarness } from '../../src/runtime/harness'
+import { RunCoordinator } from '../../src/core/orchestrator' // Added import for RunCoordinator
+import { z } from 'zod' // Added import for zod
 
 vi.mock('../../src/runtime/harness', () => ({
   Harness: vi.fn(),
@@ -58,6 +60,30 @@ vi.mock('../../src/runtime/tool-registry', () => ({
     assemble: vi.fn().mockReturnValue({ tools: [] }),
   },
 }))
+
+// Added imports for Task 2 Step 2 and 3
+const IMPROVEMENT_SPECIALTIES = [
+  {
+    specialty: 'security',
+    scope: 'injection, sandbox escape, input validation',
+  },
+  {
+    specialty: 'architecture',
+    scope: 'coupling, dead code, boundary violations',
+  },
+  {
+    specialty: 'resilience',
+    scope: 'error handling gaps, crash paths, missing timeouts',
+  },
+  {
+    specialty: 'test-coverage',
+    scope: 'missing tests, weak assertions',
+  },
+  {
+    specialty: 'open-ended',
+    scope: 'highest-impact issue you find',
+  },
+] as const
 
 describe('ChanakayaStdioServer', () => {
   let server: ChanakayaStdioServer
@@ -181,6 +207,112 @@ describe('ChanakayaStdioServer', () => {
     expect(typeof result.approved).toBe('boolean')
     expect(Array.isArray(result.comments)).toBe(true)
     expect(result.prUrl).toBe('https://github.com/org/repo/pull/42')
+  })
+
+  // New tests for spawn_improvement_run
+  describe('spawn_improvement_run', () => {
+    it('dispatches all 5 specialties and returns aggregated results', async () => {
+      const mockExecute = vi.mocked(RunCoordinator.prototype.execute)
+      mockExecute.mockImplementation(async ({ intent }: { intent: string }) => ({
+        taskId: 'task-' + Math.random().toString(36).slice(2, 8),
+        status: 'completed' as const,
+        prUrl: 'https://github.com/sanchaymittal/chanakya/pull/99',
+        diff: '',
+        summary: `Fixed issues in scope: ${intent.slice(0, 40)}`,
+        artifacts: [],
+      }))
+
+      // Assuming callTool exists and works like handleTool for the purpose of testing
+      const result = await (server as any).callTool('spawn_improvement_run', {})
+
+      expect(mockExecute).toHaveBeenCalledTimes(5)
+
+      // Verify each specialty was dispatched
+      const intents = mockExecute.mock.calls.map(([args]: [{ intent: string }]) => args.intent)
+      expect(intents.some((i: string) => i.includes('security'))).toBe(true)
+      expect(intents.some((i: string) => i.includes('architecture'))).toBe(true)
+      expect(intents.some((i: string) => i.includes('resilience'))).toBe(true)
+      expect(intents.some((i: string) => i.includes('test-coverage'))).toBe(true)
+      expect(intents.some((i: string) => i.includes('open-ended'))).toBe(true)
+
+      const parsed = JSON.parse(result.content[0].text)
+      expect(parsed.agents).toHaveLength(5)
+      expect(parsed.agents[0]).toMatchObject({
+        specialty: expect.any(String),
+        status: 'completed',
+        prUrl: expect.any(String),
+        summary: expect.any(String),
+      })
+    })
+
+    it('handles partial failure — failed agents do not block others', async () => {
+      const mockExecute = vi.mocked(RunCoordinator.prototype.execute)
+      mockExecute
+        .mockResolvedValueOnce({
+          taskId: 'task-sec',
+          status: 'completed' as const,
+          prUrl: 'https://github.com/sanchaymittal/chanakya/pull/100',
+          diff: '',
+          summary: 'Security fixes applied',
+          artifacts: [],
+        })
+        .mockRejectedValueOnce(new Error('architecture agent crashed'))
+        .mockResolvedValueOnce({
+          taskId: 'task-res',
+          status: 'completed' as const,
+          prUrl: 'https://github.com/sanchaymittal/chanakya/pull/101',
+          diff: '',
+          summary: 'Resilience fixes applied',
+          artifacts: [],
+        })
+        .mockResolvedValueOnce({
+          taskId: 'task-test',
+          status: 'completed' as const,
+          prUrl: 'https://github.com/sanchaymittal/chanakya/pull/102',
+          diff: '',
+          summary: 'Test coverage improved',
+          artifacts: [],
+        })
+        .mockResolvedValueOnce({
+          taskId: 'task-open',
+          status: 'completed' as const,
+          prUrl: 'https://github.com/sanchaymittal/chanakya/pull/103',
+          diff: '',
+          summary: 'Open-ended improvements',
+          artifacts: [],
+        })
+
+      const result = await (server as any).callTool('spawn_improvement_run', {})
+
+      expect(result.isError).toBe(false)
+      const parsed = JSON.parse(result.content[0].text)
+      expect(parsed.agents).toHaveLength(5)
+
+      const failed = parsed.agents.find((a: { status: string }) => a.status === 'failed')
+      expect(failed).toBeDefined()
+      expect(failed.specialty).toBe('architecture')
+      expect(failed.error).toContain('architecture agent crashed')
+
+      const completed = parsed.agents.filter((a: { status: string }) => a.status === 'completed')
+      expect(completed).toHaveLength(4)
+    })
+
+    it('passes model param to all agents', async () => {
+      const mockExecute = vi.mocked(RunCoordinator.prototype.execute)
+      mockExecute.mockResolvedValue({
+        taskId: 'task-x',
+        status: 'completed' as const,
+        prUrl: 'https://github.com/sanchaymittal/chanakya/pull/104',
+        diff: '',
+        summary: 'done',
+        artifacts: [],
+      })
+
+      await (server as any).callTool('spawn_improvement_run', { model: 'gemini-2.5-pro' })
+
+      const calls = mockExecute.mock.calls
+      expect(calls.every(([args]: [{ model: string }]) => args.model === 'gemini-2.5-pro')).toBe(true)
+    })
   })
 })
 
