@@ -36,7 +36,7 @@ export function tokensCommand(runId: string): void {
   let totalCached = 0
 
   for (const row of rows) {
-    const taskLabel = row.task_id ? row.task_id.slice(0, 14) : '(harness)'
+    const taskLabel = row.task_id ? row.task_id.slice(0, 8) : '(harness)'
     console.log(
       `${col(taskLabel, 18)} ${col(row.source, 20)} ${col(fmt(row.input_tokens), 9)} ${col(fmt(row.output_tokens), 9)} ${fmt(row.cached_tokens)}`
     )
