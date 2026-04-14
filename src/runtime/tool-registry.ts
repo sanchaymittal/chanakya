@@ -14,6 +14,7 @@ import { makeGetTaskStatus } from '../tools/get-task-status'
 import { makeGetTaskResult } from '../tools/get-task-result'
 import { makeGetRunGraph } from '../tools/get-run-graph'
 import { sessionRead } from '../tools/session-read'
+import { makeReportTokens } from '../tools/report-tokens'
 import type { RunBus } from './run-bus'
 import type { TaskGraph } from './task-graph'
 
@@ -130,6 +131,7 @@ export class ToolRegistry {
       ['get_task_result', { fn: makeGetTaskResult(runId), definition: { name: 'get_task_result', description: 'Get diff and summary of a completed task', inputSchema: { type: 'object', properties: { nameOrId: { type: 'string', description: 'Task name or ID' } }, required: ['nameOrId'] } } }],
       ['get_run_graph', { fn: makeGetRunGraph(runId), definition: { name: 'get_run_graph', description: 'Get the full DAG of all tasks in this run', inputSchema: { type: 'object', properties: {}, required: [] } } }],
       ['session_read', { fn: sessionRead, definition: { name: 'session_read', description: "Read another agent's session events", inputSchema: { type: 'object', properties: { sessionId: { type: 'string', description: 'Session ID (runId:taskId)' } }, required: ['sessionId'] } } }],
+      ['report_tokens', { fn: makeReportTokens(runId), definition: { name: 'report_tokens', description: 'Record token usage for the harness orchestrator session. Call after a run completes.', inputSchema: { type: 'object', properties: { input_tokens: { type: 'number', description: 'Input tokens consumed' }, output_tokens: { type: 'number', description: 'Output tokens generated' }, cached_tokens: { type: 'number', description: 'Cached tokens read (optional, defaults to 0)' } }, required: ['input_tokens', 'output_tokens'] } } }],
     ])
 
     return new ToolSet(tools, ctx)
