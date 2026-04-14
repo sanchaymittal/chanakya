@@ -19,6 +19,7 @@ You are an orchestrator. Your ONLY job is to dispatch work to sub-agents and rou
 - Apply a diff manually
 - Debug a test failure inline
 - Load plan or spec file content into context
+- `git checkout <branch>` — never switch branches; harness stays on main always; sub-agents work in their own worktrees
 
 **ALWAYS delegate via sub-agent:**
 - Any code change → `chanakya run --agent gemini "..."`
@@ -55,18 +56,18 @@ node dist/cli/index.js run \
 'Read the plan at docs/superpowers/plans/<plan-file>.md, implement Task N.
 
 At the end:
-1. git checkout -b chanakya/phase6/task-N-<slug>
+1. git checkout -b feat/p<N>-<slug>
 2. git add <files>
 3. git commit -m "<conventional-commit-message>"
-4. git push origin chanakya/phase6/task-N-<slug>
-5. gh pr create --title "<type>(<scope>): <what>" --body "$(printf "## Task\nPhase 6 / Task N — <name>\n\n## Changes\n- <bullet>\n\n## Plan reference\ndocs/superpowers/plans/<plan-file>.md — Task N")"
+4. git push origin feat/p<N>-<slug>
+5. gh pr create --title "<type>(<scope>): <what>" --body "$(printf "## Task\nPhase <N> / Task N — <name>\n\n## Changes\n- <bullet>\n\n## Plan reference\ndocs/superpowers/plans/<plan-file>.md — Task N")"
 6. Call task_complete with the PR URL' \
 --agent gemini 2>&1
 ```
 
 Key points:
 - Tell Gemini to READ the plan itself — do NOT load plan content here
-- Branch name: `chanakya/phase6/task-N-<slug>` (human-readable, not UUIDs)
+- Branch name: `feat/p<N>-<slug>` (industry standard, phase number for traceability)
 - PR title: conventional commits format `type(scope): what`
 - PR body: structured with Task, Changes, Plan reference sections
 - Tell Gemini to call `task_complete("<PR URL>")`
@@ -74,8 +75,9 @@ Key points:
 
 ## Branch and PR Naming Convention
 
-**Branch:** `chanakya/phase6/task-<N>-<slug>`
-Examples: `chanakya/phase6/task-3-serve-command`, `chanakya/phase6/task-5-readme`
+**Branch:** `<type>/p<N>-<slug>`
+Examples: `feat/p13-plugin-discovery`, `fix/p14-worktree-script`, `chore/p11-pr-template`
+Non-phase work: `feat/<slug>`, `fix/<slug>` (no phase number)
 
 **PR title:** conventional commits
 - `feat(<scope>): <what>` — new feature
@@ -189,8 +191,9 @@ Before ANY tool call, ask: **"Would a pure orchestrator need to do this?"**
 | `npm test` | LEAK | Spawn fix run |
 | `npx vitest run ...` | LEAK | Spawn fix run |
 | `git add && git commit` | LEAK | Gemini commits in worktree |
+| `git checkout <branch>` | LEAK | Harness never switches branches; sub-agents use worktrees |
 | `gh pr merge` | OK | That's your job |
-| `git pull` | OK | After merge |
+| `git pull` | OK | After merge, stays on main |
 | `curl observer-url` | OK | Observing is fine |
 | `cat .chanakya/runs/*/observer-url` | OK | Observing is fine |
 | `grep task_complete .chanakya/events/...` | OK | Reading results is fine |
