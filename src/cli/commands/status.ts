@@ -1,5 +1,5 @@
 import chalk from 'chalk'
-import { listRuns as listRunsFromDb, getRun, getRunTasks } from '../../memory/sqlite'
+import { listRuns as listRunsFromDb, getRun, getRunTasks, getRunTokenSummary } from '../../memory/sqlite'
 
 
 export function statusCommand(runId?: string): void {
@@ -30,6 +30,18 @@ function showRunDetail(runId: string): void {
       const icon = t.state === 'completed' ? chalk.green('✓') : t.state === 'failed' ? chalk.red('✗') : chalk.yellow('⋯')
       console.log(`    ${icon} [${t.id.slice(0, 8)}] ${t.role} — ${t.state}`)
     }
+  }
+  const tokenSummary = getRunTokenSummary(runId)
+  if (tokenSummary) {
+    const sourceStr = tokenSummary.by_source
+      .map(s => `${s.source} ×${s.count}`)
+      .join(', ')
+    console.log(
+      `  Tokens: ${tokenSummary.input_tokens.toLocaleString('en-US')} in` +
+      ` / ${tokenSummary.output_tokens.toLocaleString('en-US')} out` +
+      ` / ${tokenSummary.cached_tokens.toLocaleString('en-US')} cached` +
+      `  (${sourceStr})`
+    )
   }
   console.log()
 }
