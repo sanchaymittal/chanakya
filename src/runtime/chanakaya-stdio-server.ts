@@ -10,7 +10,7 @@ import { GeminiAgent } from '../agents/gemini-agent'
 import { ClaudeAgent } from '../agents/claude-agent'
 import { createRun } from '../memory/sqlite'
 import type { CodingAgent } from '../agents/index'
-import { z } from 'zod' // Import zod for schema validation
+
 
 const PR_URL_PATTERN = /^https?:\/\//
 const MAX_CRITERIA_LENGTH = 2000
@@ -239,7 +239,7 @@ export class ChanakayaStdioServer {
 
       try {
         // Reuse the existing _runOneTask method
-        const result = await this._runOneTask(runId, taskId, name, intent, 'auto', run.baseBranch)
+        const result = await this._runOneTask(runId, taskId, name, intent, 'auto', run.baseBranch, model)
         Object.assign(record, { status: result.status, prUrl: result.prUrl, diff: result.diff, summary: result.summary, artifacts: result.artifacts, error: result.error })
         return { specialty, status: result.status, prUrl: result.prUrl, summary: result.summary, error: result.error }
       } catch (err) {
@@ -251,33 +251,20 @@ export class ChanakayaStdioServer {
     })
 
     // Use Promise.allSettled as per the spec
-    const results = await Promise.allSettled(agentPromises)
+    const results = await Promise.all(agentPromises)
 
-    const formattedResults = results.map((result, index) => {
-      const specialty = IMPROVEMENT_SPECIALTIES[index]
-      if (result.status === 'fulfilled') {
-        // Handle the fulfilled promise value
-        const { status, prUrl, summary, error } = result.value
-        return { specialty, status, prUrl, summary, error }
-      } else {
-        // Handle promise rejection
-        const errorMsg = result.reason instanceof Error ? result.reason.message : String(result.reason)
-        return { specialty, status: 'failed', summary: '', error: errorMsg }
-      }
-    })
-
-    return JSON.stringify({ runId, agents: formattedResults })
+    return JSON.stringify({ runId, agents: results })
   }
 
 
   private async _runOneTask(
     runId: string, taskId: string, name: string, intent: string,
-    agentType: string, baseBranch: string
+    agentType: string, baseBranch: string, model?: string
   ): Promise<SpawnAgentResult> {
     const sandbox = await Sandbox.create(runId, taskId, baseBranch)
     const session = new Session(runId, taskId)
     const toolset = ToolRegistry.assemble(sandbox, session)
-    const agent = await this._selectAgent(agentType)
+    const agent = await this._selectAgent(agentType, model)
     const harness = new Harness()
     const output = await harness.run(agent, toolset, session, sandbox, {
       runGoal: intent, taskName: name, taskId, taskIntent: intent,
@@ -310,7 +297,7 @@ export class ChanakayaStdioServer {
     return { taskId, status: 'success', prUrl, diff, summary: output.summary, artifacts: output.artifacts ?? [] }
   }
 
-  private async _selectAgent(type: string): Promise<CodingAgent> {
+  private async _selectAgent(type: string, model?: string): Promise<CodingAgent> {
     if (type === 'gemini') {
       const g = new GeminiAgent(); if (await g.available()) return g
     } else if (type === 'claude-code') {
