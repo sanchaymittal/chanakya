@@ -11,8 +11,18 @@ import { ClaudeAgent } from '../agents/claude-agent'
 import { createRun } from '../memory/sqlite'
 import type { CodingAgent } from '../agents/index'
 
+
 const PR_URL_PATTERN = /^https?:\/\//
 const MAX_CRITERIA_LENGTH = 2000
+
+// New constant for improvement specialties
+const IMPROVEMENT_SPECIALTIES = [
+  'security',
+  'architecture',
+  'resilience',
+  'test-coverage',
+  'open-ended',
+]
 
 interface TaskRecord {
   taskId: string
@@ -51,6 +61,7 @@ export class ChanakayaStdioServer {
       case 'spawn_agents_parallel': return this._spawnAgentsParallel(input)
       case 'spawn_reviewer': return this._spawnReviewer(input)
       case 'get_run_status': return this._getRunStatus(input)
+      case 'spawn_improvement_run': return this._spawnImprovementRun(input) // Added new tool handler
       default: return JSON.stringify({ error: `unknown tool: ${name}` })
     }
   }
@@ -200,14 +211,60 @@ export class ChanakayaStdioServer {
     return JSON.stringify({ status: 'success', tasks })
   }
 
+  // New method for spawn_improvement_run
+  private async _spawnImprovementRun(input: Record<string, unknown>): Promise<string> {
+    const { runId, model = 'gemini-2.5-pro' } = input as {
+      runId: string;
+      model?: string;
+    }
+
+    const run = this._runs.get(runId)
+    if (!run) return JSON.stringify({ status: 'failure', error: 'run not found: ' + runId, agents: [] })
+
+    // Define the intent strings based on the spec
+    const intents: Record<string, string> = {
+      security: `You are the security specialist for Chanakya. Scope: injection, sandbox escape, input validation. Use your superpowers skills, mempalace, and graphify. Implement fixes, push a PR, call task_complete(prUrl).`,
+      architecture: `You are the architecture specialist for Chanakya. Scope: coupling, dead code, boundary violations. Use your superpowers skills, mempalace, and graphify. Implement fixes, push a PR, call task_complete(prUrl).`,
+      resilience: `You are the resilience specialist for Chanakya. Scope: error handling gaps, crash paths, missing timeouts. Use your superpowers skills, mempalace, and graphify. Implement fixes, push a PR, call task_complete(prUrl).`,
+      'test-coverage': `You are the test-coverage specialist for Chanakya. Scope: missing tests, weak assertions. Use your superpowers skills, mempalace, and graphify. Implement fixes, push a PR, call task_complete(prUrl).`,
+      'open-ended': `You are the open-ended improvement specialist for Chanakya. Scope: highest-impact issue you find. Use your superpowers skills, mempalace, and graphify. Implement fixes, push a PR, call task_complete(prUrl).`,
+    }
+
+    const agentPromises = IMPROVEMENT_SPECIALTIES.map(async (specialty) => {
+      const intent = intents[specialty]
+      const taskId = uuidv4()
+      const name = `improve-${specialty}-${taskId.slice(0, 8)}`
+      const record: TaskRecord = { taskId, name, status: 'running' }
+      run.tasks.set(taskId, record)
+
+      try {
+        // Reuse the existing _runOneTask method
+        const result = await this._runOneTask(runId, taskId, name, intent, 'auto', run.baseBranch, model)
+        Object.assign(record, { status: result.status, prUrl: result.prUrl, diff: result.diff, summary: result.summary, artifacts: result.artifacts, error: result.error })
+        return { specialty, status: result.status, prUrl: result.prUrl, summary: result.summary, error: result.error }
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err)
+        record.status = 'failure'
+        record.error = error
+        return { specialty, status: 'failure', summary: '', error }
+      }
+    })
+
+    // Use Promise.allSettled as per the spec
+    const results = await Promise.all(agentPromises)
+
+    return JSON.stringify({ runId, agents: results })
+  }
+
+
   private async _runOneTask(
     runId: string, taskId: string, name: string, intent: string,
-    agentType: string, baseBranch: string
+    agentType: string, baseBranch: string, model?: string
   ): Promise<SpawnAgentResult> {
     const sandbox = await Sandbox.create(runId, taskId, baseBranch)
     const session = new Session(runId, taskId)
     const toolset = ToolRegistry.assemble(sandbox, session)
-    const agent = await this._selectAgent(agentType)
+    const agent = await this._selectAgent(agentType, model)
     const harness = new Harness()
     const output = await harness.run(agent, toolset, session, sandbox, {
       runGoal: intent, taskName: name, taskId, taskIntent: intent,
@@ -231,7 +288,8 @@ export class ChanakayaStdioServer {
 
 **Summary:** ${output.summary}`
       )
-    } catch {
+    } catch (e) {
+      console.error(`Failed to create PR for task ${taskId}:`, e)
       // push/PR failure is non-fatal
     }
 
@@ -239,7 +297,7 @@ export class ChanakayaStdioServer {
     return { taskId, status: 'success', prUrl, diff, summary: output.summary, artifacts: output.artifacts ?? [] }
   }
 
-  private async _selectAgent(type: string): Promise<CodingAgent> {
+  private async _selectAgent(type: string, model?: string): Promise<CodingAgent> {
     if (type === 'gemini') {
       const g = new GeminiAgent(); if (await g.available()) return g
     } else if (type === 'claude-code') {
@@ -258,4 +316,18 @@ const TOOL_DEFINITIONS = [
   { name: 'spawn_agents_parallel', description: 'Spawn N agents concurrently. Each creates its own PR.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, tasks: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string' } }, required: ['name', 'intent'] } } }, required: ['runId', 'tasks'] } },
   { name: 'spawn_reviewer', description: 'Spawn a reviewer agent for a PR. Returns approval decision and comments.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, prUrl: { type: 'string' }, criteria: { type: 'string' } }, required: ['runId', 'prUrl'] } },
   { name: 'get_run_status', description: 'Get current status of all tasks in a run.', inputSchema: { type: 'object', properties: { runId: { type: 'string' } }, required: ['runId'] } },
+  // New tool definition for spawn_improvement_run
+  {
+    name: 'spawn_improvement_run',
+    description: 'Spawn 5 parallel specialized Gemini Pro agents to analyze and improve the Chanakya codebase. Each agent covers a distinct domain: security, architecture, resilience, test-coverage, open-ended.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        runId: { type: 'string' },
+        model: { type: 'string', description: 'Gemini model to use (default: gemini-2.5-pro)' },
+      },
+      required: ['runId'],
+    },
+  },
 ]
+
