@@ -5,5 +5,6 @@
 | Phase | Name | Status | File |
 |-------|------|--------|------|
 | 8 | spawn-improvement-run | complete | handover/phase-8-spawn-improvement-run.md |
+| 9 | multi-harness | complete | handover/phase-9-multi-harness.md |
 
 <!-- Status values: planned | active | complete | blocked -->
