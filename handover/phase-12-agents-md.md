@@ -1,6 +1,6 @@
 # Phase 12: agents-md
 
-**Status:** active  
+**Status:** complete  
 **Goal:** Add `AGENTS.md` to chanakya repo — agent-agnostic session instructions mirroring `CLAUDE.md`, readable by any AI agent (Gemini CLI, Codex, etc.)
 
 ## Background

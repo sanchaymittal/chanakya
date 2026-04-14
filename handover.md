@@ -8,6 +8,6 @@
 | 9 | multi-harness | complete | handover/phase-9-multi-harness.md |
 | 10 | token-tracking | active | handover/phase-10-token-tracking.md |
 | 11 | github-hygiene | active | handover/phase-11-github-hygiene.md |
-| 12 | agents-md | active | handover/phase-12-agents-md.md |
+| 12 | agents-md | complete | handover/phase-12-agents-md.md |
 
 <!-- Status values: planned | active | complete | blocked -->
