@@ -63,6 +63,7 @@ export class ClaudeAgent implements CodingAgent {
 
     return spawn('claude', [
       '--model', this.model,
+      '--output-format', 'stream-json',
       '--mcp-config', mcpConfig,
       '--dangerously-skip-permissions',
       '-p', prompt,
