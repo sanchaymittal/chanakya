@@ -5,6 +5,8 @@ import type { Sandbox } from './sandbox'
 import type { WorkOutput } from '../types/artifacts'
 import type { ContextPacket } from '../types/task'
 import { ChanakayMCPServer } from './mcp-server'
+import { parseGeminiTokens, parseClaudeTokens } from './token-parser'
+import { insertTokenUsage } from '../memory/sqlite'
 
 const POLL_MS = 500
 
@@ -46,10 +48,27 @@ export class Harness {
 
     const errChunks: Buffer[] = []
     proc.stderr?.on('data', (chunk: Buffer) => {
-      if (errChunks.length < 10) errChunks.push(chunk)
+      errChunks.push(chunk)
+    })
+
+    const outChunks: Buffer[] = []
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      outChunks.push(chunk)
     })
 
     const { reason } = await this._waitForSignal(session, proc, timeoutMs)
+
+    // Capture and store token usage (best-effort — never throws)
+    try {
+      const stderr = Buffer.concat(errChunks).toString('utf8')
+      const stdout = Buffer.concat(outChunks).toString('utf8')
+      const tokens = agent.name === 'gemini'
+        ? parseGeminiTokens(stderr)
+        : parseClaudeTokens(stdout)
+      insertTokenUsage(session.runId, session.taskId, `subagent:${agent.name}`, tokens)
+    } catch (err) {
+      console.error('Warning: failed to record token usage:', err)
+    }
 
     await mcpServer.stop().catch(() => { /* best-effort */ })
 

@@ -66,6 +66,19 @@ function initSchema(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_dag_tasks_run_id ON dag_tasks(run_id);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_dag_tasks_run_name ON dag_tasks(run_id, name);
+
+    CREATE TABLE IF NOT EXISTS token_usage (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id          TEXT    NOT NULL,
+      task_id         TEXT,
+      source          TEXT    NOT NULL,
+      input_tokens    INTEGER NOT NULL DEFAULT 0,
+      output_tokens   INTEGER NOT NULL DEFAULT 0,
+      cached_tokens   INTEGER NOT NULL DEFAULT 0,
+      ts              TEXT    NOT NULL,
+      FOREIGN KEY (run_id) REFERENCES runs(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_token_usage_run_id ON token_usage(run_id);
   `)
 }
 
@@ -147,6 +160,75 @@ export function closeDb(): void {
     _db.close()
     _db = null
   }
+}
+
+export interface TokenUsageRow {
+  id: number
+  run_id: string
+  task_id: string | null
+  source: string
+  input_tokens: number
+  output_tokens: number
+  cached_tokens: number
+  ts: string
+}
+
+export interface TokenSourceSummary {
+  source: string
+  input_tokens: number
+  output_tokens: number
+  cached_tokens: number
+  count: number
+}
+
+export interface TokenSummary {
+  input_tokens: number
+  output_tokens: number
+  cached_tokens: number
+  by_source: TokenSourceSummary[]
+}
+
+export function insertTokenUsage(
+  runId: string,
+  taskId: string | null,
+  source: string,
+  tokens: { input_tokens: number; output_tokens: number; cached_tokens: number }
+): void {
+  getDb()
+    .prepare(
+      'INSERT INTO token_usage (run_id, task_id, source, input_tokens, output_tokens, cached_tokens, ts) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(runId, taskId, source, tokens.input_tokens, tokens.output_tokens, tokens.cached_tokens, new Date().toISOString())
+}
+
+export function getRunTokenSummary(runId: string): TokenSummary | null {
+  const rows = getDb()
+    .prepare(
+      `SELECT source,
+              COUNT(*) as count,
+              SUM(input_tokens)  as input_tokens,
+              SUM(output_tokens) as output_tokens,
+              SUM(cached_tokens) as cached_tokens
+       FROM token_usage
+       WHERE run_id = ?
+       GROUP BY source`
+    )
+    .all(runId) as TokenSourceSummary[]
+
+  if (rows.length === 0) return null
+
+  return {
+    input_tokens: rows.reduce((s, r) => s + r.input_tokens, 0),
+    output_tokens: rows.reduce((s, r) => s + r.output_tokens, 0),
+    cached_tokens: rows.reduce((s, r) => s + r.cached_tokens, 0),
+    by_source: rows,
+  }
+}
+
+export function getRunTokenDetail(runId: string): TokenUsageRow[] {
+  return getDb()
+    .prepare('SELECT * FROM token_usage WHERE run_id = ? ORDER BY ts')
+    .all(runId) as TokenUsageRow[]
 }
 
 export function insertDagTask(task: TaskNode, runId: string): void {

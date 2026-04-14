@@ -50,27 +50,18 @@ Additional fields are allowed. The fields above are the minimum required for a s
 ## How to update
 
 1. Write the active phase file with current state (overwrite fully — no need to read first)
-2. Update root `handover.md` index: set the phase's Status to `active` (or `complete` if phase is done)
-
-### Updating root index
-
-Read `handover.md`. Find the row for the active phase. Update its Status column:
-- Ongoing work: `active`
-- Phase fully merged and closed: `complete`
-
-Then write `handover.md` back.
+2. Status lives in the phase file's `status:` frontmatter field — no central index table to update
 
 ### Marking a phase complete
 
 When a phase's final PR is merged and there is no next task:
-1. Write phase file with `next_task: none — Phase <N> complete`
-2. Update root `handover.md` index: set Status to `complete`
+1. Write phase file with `next_task: none — Phase <N> complete` and `status: complete` in frontmatter
 
 ## Creating a new phase
 
 When starting work on a new feature with no existing phase file:
 
-1. Read `handover.md` to find the highest existing phase number
+1. Scan `handover/` dir to find the highest existing phase number: `ls handover/phase-*.md | sort`
 2. New phase number = highest + 1
 3. Create `handover/phase-<N>-<name>.md` with this template:
 
@@ -78,6 +69,7 @@ When starting work on a new feature with no existing phase file:
 # Session Handover — Phase <N>: <name>
 updated: <today>
 phase: <N>
+status: active
 last_completed: none — phase just started
 next_task: <first task>
 active_prs: none  # use bullet list when populated: "- <URL> — <status>"
@@ -88,14 +80,15 @@ context: |
   <initial context>
 ```
 
-4. Add a row to `handover.md` index:
-```
-| <N> | <name> | active | handover/phase-<N>-<name>.md |
-```
-
 ## At session start
 
-Read `handover.md` index FIRST. Then:
+Scan `handover/` directory — no central index table:
+
+```bash
+ls handover/phase-*.md | sort
+```
+
+Parse `phase:` and `status:` frontmatter from each file to build the index. Then:
 - If one `active` phase: auto-load it (read its phase file for full context)
 - If multiple `active` phases: ask user which phase to work on, load that one
 - If no active phases: ask user to create a new phase (name it, auto-increment number)

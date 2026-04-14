@@ -1,6 +1,7 @@
 # Session Handover — Phase 9: multi-harness
 updated: 2026-04-15
 phase: 9
+status: complete
 last_completed: PR #35 merged — phase-based multi-harness session isolation
 next_task: none — Phase 9 complete
 active_prs: none

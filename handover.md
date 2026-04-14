@@ -10,4 +10,9 @@
 | 11 | github-hygiene | active | handover/phase-11-github-hygiene.md |
 | 12 | agents-md | complete | handover/phase-12-agents-md.md |
 
-<!-- Status values: planned | active | complete | blocked -->
+```bash
+ls handover/phase-*.md | sort
+```
+
+Each phase file has `phase:` and `status:` frontmatter. Parse them to build the index.
+Status values: `planned` | `active` | `complete` | `blocked`

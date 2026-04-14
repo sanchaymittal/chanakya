@@ -5,6 +5,7 @@ import { statusCommand } from './commands/status'
 import { replayCommand } from './commands/replay'
 import { serveCommand } from './commands/serve'
 import { runParallelCommand } from './commands/run-parallel'
+import { tokensCommand } from './commands/tokens'
 
 const program = new Command()
 
@@ -57,6 +58,13 @@ program
   .option('--agent <type>', 'Agent type: gemini, claude-code, auto (default: auto)', 'auto')
   .action(async (intents: string[], opts: { agent?: string }) => {
     await runParallelCommand(intents, opts)
+  })
+
+program
+  .command('tokens <run-id>')
+  .description('Show detailed token usage breakdown for a run')
+  .action((runId: string) => {
+    tokensCommand(runId)
   })
 
 program.parseAsync(process.argv).catch((err: Error) => {
