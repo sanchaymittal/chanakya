@@ -2,7 +2,7 @@
 updated: 2026-04-15
 phase: 14
 last_completed: phase file created
-next_task: brainstorm → spec → plan → dispatch
+next_task: tracked in issue #40 — non-priority, pick up when ready
 active_prs: none
 active_runs: none
 resume: |
