@@ -8,7 +8,6 @@ dist/
 graphify-out/
 mempalace.yaml
 entities.json
-AGENTS.md
 GEMINI.md
 .claude/ralph-loop.local.md
 # docs/superpowers/ — removed, specs are committed
