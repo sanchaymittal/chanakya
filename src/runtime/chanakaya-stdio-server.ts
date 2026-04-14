@@ -149,7 +149,7 @@ export class ChanakayaStdioServer {
       return JSON.stringify({ status: 'failure', error: 'Invalid prUrl: must start with http:// or https://' })
     }
 
-    const safeCriteria = String(criteria).replace(/\n|\r/g, ' ').slice(0, MAX_CRITERIA_LENGTH)
+    const safeCriteria = String(criteria).replace(/[\x0A\x0D]/g, ' ').slice(0, MAX_CRITERIA_LENGTH)
 
     const run = this._runs.get(runId)
     if (!run) return JSON.stringify({ status: 'failure', error: 'run not found: ' + runId })
@@ -160,7 +160,7 @@ export class ChanakayaStdioServer {
       `Use 'gh pr diff ${prUrl}' to read the changes.`,
       safeCriteria ? `Review criteria: ${safeCriteria}` : '',
       `When done, call task_complete with a JSON summary: {"approved": true/false, "comments": ["..."]}`,
-    ].filter(Boolean).join('\n')
+    ].filter(Boolean).join(' ')
 
     const record: TaskRecord = { taskId, name: `review-${taskId.slice(0, 8)}`, status: 'running' }
     run.tasks.set(taskId, record)
@@ -212,7 +212,7 @@ export class ChanakayaStdioServer {
     const output = await harness.run(agent, toolset, session, sandbox, {
       runGoal: intent, taskName: name, taskId, taskIntent: intent,
     })
-    if (output.status !== 'success') {
+    if (output.status === 'failure' || (output.status === 'partial' && !output.diff)) {
       await sandbox.remove().catch(() => {})
       return { taskId, status: 'failure', diff: '', summary: output.summary, artifacts: [], error: output.summary }
     }
