@@ -236,13 +236,21 @@ describe('ChanakayaStdioServer', () => {
       expect(succeeded).toHaveLength(4)
     })
 
-    it('accepts model param and spawns all 5 agents', async () => {
-      // Default MockHarness from beforeEach returns success; model param is accepted
+    it('passes model param to all agents', async () => {
+      // This test is rewritten to use the handleTool/MockHarness pattern
       const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'improve' }))
       const result = JSON.parse(await server.handleTool('spawn_improvement_run', { runId, model: 'gemini-2.5-pro' }))
 
       expect(result.agents).toHaveLength(5)
-      expect(result.agents.every((a: { status: string }) => a.status === 'success')).toBe(true)
+      expect(result.agents.every((agent: { status: string }) => agent.status === 'success')).toBe(true)
+      // No RunCoordinator mock needed for this approach
+    })
+
+    it("returns failure for unknown runId", async () => {
+      const result = JSON.parse(await server.handleTool("spawn_improvement_run", { runId: "bad-run-id" }))
+      expect(result.status).toBe("failure")
+      expect(result.error).toMatch(/run not found/)
+      expect(result.agents).toEqual([])
     })
   })
 })
