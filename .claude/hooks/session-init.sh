@@ -1,5 +1,10 @@
 #!/bin/bash
 
+# Run graphify rebuild if graphify-out/ exists
+if [ -d "graphify-out" ]; then
+  python3 -c "from graphify.watch import _rebuild_code; from pathlib import Path; _rebuild_code(Path('.'))" 2>/dev/null || true
+fi
+
 echo "## Chanakya Session State"
 echo ""
 
@@ -37,3 +42,10 @@ echo "### Suggested questions for Claude to ask user:"
 echo "- Is this a chanakya-harness session? (y/n)"
 echo "- Which active phase to work on? (Check 'Phases' table above)"
 echo "- Resume any active run? (Check 'Active Runs' above)"
+
+# Append user session config if present
+if [ -f "session-init.md" ]; then
+  echo ""
+  echo "---"
+  cat session-init.md
+fi
