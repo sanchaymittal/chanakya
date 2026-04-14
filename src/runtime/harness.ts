@@ -10,6 +10,14 @@ import { insertTokenUsage } from '../memory/sqlite'
 
 const POLL_MS = 500
 
+
+function truncateWithEllipsis(str: string, maxLength: number): string {
+  if (str.length > maxLength) {
+    return str.slice(0, maxLength - 15) + '...[truncated]' // -15 to account for "...[truncated]"
+  }
+  return str
+}
+
 export class Harness {
   async run(
     agent: CodingAgent,
@@ -75,15 +83,16 @@ export class Harness {
     try { proc.kill('SIGTERM') } catch { /* already gone */ }
 
     if (reason === 'timeout' && !session.isComplete()) {
+      const stderr = truncateWithEllipsis(Buffer.concat(errChunks).toString('utf8'), 500)
       return {
         status: 'failure',
-        summary: `Agent timed out after ${Math.round(timeoutMs / 1000)}s without calling task_complete`,
+        summary: `Agent timed out after ${Math.round(timeoutMs / 1000)}s without calling task_complete. stderr: ${stderr}`,
         artifacts: [],
       }
     }
 
     if (reason === 'process_exit' && !session.isComplete()) {
-      const stderr = Buffer.concat(errChunks).toString('utf8').slice(0, 500)
+      const stderr = truncateWithEllipsis(Buffer.concat(errChunks).toString('utf8'), 500)
       return {
         status: 'failure',
         summary: `Agent exited without calling task_complete. stderr: ${stderr}`,

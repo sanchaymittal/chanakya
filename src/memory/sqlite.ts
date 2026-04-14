@@ -34,7 +34,7 @@ function initSchema(db: Database.Database): void {
       run_id TEXT NOT NULL,
       state TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'implementer',
-      cost_tokens INTEGER NOT NULL DEFAULT 0,
+      cost_tokens INTEGER NOT NULL DEFAULT 0, -- estimated total token cost (input + output) for the task.
       created_at TEXT NOT NULL,
       FOREIGN KEY (run_id) REFERENCES runs(id)
     );
@@ -95,7 +95,7 @@ export interface TaskRow {
   run_id: string
   state: string
   role: string
-  cost_tokens: number
+  cost_tokens: number // Estimated total token cost (input + output) for the task.
   created_at: string
 }
 
