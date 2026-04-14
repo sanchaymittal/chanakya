@@ -1,8 +1,8 @@
 # Session Handover — Phase 13: plugin-discovery
 updated: 2026-04-15
 phase: 13
-status: planned
-last_completed: phase file created
+status: superseded
+last_completed: superseded by phase-18 (PR #44 merged 2026-04-15)
 next_task: brainstorm → spec → plan → dispatch
 active_prs: none
 active_runs: none
