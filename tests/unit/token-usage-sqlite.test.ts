@@ -72,13 +72,15 @@ describe('token_usage SQLite', () => {
     expect(summary).toBeNull()
   })
 
-  it('getRunTokenDetail returns rows ordered by ts', () => {
+  it('getRunTokenDetail returns rows in insertion order', () => {
     const runId4 = uuidv4()
     createRun(runId4, 'ordered test')
     insertTokenUsage(runId4, uuidv4(), 'subagent:gemini', { input_tokens: 100, output_tokens: 50, cached_tokens: 0 })
     insertTokenUsage(runId4, null, 'harness', { input_tokens: 200, output_tokens: 80, cached_tokens: 0 })
     const rows = getRunTokenDetail(runId4)
     expect(rows).toHaveLength(2)
-    expect(rows[0].ts <= rows[1].ts).toBe(true)
+    expect(rows[0].id).toBeLessThan(rows[1].id)
+    expect(rows[0].source).toBe('subagent:gemini')
+    expect(rows[1].source).toBe('harness')
   })
 })
