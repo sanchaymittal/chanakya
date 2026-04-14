@@ -9,7 +9,7 @@ import type { Sandbox } from '../../src/runtime/sandbox'
 import type { ContextPacket } from '../../src/types/task'
 import { EventEmitter } from 'events'
 
-// Minimal mock agent that writes Gemini-format usage JSON to stderr and exits
+// Minimal mock agent that writes Gemini-format usage to stderr and exits
 function makeMockGeminiAgent(): CodingAgent {
   return {
     name: 'gemini',
@@ -26,7 +26,7 @@ function makeMockGeminiAgent(): CodingAgent {
         proc.stderr.emit(
           'data',
           Buffer.from(
-            '{"usageMetadata":{"promptTokenCount":1500,"candidatesTokenCount":400,"cachedContentTokenCount":50}}\n'
+            'Usage: promptTokenCount=1500, candidatesTokenCount=400, cachedContentTokenCount=50\n'
           )
         )
         proc.emit('exit', 0)
@@ -81,7 +81,7 @@ describe('Harness token capture', () => {
     closeDb()
   })
 
-  it('captures Gemini stderr usage and stores token_usage row', async () => {
+  it('captures Gemini stderr usage and stores token_usage rows', async () => {
     const runId = uuidv4()
     const taskId = uuidv4()
     createRun(runId, 'token capture test')
@@ -110,11 +110,20 @@ describe('Harness token capture', () => {
     )
 
     const rows = getRunTokenDetail(runId)
-    expect(rows).toHaveLength(1)
-    expect(rows[0].source).toBe('subagent:gemini')
-    expect(rows[0].input_tokens).toBe(1500)
-    expect(rows[0].output_tokens).toBe(400)
-    expect(rows[0].cached_tokens).toBe(50)
-    expect(rows[0].task_id).toBe(taskId)
+    expect(rows).toHaveLength(2)
+
+    const geminiRow = rows.find(r => r.source === 'subagent:gemini')
+    expect(geminiRow).toBeDefined()
+    expect(geminiRow.input_tokens).toBe(1500)
+    expect(geminiRow.output_tokens).toBe(400)
+    expect(geminiRow.cached_tokens).toBe(50)
+    expect(geminiRow.task_id).toBe(taskId)
+
+    const harnessRow = rows.find(r => r.source === 'harness')
+    expect(harnessRow).toBeDefined()
+    expect(harnessRow.input_tokens).toBe(0)
+    expect(harnessRow.output_tokens).toBe(0)
+    expect(harnessRow.cached_tokens).toBe(0)
+    expect(harnessRow.task_id).toBeNull()
   })
 })

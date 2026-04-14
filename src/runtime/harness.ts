@@ -74,6 +74,10 @@ export class Harness {
         ? parseGeminiTokens(stderr)
         : parseClaudeTokens(stdout)
       insertTokenUsage(session.runId, session.taskId, `subagent:${agent.name}`, tokens)
+
+      // Add harness-level capture
+      const harnessTokens = parseClaudeTokens(stdout)
+      insertTokenUsage(session.runId, null, 'harness', harnessTokens)
     } catch (err) {
       console.error('Warning: failed to record token usage:', err)
     }
