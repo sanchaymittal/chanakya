@@ -22,40 +22,63 @@ context: |
   - Phase worktrees (manual): .worktrees/phase10-token-tracking on chanakya/phase10/feat-token-tracking
   - Claude sessions: all in /github/chanakya main checkout, no isolation
 
-  Branch naming convention (current, from phase 11):
-    chanakya/phase<N><name>/<type>-<desc>
-    e.g. chanakya/phase11github-hygiene/feat-add-pr-template
+  Branch naming — PROBLEMS with current convention:
+    Current: chanakya/phase11github-hygiene/feat-gh-templates  (non-standard, verbose)
+    Auto-created by tooling: chanakya/<uuid>/coordinator        (keep as-is, internal)
 
-  Proposed branch naming for session worktrees:
-    Session branch:  chanakya/phase<N>-<name>/session
-    Feature PRs:     chanakya/phase<N>-<name>/<type>-<desc>  (already conventional)
-    Worktree path:   .worktrees/phase<N>-<name>/
+  Branch naming — PROPOSED (industry standard, conventional commits style):
+    Human feature branches:  feat/<short-desc>
+                             fix/<short-desc>
+                             chore/<short-desc>
+                             docs/<short-desc>
+                             refactor/<short-desc>
+    With phase scope:        feat/p13-plugin-discovery
+                             chore/p14-session-worktrees
+    Auto-created (unchanged): chanakya/<run-id>/<task-id>
+    Rule: no chanakya/ prefix for human branches; reserved for tooling
+
+  handover.md conflicts — PROBLEM:
+    Central index table in handover.md is hand-maintained. Every new phase
+    = conflict on merge because multiple sessions edit same table.
+
+  handover.md conflicts — PROPOSED FIX:
+    Remove the table from handover.md entirely.
+    CLAUDE.md session-start reads handover/ dir directly:
+      ls handover/phase-*.md → parse frontmatter (phase, status, name) → build index
+    handover.md becomes instruction-only (no table) — never conflicts.
+    Phase state lives only in individual phase files (already have phase:/status: frontmatter).
+
+  Worktree path convention:
+    .worktrees/p<N>-<name>/   e.g. .worktrees/p14-session-worktrees/
 
   Deliverables:
-  1. Branch naming spec — formalize session vs feature branch distinction
-     - session branch = long-lived, 1 per phase, where orchestrator operates
-     - feature branch = short-lived PR branch, cut from session branch
-     - naming: chanakya/phase<N>-<name>/session for session, existing convention for PRs
+  1. Branch naming spec + pr-lint.yml update (phase 11 workflow)
+     - Enforce: feat/|fix/|chore/|docs/|refactor/ prefix for human branches
+     - Allow: chanakya/ prefix passthrough for tooling branches
 
-  2. Worktree setup script — scripts/new-phase-session.sh (or similar)
+  2. handover.md refactor — remove table, add dir-scan instructions
+     - CLAUDE.md session-start: "scan handover/ dir, parse frontmatter, list phases"
+     - No more manual index maintenance
+
+  3. Worktree setup script — scripts/new-session.sh
      - args: phase number, phase name
-     - creates .worktrees/phase<N>-<name>/ worktree on session branch
-     - prints instructions: "cd .worktrees/phase<N>-<name> && claude"
+     - creates .worktrees/p<N>-<name>/ on branch chore/p<N>-<name>-session (or feat/)
+     - prints: "cd .worktrees/p<N>-<name> && claude"
 
-  3. CLAUDE.md session start update — step 0: worktree check
-     - If pwd == repo root → warn: not in a phase worktree
-     - Show which worktree to cd to for active phase
-     - User must cd there and restart (Claude Code can't self-relocate)
+  4. CLAUDE.md session start update — step 0: worktree check
+     - If pwd == repo root → warn user, show worktree to cd to
+     - User restarts Claude from worktree (Claude cannot self-relocate)
 
-  4. session-handover skill update — worktree-aware
-     - Handover file updates must go to main (already learned)
-     - When in a worktree, use git push then PR from worktree branch
-     - Worktree cleanup on phase complete: git worktree remove
+  5. session-handover skill update — worktree-aware
+     - Push feature branch from worktree, PR to main
+     - Handover file commits: push to main directly (not via PR)
+     - Worktree cleanup: git worktree remove on phase complete
 
-  5. .gitignore update — .worktrees/ should be in .gitignore if not already
+  6. .gitignore — ensure .worktrees/ is excluded
 
   Constraints:
-  - Claude Code cannot cd mid-session; worktree must be chosen BEFORE starting session
-  - Main checkout stays clean: only handover.md commits land here
+  - Claude Code cannot cd mid-session; worktree chosen BEFORE starting session
+  - Main checkout: only handover/ commits, stays clean
   - Worktrees share .git object store — no extra clone overhead
+  - chanakya/<uuid>/* branches are tooling-internal, naming unchanged
   - Architecture principle: MCP tools = dumb primitives. Domain logic in harness prompt.
