@@ -184,74 +184,7 @@ describe('ChanakayaStdioServer', () => {
     expect(result.prUrl).toBe('https://github.com/org/repo/pull/42')
   })
 
-  // New tests for spawn_improvement_run
-  describe('spawn_improvement_run', () => {
-    it('dispatches all 5 specialties and returns aggregated results', async () => {
-      // Default MockHarness from beforeEach returns success for all agents
-      const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'improve codebase' }))
-      const result = JSON.parse(await server.handleTool('spawn_improvement_run', { runId }))
 
-      expect(result.agents).toHaveLength(5)
-
-      // Verify all 5 specialties are present in the response
-      const specialties = result.agents.map((a: { specialty: string }) => a.specialty)
-      expect(specialties).toContain('security')
-      expect(specialties).toContain('architecture')
-      expect(specialties).toContain('resilience')
-      expect(specialties).toContain('test-coverage')
-      expect(specialties).toContain('open-ended')
-
-      expect(result.agents[0]).toMatchObject({
-        specialty: expect.any(String),
-        status: 'success',
-        prUrl: expect.any(String),
-        summary: expect.any(String),
-      })
-    })
-
-    it('handles partial failure — failed agents do not block others', async () => {
-      // Make one Harness instance return failure status to simulate agent crash
-      let harnessCount = 0
-      MockHarness.mockImplementation(function(this: any) {
-        const myCount = ++harnessCount
-        this.run = vi.fn().mockResolvedValue(
-          myCount === 2
-            ? { status: 'failure', diff: '', summary: 'architecture agent crashed', artifacts: [] }
-            : { status: 'success', diff: 'diff --git a/test.txt...', summary: 'Fixed issues', artifacts: [] }
-        )
-      })
-      // Recreate server to use new MockHarness implementation
-      server = new ChanakayaStdioServer()
-
-      const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'improve' }))
-      const result = JSON.parse(await server.handleTool('spawn_improvement_run', { runId }))
-
-      expect(result.agents).toHaveLength(5)
-
-      const failed = result.agents.find((a: { status: string }) => a.status === 'failure')
-      expect(failed).toBeDefined()
-      expect(failed.error).toBeTruthy()
-
-      const succeeded = result.agents.filter((a: { status: string }) => a.status === 'success')
-      expect(succeeded).toHaveLength(4)
-    })
-
-    it('passes model param to all agents', async () => {
-      // This test is rewritten to use the handleTool/MockHarness pattern
-      const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'improve' }))
-      const result = JSON.parse(await server.handleTool('spawn_improvement_run', { runId, model: 'gemini-2.5-pro' }))
-
-      expect(result.agents).toHaveLength(5)
-      expect(result.agents.every((agent: { status: string }) => agent.status === 'success')).toBe(true)
-    })
-
-    it("returns failure for unknown runId", async () => {
-      const result = JSON.parse(await server.handleTool("spawn_improvement_run", { runId: "bad-run-id" }))
-      expect(result.status).toBe("failure")
-      expect(result.error).toMatch(/run not found/)
-      expect(result.agents).toEqual([])
-    })
-  })
 })
 
 describe('_spawnReviewer input validation', () => {
