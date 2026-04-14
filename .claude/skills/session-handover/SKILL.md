@@ -45,6 +45,8 @@ context: |
   <decisions, blockers, background — only what a new session needs>
 ```
 
+Additional fields are allowed. The fields above are the minimum required for a session to resume.
+
 ## How to update
 
 1. Write the active phase file with current state (overwrite fully — no need to read first)
@@ -78,8 +80,8 @@ updated: <today>
 phase: <N>
 last_completed: none — phase just started
 next_task: <first task>
-active_prs: none
-active_runs: none
+active_prs: none  # use bullet list when populated: "- <URL> — <status>"
+active_runs: none  # use bullet list when populated: "- <run-id>"
 resume: |
   Start from scratch — read docs/superpowers/plans/ for implementation plan if one exists.
 context: |
@@ -97,7 +99,8 @@ Read `handover.md` index FIRST. Then:
 - If one `active` phase: auto-load it (read its phase file for full context)
 - If multiple `active` phases: ask user which phase to work on, load that one
 - If no active phases: ask user to create a new phase (name it, auto-increment number)
-- If chosen phase file `updated` timestamp < 10 minutes ago: print a warning that another session may be active on this phase
+- If the phase file's filesystem modification time is recent (check with `stat -f %m <file>` on macOS / `stat -c %Y <file>` on Linux and compare to current epoch), warn the user: ⚠ This phase file was modified recently — another session may be active. If unsure, ask the user before proceeding.
+- If phases exist but all are `planned` or `blocked`: inform the user of each phase and its status, ask which to work on or whether to start fresh. `planned` = not yet started; `blocked` = stalled, needs user direction.
 
 After loading a phase file, read `memory/project_next_phases.md` for broader project context.
 
