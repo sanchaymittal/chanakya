@@ -1,6 +1,7 @@
 # Session Handover — Phase 14: session-worktrees
 updated: 2026-04-15
 phase: 14
+status: blocked
 last_completed: phase file created
 next_task: tracked in issue #40 — non-priority, pick up when ready
 active_prs: none

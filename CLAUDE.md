@@ -1,11 +1,17 @@
 ## Session start
 
-Read `handover.md` FIRST — it is the phase index. Then:
+Discover phases by scanning the `handover/` directory — no central index table to read:
 
-1. List all phases from the index table
-2. If one `active` phase → auto-load its phase file (e.g., `handover/phase-9-token-tracking.md`)
+```bash
+ls handover/phase-*.md | sort
+```
+
+Parse the `phase:`, `status:`, and the title line from each file to build the index. Then:
+
+1. List all phases with their status
+2. If one `active` phase → auto-load its phase file
 3. If multiple `active` phases → ask user which phase to work on, load that phase file
-4. If no active phases → ask user for new phase name, auto-increment phase number, create phase file, add to index
+4. If no `active` phases → ask user for new phase name, auto-increment phase number, create phase file
 5. If selected phase file was modified recently (check filesystem mtime with `stat`) → warn: "⚠ Phase N was modified recently — another session may be active on this phase."
 
 After loading the phase file, read memory files for full context.

@@ -1,6 +1,7 @@
 # Session Handover — Phase 11: github-hygiene
 updated: 2026-04-15
 phase: 11
+status: active
 last_completed: phase file created
 next_task: brainstorm → spec → plan → dispatch
 active_prs: none

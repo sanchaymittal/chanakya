@@ -11,15 +11,21 @@ jobs:
       - name: Check Branch Name
         run: |
           BRANCH_NAME="${{ github.head_ref }}"
-          EXPECTED_BRANCH_PATTERN="^chanakya/phase\\d+[a-z-]+/[a-z]+-[a-z0-9_-]+$"
+          # Allow tooling branches (chanakya/<uuid>/...) and human branches (type/description)
+          HUMAN_PATTERN="^(feat|fix|chore|docs|refactor|test|perf|ci|build|revert)/[a-z0-9][a-z0-9-]*$"
+          TOOLING_PATTERN="^chanakya/.+"
 
-          if [[ ! "$BRANCH_NAME" =~ $EXPECTED_BRANCH_PATTERN ]]; then
+          if [[ ! "$BRANCH_NAME" =~ $HUMAN_PATTERN ]] && [[ ! "$BRANCH_NAME" =~ $TOOLING_PATTERN ]]; then
             echo "::error file=.github/workflows/pr-lint.yml::Branch name does not follow the required pattern."
-            echo "Expected pattern: ${EXPECTED_BRANCH_PATTERN}"
-            echo "Examples:"
-            echo "  chanakya/phase11github-hygiene/feat-add-new-feature"
-            echo "  chanakya/phase12bug-fix/fix-issue-123"
-            echo "  chanakya/phase10refactor/refactor-old-code"
+            echo "Human branch examples (phase work):"
+            echo "  feat/p13-plugin-discovery"
+            echo "  fix/p14-worktree-script"
+            echo "  chore/p11-pr-template"
+            echo "Human branch examples (non-phase work):"
+            echo "  feat/add-retry-logic"
+            echo "  fix/auth-timeout"
+            echo "Tooling branches (auto-created, pass-through):"
+            echo "  chanakya/<uuid>/<task-id>"
             echo "Actual branch name: ${BRANCH_NAME}"
             exit 1
           fi

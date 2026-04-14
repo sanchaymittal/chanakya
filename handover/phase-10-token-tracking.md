@@ -1,6 +1,7 @@
 # Session Handover — Phase 10: token-tracking
 updated: 2026-04-15
 phase: 10
+status: active
 last_completed: phase file created
 next_task: brainstorm → spec → plan → dispatch
 active_prs: none

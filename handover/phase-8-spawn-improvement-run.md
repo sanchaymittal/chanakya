@@ -1,6 +1,7 @@
 # Session Handover
 updated: 2026-04-15
 phase: 8
+status: complete
 last_completed: Phase 8 FULLY DONE — PR #34 merged, spawn_improvement_run removed, 5 clean primitives on main
 next_task: Phase 9 — to be designed. Chanakya now has correct primitive-only MCP tool set.
 active_prs: none
