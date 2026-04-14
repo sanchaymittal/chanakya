@@ -27,14 +27,13 @@ context: |
     Auto-created by tooling: chanakya/<uuid>/coordinator        (keep as-is, internal)
 
   Branch naming — PROPOSED (industry standard, conventional commits style):
-    Human feature branches:  feat/<short-desc>
-                             fix/<short-desc>
-                             chore/<short-desc>
-                             docs/<short-desc>
-                             refactor/<short-desc>
-    With phase scope:        feat/p13-plugin-discovery
-                             chore/p14-session-worktrees
+    Phase work:              feat/p<N>-<short-desc>    e.g. feat/p13-plugin-discovery
+                             fix/p<N>-<short-desc>     e.g. fix/p14-worktree-setup
+                             chore/p<N>-<short-desc>   e.g. chore/p14-session-worktrees
+    Non-phase work:          feat/<short-desc>         e.g. feat/add-retry-logic
+                             fix/<short-desc>          e.g. fix/auth-timeout
     Auto-created (unchanged): chanakya/<run-id>/<task-id>
+    Rule: include phase number when work belongs to a phase; omit otherwise
     Rule: no chanakya/ prefix for human branches; reserved for tooling
 
   handover.md conflicts — PROBLEM:
