@@ -1,0 +1,21 @@
+{
+  "name": "chanakya-skills",
+  "version": "0.1.0",
+  "description": "Chanakya project core skills for agent orchestration and session management.",
+  "author": "sanchaymittal",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sanchaymittal/chanakya.git"
+  },
+  "main": "index.js",
+  "skills": [
+    {
+      "name": "chanakya-harness",
+      "path": "../skills/chanakya-harness/SKILL.md"
+    },
+    {
+      "name": "session-handover",
+      "path": "../skills/session-handover/SKILL.md"
+    }
+  ]
+}
