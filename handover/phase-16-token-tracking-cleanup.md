@@ -1,14 +1,13 @@
 # Session Handover — Phase 16: token-tracking-cleanup
 updated: 2026-04-15
 phase: 16
-status: active
-last_completed: phase file created
-next_task: implement minor review items from PR #41
+status: merged
+last_completed: PR #42 merged — all 3 review items shipped
+next_task: none
 active_prs: none
 active_runs: none
 resume: |
-  Phase 16: address minor review items from phase-10 PR #41 code review.
-  Three small items — none were blockers, all polish.
+  Phase 16 COMPLETE. PR #42 merged to main.
 
 context: |
   Review verdict was "approve with suggestions". Items to address:
