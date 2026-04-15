@@ -10,13 +10,12 @@ export class AntigravityCliAgent implements CodingAgent {
 
   async available(): Promise<boolean> {
     try {
-      // Use `ag --version` to distinguish antigravity-cli from the_silver_searcher, which also
-      // installs as `ag`. The antigravity-cli --version output contains "antigravity";
-      // the_silver_searcher --version output is "ag version X.Y.Z" with no mention of "antigravity".
-      const output = execSync('ag --version 2>&1', { stdio: 'pipe' }).toString()
-      return output.includes('antigravity')
+      // Use `ag chat --help` to distinguish antigravity-cli from the_silver_searcher.
+      // the_silver_searcher has no `chat` subcommand and exits with an error;
+      // antigravity-cli recognizes `chat` and exits cleanly.
+      execSync('ag chat --help 2>&1', { stdio: 'pipe' })
+      return true
     } catch (error) {
-      console.error('antigravity agent not available:', error)
       return false
     }
   }

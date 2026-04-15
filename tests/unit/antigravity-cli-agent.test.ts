@@ -25,25 +25,16 @@ describe('AntigravityCliAgent', () => {
   })
 
   describe('available()', () => {
-    it('returns true when `ag --version` output contains "antigravity"', async () => {
+    it('returns true when `ag chat --help` exits cleanly (antigravity-cli)', async () => {
       const cp = await import('child_process')
-      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('antigravity version 1.2.3'))
+      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('Usage: ag chat [options]'))
 
       const agent = new AntigravityCliAgent()
       const result = await agent.available()
       expect(result).toBe(true)
     })
 
-    it('returns true when `ag --version` output contains "antigravity" alongside version info', async () => {
-      const cp = await import('child_process')
-      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('antigravity-cli v0.9.0'))
-
-      const agent = new AntigravityCliAgent()
-      const result = await agent.available()
-      expect(result).toBe(true)
-    })
-
-    it('returns false when `ag --version` throws (e.g. ag not installed)', async () => {
+    it('returns false when `ag chat --help` throws (ag not installed)', async () => {
       const cp = await import('child_process')
       vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => {
         throw new Error('command not found: ag')
@@ -54,9 +45,11 @@ describe('AntigravityCliAgent', () => {
       expect(result).toBe(false)
     })
 
-    it('returns false when `ag --version` output is from the_silver_searcher (no "antigravity")', async () => {
+    it('returns false when `ag chat --help` throws (the_silver_searcher has no chat subcommand)', async () => {
       const cp = await import('child_process')
-      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('ag version 2.2.0'))
+      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => {
+        throw new Error('error: no such option: --help')
+      })
 
       const agent = new AntigravityCliAgent()
       const result = await agent.available()
