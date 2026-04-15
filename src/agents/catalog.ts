@@ -1,8 +1,9 @@
 import type { CodingAgent } from './index'
 import { GeminiAgent } from './gemini-agent'
 import { ClaudeAgent } from './claude-agent'
+import { AntigravityCliAgent } from './antigravity-cli-agent'
 
-export type AgentName = 'gemini' | 'claude-code'
+export type AgentName = 'gemini' | 'claude-code' | 'antigravity'
 
 export interface ModelEntry {
   id: string
@@ -45,6 +46,22 @@ export const AGENT_CATALOG: AgentEntry[] = [
     checkQuota:     null,
     listModels:     'claude models',
   },
+  {
+    name: 'antigravity',
+    cli: 'ag',
+    defaultModel: 'antigravity-claude-sonnet-4-6',
+    models: [
+      { id: 'antigravity-claude-sonnet-4-6',          description: 'Claude Sonnet via Antigravity, default' },
+      { id: 'antigravity-claude-opus-4-6-thinking',   description: 'Claude Opus with extended thinking via Antigravity' },
+      { id: 'antigravity-gemini-3.1-pro-high',        description: 'Gemini Pro high-compute via Antigravity' },
+      { id: 'antigravity-gemini-3.1-pro-low',         description: 'Gemini Pro low-compute via Antigravity' },
+      { id: 'antigravity-gemini-3-flash',             description: 'Gemini Flash via Antigravity' },
+      { id: 'antigravity-gpt-oss-120b',               description: 'GPT OSS 120B via Antigravity' },
+    ],
+    checkAvailable: 'which ag',
+    checkQuota:     null,
+    listModels:     'ag models',
+  },
 ]
 
 export function getAgent(name: AgentName): AgentEntry | undefined {
@@ -63,6 +80,7 @@ function _makeAgent(name: AgentName, model?: string): CodingAgent {
   switch (name) {
     case 'gemini': return new GeminiAgent(model)
     case 'claude-code': return new ClaudeAgent(model)
+    case 'antigravity': return new AntigravityCliAgent(model)
   }
 }
 

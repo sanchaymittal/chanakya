@@ -18,15 +18,15 @@ program
   .command('run <intent>')
   .description('Execute a run for the given intent')
   .option('--skip-review', 'Skip the review phase', false)
-  .option('--agent <type>', 'Agent to use: claude-code, gemini, auto (default: auto)')
+  .option('--agent <type>', 'Agent to use: claude-code, gemini, antigravity, auto (default: auto)')
   .option('--model <name>', 'Model override for the selected agent')
   .action(async (intent: string, opts: { skipReview: boolean; agent?: string; model?: string }) => {
-    const validAgents = ['claude-code', 'gemini', 'auto'];
+    const validAgents = ['claude-code', 'gemini', 'antigravity', 'auto'];
     if (opts.agent && !validAgents.includes(opts.agent)) {
       console.error(`Error: Invalid agent type "${opts.agent}". Must be one of: ${validAgents.join(', ')}`);
       process.exit(1);
     }
-    const agent = opts.agent as 'claude-code' | 'gemini' | 'auto' | undefined
+    const agent = opts.agent as 'claude-code' | 'gemini' | 'antigravity' | 'auto' | undefined
     await runCommand(intent, { skipReview: opts.skipReview, agent, model: opts.model })
   })
 
@@ -55,7 +55,7 @@ program
 program
   .command('run-parallel [intents...]')
   .description('Spawn multiple agents in parallel, one per intent')
-  .option('--agent <type>', 'Agent type: gemini, claude-code, auto (default: auto)', 'auto')
+  .option('--agent <type>', 'Agent type: gemini, claude-code, antigravity, auto (default: auto)', 'auto')
   .action(async (intents: string[], opts: { agent?: string }) => {
     await runParallelCommand(intents, opts)
   })

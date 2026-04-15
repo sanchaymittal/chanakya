@@ -7,7 +7,7 @@ import { RunCoordinator } from '../coordinator/run-coordinator'
 import type { RunState } from '../types/state'
 
 export interface OrchestratorOptions {
-  agent?: 'claude-code' | 'gemini' | 'auto'
+  agent?: 'claude-code' | 'gemini' | 'antigravity' | 'auto'
   model?: string
   baseBranch?: string
   skipReview?: boolean
