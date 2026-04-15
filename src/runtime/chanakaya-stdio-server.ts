@@ -96,8 +96,8 @@ export class ChanakayaStdioServer {
   }
 
   private async _spawnAgent(input: Record<string, unknown>): Promise<string> {
-    const { runId, name, intent, agent: agentType = 'auto' } = input as {
-      runId: string; name: string; intent: string; agent?: string
+    const { runId, name, intent, agent: agentType = 'auto', model } = input as {
+      runId: string; name: string; intent: string; agent?: string; model?: string
     }
 
     // Explicit validation for required fields
@@ -118,7 +118,7 @@ export class ChanakayaStdioServer {
     run.tasks.set(taskId, record)
 
     try {
-      const result = await this._runOneTask(runId, taskId, name, intent, String(agentType), run.baseBranch)
+      const result = await this._runOneTask(runId, taskId, name, intent, String(agentType), run.baseBranch, model)
       Object.assign(record, { status: result.status, prUrl: result.prUrl, diff: result.diff, summary: result.summary, artifacts: result.artifacts, error: result.error })
       return JSON.stringify(result)
     } catch (err) {
@@ -251,7 +251,7 @@ export class ChanakayaStdioServer {
 
 const TOOL_DEFINITIONS = [
   { name: 'start_run', description: 'Create a coordination context. Returns runId for all subsequent calls.', inputSchema: { type: 'object', properties: { intent: { type: 'string' }, baseBranch: { type: 'string' } }, required: ['intent'] } },
-  { name: 'spawn_agent', description: 'Spawn one sub-agent. Blocks until complete. Pushes branch and creates PR on success.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string', enum: ['gemini', 'claude-code', 'auto'] } }, required: ['runId', 'name', 'intent'] } },
+  { name: 'spawn_agent', description: 'Spawn one sub-agent. Blocks until complete. Pushes branch and creates PR on success.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string', enum: ['gemini', 'claude-code', 'auto'] }, model: { type: 'string', description: 'Optional model override (e.g. gemini-2.5-pro, claude-opus-4-6)' } }, required: ['runId', 'name', 'intent'] } },
   { name: 'spawn_agents_parallel', description: 'Spawn N agents concurrently. Each creates its own PR.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, tasks: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string' } }, required: ['name', 'intent'] } } }, required: ['runId', 'tasks'] } },
   { name: 'spawn_reviewer', description: 'Spawn a reviewer agent for a PR. Returns approval decision and comments.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, prUrl: { type: 'string' }, criteria: { type: 'string' } }, required: ['runId', 'prUrl'] } },
   { name: 'get_run_status', description: 'Get current status of all tasks in a run.', inputSchema: { type: 'object', properties: { runId: { type: 'string' } }, required: ['runId'] } },

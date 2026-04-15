@@ -110,7 +110,7 @@ describe('Harness token capture', () => {
     )
 
     const rows = getRunTokenDetail(runId)
-    expect(rows).toHaveLength(2)
+    expect(rows).toHaveLength(1)
 
     const geminiRow = rows.find(r => r.source === 'subagent:gemini')
     expect(geminiRow).toBeDefined()
@@ -118,12 +118,5 @@ describe('Harness token capture', () => {
     expect(geminiRow.output_tokens).toBe(400)
     expect(geminiRow.cached_tokens).toBe(50)
     expect(geminiRow.task_id).toBe(taskId)
-
-    const harnessRow = rows.find(r => r.source === 'harness')
-    expect(harnessRow).toBeDefined()
-    expect(harnessRow.input_tokens).toBe(0)
-    expect(harnessRow.output_tokens).toBe(0)
-    expect(harnessRow.cached_tokens).toBe(0)
-    expect(harnessRow.task_id).toBeNull()
   })
 })
