@@ -59,31 +59,34 @@ export function listAgents(): AgentName[] {
   return AGENT_CATALOG.map((entry) => entry.name)
 }
 
+function _makeAgent(name: AgentName, model?: string): CodingAgent {
+  switch (name) {
+    case 'gemini': return new GeminiAgent(model)
+    case 'claude-code': return new ClaudeAgent(model)
+  }
+}
+
 export async function selectAgent(type: string, model?: string): Promise<CodingAgent> {
-  if (type === 'gemini') {
-    const agent = new GeminiAgent(model)
-    if (await agent.available()) return agent
+  if (type === 'auto') {
+    for (const entry of AGENT_CATALOG) {
+      const agent = _makeAgent(entry.name, model)
+      if (await agent.available()) return agent
+    }
     throw new Error(
-      `No coding agent available for type "${type}". Install the required CLI and verify with: which gemini / which claude`
+      `No coding agent available. Install: ${AGENT_CATALOG.map(e => e.checkAvailable).join(' / ')}`
     )
   }
 
-  if (type === 'claude-code') {
-    const agent = new ClaudeAgent(model)
-    if (await agent.available()) return agent
+  const entry = AGENT_CATALOG.find(e => e.name === type)
+  if (!entry) {
     throw new Error(
-      `No coding agent available for type "${type}". Install the required CLI and verify with: which gemini / which claude`
+      `Unknown agent type "${type}". Available: ${AGENT_CATALOG.map(e => e.name).join(', ')}`
     )
   }
 
-  // auto: try gemini first, then claude-code
-  const gemini = new GeminiAgent(model)
-  if (await gemini.available()) return gemini
-
-  const claude = new ClaudeAgent(model)
-  if (await claude.available()) return claude
-
+  const agent = _makeAgent(entry.name, model)
+  if (await agent.available()) return agent
   throw new Error(
-    `No coding agent available for type "${type}". Install the required CLI and verify with: which gemini / which claude`
+    `Agent "${type}" not available. Check: ${entry.checkAvailable}`
   )
 }
