@@ -25,28 +25,28 @@ describe('AntigravityCliAgent', () => {
   })
 
   describe('available()', () => {
-    it('returns true when `ag status` output contains "sidecar"', async () => {
+    it('returns true when `ag --version` output contains "antigravity"', async () => {
       const cp = await import('child_process')
-      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('sidecar running on port 8080'))
+      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('antigravity version 1.2.3'))
 
       const agent = new AntigravityCliAgent()
       const result = await agent.available()
       expect(result).toBe(true)
     })
 
-    it('returns true when `ag status` output contains "port"', async () => {
+    it('returns true when `ag --version` output contains "antigravity" alongside version info', async () => {
       const cp = await import('child_process')
-      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('connected to port 9000'))
+      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('antigravity-cli v0.9.0'))
 
       const agent = new AntigravityCliAgent()
       const result = await agent.available()
       expect(result).toBe(true)
     })
 
-    it('returns false when `ag status` throws (e.g. the_silver_searcher is installed instead)', async () => {
+    it('returns false when `ag --version` throws (e.g. ag not installed)', async () => {
       const cp = await import('child_process')
       vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => {
-        throw new Error('unknown subcommand: status')
+        throw new Error('command not found: ag')
       })
 
       const agent = new AntigravityCliAgent()
@@ -54,9 +54,9 @@ describe('AntigravityCliAgent', () => {
       expect(result).toBe(false)
     })
 
-    it('returns false when `ag status` output does not contain "sidecar" or "port"', async () => {
+    it('returns false when `ag --version` output is from the_silver_searcher (no "antigravity")', async () => {
       const cp = await import('child_process')
-      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('some unrelated output'))
+      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('ag version 2.2.0'))
 
       const agent = new AntigravityCliAgent()
       const result = await agent.available()
