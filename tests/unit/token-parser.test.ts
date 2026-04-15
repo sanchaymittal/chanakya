@@ -2,34 +2,32 @@ import { describe, it, expect } from 'vitest'
 import { parseGeminiTokens, parseClaudeTokens } from '../../src/runtime/token-parser'
 
 describe('parseGeminiTokens', () => {
-  it('extracts token counts from valid usageMetadata JSON', () => {
-    const stderr = `Some log line\n{"usageMetadata":{"promptTokenCount":1234,"candidatesTokenCount":567,"cachedContentTokenCount":89}}\n`
+  it('extracts token counts from valid regex format', () => {
+    const stderr = `Some log line\nUsage: promptTokenCount=1234, candidatesTokenCount=567, cachedContentTokenCount=89\n`
     const result = parseGeminiTokens(stderr)
     expect(result.input_tokens).toBe(1234)
     expect(result.output_tokens).toBe(567)
     expect(result.cached_tokens).toBe(89)
   })
 
-  it('returns zeros when usageMetadata absent', () => {
+  it('returns zeros when usage data absent', () => {
     const result = parseGeminiTokens('no usage data here')
     expect(result).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
   })
 
-  it('returns zeros on malformed JSON', () => {
-    const result = parseGeminiTokens('{"usageMetadata": broken json}')
+  it('returns zeros on malformed data', () => {
+    const result = parseGeminiTokens('Usage: promptTokenCount=abc, candidatesTokenCount=def, cachedContentTokenCount=ghi')
     expect(result).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
-  })
-
-  it('handles missing cachedContentTokenCount gracefully', () => {
-    const stderr = `{"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":50}}`
-    const result = parseGeminiTokens(stderr)
-    expect(result.input_tokens).toBe(100)
-    expect(result.output_tokens).toBe(50)
-    expect(result.cached_tokens).toBe(0)
   })
 
   it('handles empty string input', () => {
     const result = parseGeminiTokens('')
+    expect(result).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
+  })
+
+  it('handles line with only some fields', () => {
+    const stderr = `Usage: promptTokenCount=100, candidatesTokenCount=50`
+    const result = parseGeminiTokens(stderr)
     expect(result).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
   })
 })

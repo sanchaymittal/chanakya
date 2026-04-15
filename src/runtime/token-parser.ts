@@ -8,29 +8,19 @@ const ZERO: TokenCounts = { input_tokens: 0, output_tokens: 0, cached_tokens: 0 
 
 /**
  * Parse Gemini CLI stderr for token usage.
- * Gemini emits a JSON line to stderr at end of run:
- *   {"usageMetadata":{"promptTokenCount":N,"candidatesTokenCount":N,"cachedContentTokenCount":N}}
+ * It is expected to find a line of the format:
+ *   Usage: promptTokenCount=N, candidatesTokenCount=N, cachedContentTokenCount=N
  */
 export function parseGeminiTokens(stderr: string): TokenCounts {
+  const tokenLineRegex = /promptTokenCount=(\d+), candidatesTokenCount=(\d+), cachedContentTokenCount=(\d+)/
   for (const line of stderr.split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed.includes('usageMetadata')) continue
-    try {
-      const parsed = JSON.parse(trimmed) as {
-        usageMetadata?: {
-          promptTokenCount?: number
-          candidatesTokenCount?: number
-          cachedContentTokenCount?: number
-        }
-      }
-      if (!parsed.usageMetadata) continue
+    const match = line.match(tokenLineRegex)
+    if (match) {
       return {
-        input_tokens: parsed.usageMetadata.promptTokenCount ?? 0,
-        output_tokens: parsed.usageMetadata.candidatesTokenCount ?? 0,
-        cached_tokens: parsed.usageMetadata.cachedContentTokenCount ?? 0,
+        input_tokens: parseInt(match[1], 10),
+        output_tokens: parseInt(match[2], 10),
+        cached_tokens: parseInt(match[3], 10),
       }
-    } catch {
-      // skip malformed lines
     }
   }
   return { ...ZERO }
