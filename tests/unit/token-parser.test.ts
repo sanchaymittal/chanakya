@@ -2,33 +2,39 @@ import { describe, it, expect } from 'vitest'
 import { parseGeminiTokens, parseClaudeTokens } from '../../src/runtime/token-parser'
 
 describe('parseGeminiTokens', () => {
-  it('extracts token counts from valid regex format', () => {
-    const stderr = `Some log line\nUsage: promptTokenCount=1234, candidatesTokenCount=567, cachedContentTokenCount=89\n`
-    const result = parseGeminiTokens(stderr)
-    expect(result.input_tokens).toBe(1234)
-    expect(result.output_tokens).toBe(567)
-    expect(result.cached_tokens).toBe(89)
+  it('parses single model JSON output', () => {
+    const stdout = JSON.stringify({
+      session_id: 'abc',
+      response: 'hi',
+      stats: {
+        models: {
+          'gemini-2.5-flash': {
+            tokens: { input: 100, prompt: 200, candidates: 50, cached: 100, total: 250, thoughts: 0 }
+          }
+        }
+      }
+    })
+    expect(parseGeminiTokens(stdout)).toEqual({ input_tokens: 200, output_tokens: 50, cached_tokens: 100 })
   })
 
-  it('returns zeros when usage data absent', () => {
-    const result = parseGeminiTokens('no usage data here')
-    expect(result).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
+  it('sums across multiple models', () => {
+    const stdout = JSON.stringify({
+      stats: {
+        models: {
+          'model-a': { tokens: { prompt: 100, candidates: 20, cached: 50 } },
+          'model-b': { tokens: { prompt: 200, candidates: 30, cached: 80 } }
+        }
+      }
+    })
+    expect(parseGeminiTokens(stdout)).toEqual({ input_tokens: 300, output_tokens: 50, cached_tokens: 130 })
   })
 
-  it('returns zeros on malformed data', () => {
-    const result = parseGeminiTokens('Usage: promptTokenCount=abc, candidatesTokenCount=def, cachedContentTokenCount=ghi')
-    expect(result).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
+  it('returns ZERO for non-JSON stdout', () => {
+    expect(parseGeminiTokens('plain text')).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
   })
 
-  it('handles empty string input', () => {
-    const result = parseGeminiTokens('')
-    expect(result).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
-  })
-
-  it('handles line with only some fields', () => {
-    const stderr = `Usage: promptTokenCount=100, candidatesTokenCount=50`
-    const result = parseGeminiTokens(stderr)
-    expect(result).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
+  it('returns ZERO when stats field missing', () => {
+    expect(parseGeminiTokens(JSON.stringify({ response: 'hi' }))).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
   })
 })
 

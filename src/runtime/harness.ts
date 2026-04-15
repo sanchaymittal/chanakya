@@ -71,7 +71,7 @@ export class Harness {
       const stderr = Buffer.concat(errChunks).toString('utf8')
       const stdout = Buffer.concat(outChunks).toString('utf8')
       const tokens = agent.name === 'gemini'
-        ? parseGeminiTokens(stderr)
+        ? parseGeminiTokens(stdout)
         : agent.name === 'antigravity'
           ? { input_tokens: 0, output_tokens: 0, cached_tokens: 0 }
           : parseClaudeTokens(stdout)
