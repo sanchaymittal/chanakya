@@ -11,19 +11,26 @@ const ZERO: TokenCounts = { input_tokens: 0, output_tokens: 0, cached_tokens: 0 
  * It is expected to find a line of the format:
  *   Usage: promptTokenCount=N, candidatesTokenCount=N, cachedContentTokenCount=N
  */
-export function parseGeminiTokens(stderr: string): TokenCounts {
-  const tokenLineRegex = /promptTokenCount=(\d+), candidatesTokenCount=(\d+), cachedContentTokenCount=(\d+)/
-  for (const line of stderr.split('\n')) {
-    const match = line.match(tokenLineRegex)
-    if (match) {
-      return {
-        input_tokens: parseInt(match[1], 10),
-        output_tokens: parseInt(match[2], 10),
-        cached_tokens: parseInt(match[3], 10),
+export function parseGeminiTokens(stdout: string): TokenCounts {
+  const match = stdout.match(/\{[\s\S]*?"stats"\s*:[\s\S]*\}/)
+  if (!match) return { ...ZERO }
+  try {
+    const data = JSON.parse(match[0]) as {
+      stats?: {
+        models?: Record<string, { tokens?: { prompt?: number; candidates?: number; cached?: number } }>
       }
     }
+    const models = Object.values(data.stats?.models ?? {})
+    let input = 0, output = 0, cached = 0
+    for (const m of models) {
+      input += m.tokens?.prompt ?? 0
+      output += m.tokens?.candidates ?? 0
+      cached += m.tokens?.cached ?? 0
+    }
+    return { input_tokens: input, output_tokens: output, cached_tokens: cached }
+  } catch {
+    return { ...ZERO }
   }
-  return { ...ZERO }
 }
 
 /**
