@@ -72,7 +72,9 @@ export class Harness {
       const stdout = Buffer.concat(outChunks).toString('utf8')
       const tokens = agent.name === 'gemini'
         ? parseGeminiTokens(stderr)
-        : parseClaudeTokens(stdout)
+        : agent.name === 'antigravity'
+          ? { input_tokens: 0, output_tokens: 0, cached_tokens: 0 }
+          : parseClaudeTokens(stdout)
       insertTokenUsage(session.runId, session.taskId, `subagent:${agent.name}`, tokens)
 
     } catch (err) {
@@ -93,6 +95,19 @@ export class Harness {
     }
 
     if (reason === 'process_exit' && !session.isComplete()) {
+      if (agent.isOneShot?.()) {
+        // One-shot agents (e.g. antigravity) print their response and exit — they never call
+        // task_complete via MCP. Treat a clean process exit as success and use accumulated
+        // stdout as the summary.
+        const stdout = Buffer.concat(outChunks).toString('utf8')
+        session.markComplete(stdout)
+        session.append('run_complete', { status: 'success', ts: new Date().toISOString() })
+        return {
+          status: 'success',
+          summary: stdout,
+          artifacts: [],
+        }
+      }
       const stderr = truncateWithEllipsis(Buffer.concat(errChunks).toString('utf8'), 500)
       return {
         status: 'failure',

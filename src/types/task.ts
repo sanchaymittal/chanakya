@@ -12,7 +12,7 @@ export interface TaskSpec {
   name: string          // human-readable, unique within run; used in dependsOn[]
   intent: string        // what the agent should do
   scope?: string[]      // file-path prefixes (convention, not enforced)
-  agent?: 'claude-code' | 'gemini' | 'auto'
+  agent?: 'claude-code' | 'gemini' | 'antigravity' | 'auto'
   model?: string
 }
 

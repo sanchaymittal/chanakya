@@ -8,11 +8,12 @@ import {
 import type { AgentName } from '../../src/agents/catalog'
 
 describe('AGENT_CATALOG', () => {
-  it('contains exactly two entries: gemini and claude-code', () => {
-    expect(AGENT_CATALOG).toHaveLength(2)
+  it('contains exactly three entries: gemini, claude-code, and antigravity', () => {
+    expect(AGENT_CATALOG).toHaveLength(3)
     const names = AGENT_CATALOG.map((e) => e.name)
     expect(names).toContain('gemini')
     expect(names).toContain('claude-code')
+    expect(names).toContain('antigravity')
   })
 
   it('gemini entry has expected shape', () => {
@@ -34,6 +35,18 @@ describe('AGENT_CATALOG', () => {
     expect(entry.models.length).toBeGreaterThanOrEqual(3)
     expect(entry.models.map((m) => m.id)).toContain('claude-sonnet-4-6')
     expect(entry.checkAvailable).toBe('which claude')
+    expect(entry.checkQuota).toBeNull()
+    expect(typeof entry.listModels).toBe('string')
+  })
+
+  it('antigravity entry has expected shape', () => {
+    const entry = AGENT_CATALOG.find((e) => e.name === 'antigravity')!
+    expect(entry.cli).toBe('ag')
+    expect(entry.defaultModel).toBe('antigravity-claude-sonnet-4-6')
+    expect(entry.models.length).toBeGreaterThanOrEqual(6)
+    expect(entry.models.map((m) => m.id)).toContain('antigravity-claude-sonnet-4-6')
+    expect(entry.models.map((m) => m.id)).toContain('antigravity-gemini-3-flash')
+    expect(entry.checkAvailable).toBe('ag --version')
     expect(entry.checkQuota).toBeNull()
     expect(typeof entry.listModels).toBe('string')
   })
@@ -63,6 +76,12 @@ describe('getAgent', () => {
     expect(entry!.name).toBe('claude-code')
   })
 
+  it('returns the antigravity entry for name "antigravity"', () => {
+    const entry = getAgent('antigravity')
+    expect(entry).toBeDefined()
+    expect(entry!.name).toBe('antigravity')
+  })
+
   it('returns undefined for unknown name (via type cast)', () => {
     const entry = getAgent('unknown' as AgentName)
     expect(entry).toBeUndefined()
@@ -78,19 +97,24 @@ describe('getDefaultModel', () => {
     expect(getDefaultModel('claude-code')).toBe('claude-sonnet-4-6')
   })
 
+  it('returns antigravity-claude-sonnet-4-6 for antigravity', () => {
+    expect(getDefaultModel('antigravity')).toBe('antigravity-claude-sonnet-4-6')
+  })
+
   it('returns undefined for unknown name (via type cast)', () => {
     expect(getDefaultModel('unknown' as AgentName)).toBeUndefined()
   })
 })
 
 describe('listAgents', () => {
-  it('returns an array containing gemini and claude-code', () => {
+  it('returns an array containing gemini, claude-code, and antigravity', () => {
     const agents = listAgents()
     expect(agents).toContain('gemini')
     expect(agents).toContain('claude-code')
+    expect(agents).toContain('antigravity')
   })
 
-  it('returns exactly 2 agents', () => {
-    expect(listAgents()).toHaveLength(2)
+  it('returns exactly 3 agents', () => {
+    expect(listAgents()).toHaveLength(3)
   })
 })

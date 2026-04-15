@@ -20,7 +20,7 @@ import type { TaskNode, ContextPacket, RunState } from '../types/task'
 
 export interface RunCoordinatorOptions {
   intent: string
-  agent?: 'claude-code' | 'gemini' | 'auto'
+  agent?: 'claude-code' | 'gemini' | 'antigravity' | 'auto'
   model?: string
   baseBranch?: string
 }
