@@ -10,11 +10,19 @@ export class AntigravityCliAgent implements CodingAgent {
 
   async available(): Promise<boolean> {
     try {
-      execSync('which ag', { stdio: 'pipe' })
-      return true
-    } catch {
+      // Use `ag status` to distinguish antigravity-cli from the_silver_searcher, which also
+      // installs as `ag`. The antigravity sidecar status output contains "sidecar" or "port";
+      // the_silver_searcher has no `status` subcommand and exits non-zero.
+      const output = execSync('ag status 2>&1', { stdio: 'pipe' }).toString()
+      return output.includes('sidecar') || output.includes('port')
+    } catch (error) {
+      console.error('antigravity agent not available:', error)
       return false
     }
+  }
+
+  isOneShot(): boolean {
+    return true
   }
 
   async bootstrap(_sandboxRoot: string): Promise<void> {

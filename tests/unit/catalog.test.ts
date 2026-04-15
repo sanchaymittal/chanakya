@@ -46,7 +46,7 @@ describe('AGENT_CATALOG', () => {
     expect(entry.models.length).toBeGreaterThanOrEqual(6)
     expect(entry.models.map((m) => m.id)).toContain('antigravity-claude-sonnet-4-6')
     expect(entry.models.map((m) => m.id)).toContain('antigravity-gemini-3-flash')
-    expect(entry.checkAvailable).toBe('which ag')
+    expect(entry.checkAvailable).toBe('ag status')
     expect(entry.checkQuota).toBeNull()
     expect(typeof entry.listModels).toBe('string')
   })
