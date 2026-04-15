@@ -9,14 +9,12 @@ import { Harness } from '../runtime/harness'
 import { RunBus } from '../runtime/run-bus'
 import { TaskGraph } from '../runtime/task-graph'
 import { ObserverServer } from '../runtime/observer-server'
-import { GeminiAgent } from '../agents/gemini-agent'
-import { ClaudeAgent } from '../agents/claude-agent'
+import { selectAgent } from '../agents/catalog'
 import {
   insertDagTask,
   updateDagTaskStatus,
   getDagTasksByRun,
 } from '../memory/sqlite'
-import type { CodingAgent } from '../agents/index'
 import type { WorkOutput } from '../types/artifacts'
 import type { TaskNode, ContextPacket, RunState } from '../types/task'
 
@@ -157,7 +155,7 @@ export class RunCoordinator {
       taskIntent: task.spec.intent,
     }
 
-    const agent = await this._selectAgent(agentType, model)
+    const agent = await selectAgent(agentType, model)
 
     this._graph.transition(task.taskId, 'running')
     updateDagTaskStatus(task.taskId, 'running')
@@ -273,21 +271,4 @@ export class RunCoordinator {
     }
   }
 
-  private async _selectAgent(type: string, model?: string): Promise<CodingAgent> {
-    if (type === 'gemini') {
-      const g = new GeminiAgent(model)
-      if (await g.available()) return g
-    } else if (type === 'claude-code') {
-      const c = new ClaudeAgent(model)
-      if (await c.available()) return c
-    } else {
-      const g = new GeminiAgent()
-      if (await g.available()) return g
-      const c = new ClaudeAgent()
-      if (await c.available()) return c
-    }
-    throw new Error(
-      'No coding agent available. Install gemini-cli or claude CLI.'
-    )
-  }
 }
