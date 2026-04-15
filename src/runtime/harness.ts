@@ -66,7 +66,23 @@ export class Harness {
 
     const { reason } = await this._waitForSignal(session, proc, timeoutMs)
 
+    // Stop MCP server first so agent can wrap up and flush stdout (e.g. --output-format json stats)
+    await mcpServer.stop().catch(() => { /* best-effort */ })
+
+    // Wait for process to exit gracefully so it can flush stdout before we read it
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        try { proc.kill('SIGTERM') } catch { /* already gone */ }
+        resolve()
+      }, 5000)
+      proc.once('exit', () => {
+        clearTimeout(timer)
+        resolve()
+      })
+    })
+
     // Capture and store token usage (best-effort — never throws)
+    // outChunks now contains full stdout including --output-format json stats
     try {
       const stderr = Buffer.concat(errChunks).toString('utf8')
       const stdout = Buffer.concat(outChunks).toString('utf8')
@@ -80,10 +96,6 @@ export class Harness {
     } catch (err) {
       console.error('Warning: failed to record token usage:', err)
     }
-
-    await mcpServer.stop().catch(() => { /* best-effort */ })
-
-    try { proc.kill('SIGTERM') } catch { /* already gone */ }
 
     if (reason === 'timeout' && !session.isComplete()) {
       const stderr = truncateWithEllipsis(Buffer.concat(errChunks).toString('utf8'), 500)
