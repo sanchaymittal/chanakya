@@ -6,10 +6,8 @@ import { Sandbox } from './sandbox'
 import { Session } from './session'
 import { Harness } from './harness'
 import { ToolRegistry } from './tool-registry'
-import { GeminiAgent } from '../agents/gemini-agent'
-import { ClaudeAgent } from '../agents/claude-agent'
+import { selectAgent } from '../agents/catalog'
 import { createRun } from '../memory/sqlite'
-import type { CodingAgent } from '../agents/index'
 
 
 const PR_URL_PATTERN = /^https?:\/\//
@@ -216,7 +214,7 @@ export class ChanakayaStdioServer {
     const sandbox = await Sandbox.create(runId, taskId, baseBranch)
     const session = new Session(runId, taskId)
     const toolset = ToolRegistry.assemble(sandbox, session)
-    const agent = await this._selectAgent(agentType, model)
+    const agent = await selectAgent(agentType, model)
     const harness = new Harness()
     const output = await harness.run(agent, toolset, session, sandbox, {
       runGoal: intent, taskName: name, taskId, taskIntent: intent,
@@ -249,17 +247,6 @@ export class ChanakayaStdioServer {
     return { taskId, status: 'success', prUrl, diff, summary: output.summary, artifacts: output.artifacts ?? [] }
   }
 
-  private async _selectAgent(type: string, model?: string): Promise<CodingAgent> {
-    if (type === 'gemini') {
-      const g = new GeminiAgent(); if (await g.available()) return g
-    } else if (type === 'claude-code') {
-      const c = new ClaudeAgent(); if (await c.available()) return c
-    } else {
-      const g = new GeminiAgent(); if (await g.available()) return g
-      const c = new ClaudeAgent(); if (await c.available()) return c
-    }
-    throw new Error('No coding agent available. Install gemini-cli or claude CLI.')
-  }
 }
 
 const TOOL_DEFINITIONS = [
