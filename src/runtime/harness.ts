@@ -66,24 +66,9 @@ export class Harness {
 
     const { reason } = await this._waitForSignal(session, proc, timeoutMs)
 
-    // Wait for process to exit naturally (gives Gemini time to flush --output-format json stats)
-    // Keep MCP server running so Gemini gets the task_complete "ok" response and exits cleanly
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        try { proc.kill('SIGTERM') } catch { /* already gone */ }
-        resolve()
-      }, 5000)
-      proc.once('exit', () => {
-        clearTimeout(timer)
-        resolve()
-      })
-    })
-
-    // Stop MCP server after process has exited
-    await mcpServer.stop().catch(() => { /* best-effort */ })
-
     // Capture and store token usage (best-effort — never throws)
-    // outChunks now contains full stdout including --output-format json stats
+    // Note: Gemini CLI in agent mode does not emit token stats; parseGeminiTokens returns zeros.
+    // Claude agent (--output-format stream-json) emits a result event with token counts in stdout.
     try {
       const stderr = Buffer.concat(errChunks).toString('utf8')
       const stdout = Buffer.concat(outChunks).toString('utf8')
@@ -93,10 +78,13 @@ export class Harness {
           ? { input_tokens: 0, output_tokens: 0, cached_tokens: 0 }
           : parseClaudeTokens(stdout)
       insertTokenUsage(session.runId, session.taskId, `subagent:${agent.name}`, tokens)
-
     } catch (err) {
       console.error('Warning: failed to record token usage:', err)
     }
+
+    await mcpServer.stop().catch(() => { /* best-effort */ })
+
+    try { proc.kill('SIGTERM') } catch { /* already gone */ }
 
     if (reason === 'timeout' && !session.isComplete()) {
       const stderr = truncateWithEllipsis(Buffer.concat(errChunks).toString('utf8'), 500)
