@@ -1,3 +1,5 @@
+import fs from 'fs'
+import path from 'path'
 import type { CodingAgent } from '../agents/index'
 import type { ToolSet } from './tool-set'
 import type { Session } from './session'
@@ -83,6 +85,12 @@ export class Harness {
     }
 
     await mcpServer.stop().catch(() => { /* best-effort */ })
+
+    // Clean up mcp.json written by antigravity-cli-agent so ag does not try to reconnect on next standalone run
+    try {
+      const mcpJsonPath = path.join(sandbox.root, '.ag', 'mcp.json')
+      if (fs.existsSync(mcpJsonPath)) fs.unlinkSync(mcpJsonPath)
+    } catch { /* best-effort */ }
 
     try { proc.kill('SIGTERM') } catch { /* already gone */ }
 
