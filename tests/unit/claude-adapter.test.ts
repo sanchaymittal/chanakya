@@ -46,3 +46,43 @@ test('listClaudeSessions returns correct summed tokens', async () => {
     expect(sessions[0].cacheCreationTokens).toBe(4);
     expect(sessions[0].cacheReadTokens).toBe(6);
 });
+
+test('listClaudeSessions returns empty array if project dir missing', async () => {
+    vi.mocked(fs.readdir).mockRejectedValue(new Error('ENOENT'));
+    const sessions = await listClaudeSessions('/missing/project');
+    expect(sessions).toHaveLength(0);
+});
+
+test('listClaudeSessions filters by since date', async () => {
+    vi.mocked(fs.readdir).mockResolvedValue(['s1.jsonl', 's2.jsonl'] as any);
+    
+    const rl1 = new EventEmitter() as any;
+    rl1[Symbol.asyncIterator] = async function* () { yield JSON.stringify({ type: 'assistant', timestamp: '2026-04-10T00:00:00Z', message: { usage: { input_tokens: 1 } } }); };
+    
+    const rl2 = new EventEmitter() as any;
+    rl2[Symbol.asyncIterator] = async function* () { yield JSON.stringify({ type: 'assistant', timestamp: '2026-04-14T00:00:00Z', message: { usage: { input_tokens: 1 } } }); };
+    
+    vi.mocked(readline.createInterface).mockReturnValueOnce(rl1).mockReturnValueOnce(rl2);
+    
+    const since = new Date('2026-04-12T00:00:00Z');
+    const sessions = await listClaudeSessions('/my/project', since);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].startTime.toISOString()).toBe('2026-04-14T00:00:00.000Z');
+});
+
+test('listClaudeSessions sorts by startTime descending', async () => {
+    vi.mocked(fs.readdir).mockResolvedValue(['s1.jsonl', 's2.jsonl'] as any);
+    
+    const rl1 = new EventEmitter() as any;
+    rl1[Symbol.asyncIterator] = async function* () { yield JSON.stringify({ type: 'assistant', timestamp: '2026-04-10T00:00:00Z', message: { usage: { input_tokens: 1 } } }); };
+    
+    const rl2 = new EventEmitter() as any;
+    rl2[Symbol.asyncIterator] = async function* () { yield JSON.stringify({ type: 'assistant', timestamp: '2026-04-14T00:00:00Z', message: { usage: { input_tokens: 1 } } }); };
+    
+    vi.mocked(readline.createInterface).mockReturnValueOnce(rl1).mockReturnValueOnce(rl2);
+    
+    const sessions = await listClaudeSessions('/my/project');
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0].startTime.toISOString()).toBe('2026-04-14T00:00:00.000Z');
+    expect(sessions[1].startTime.toISOString()).toBe('2026-04-10T00:00:00.000Z');
+});

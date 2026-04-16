@@ -82,7 +82,7 @@ export async function listAllGeminiRuns(since?: Date): Promise<GeminiRunTokens[]
   const results: GeminiRunTokens[] = [];
   for (const runId of runs) {
     const tokens = await readGeminiRunTokens(runId);
-    if (tokens && (!since || tokens.startTime >= since)) {
+    if (tokens && (!since || tokens.startTime.getTime() >= since.getTime())) {
       results.push(tokens);
     }
   }

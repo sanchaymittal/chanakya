@@ -62,15 +62,18 @@ export async function listClaudeSessions(projectRoot: string, since?: Date): Pro
     }
 
     if (hasUsage) {
-      sessions.push({
-        sessionId: file.replace('.jsonl', ''),
-        startTime: startTime === new Date(8640000000000000) ? new Date() : startTime,
-        endTime: endTime === new Date(0) ? new Date() : endTime,
-        inputTokens,
-        outputTokens,
-        cacheCreationTokens,
-        cacheReadTokens
-      });
+      const finalStartTime = startTime === new Date(8640000000000000) ? new Date() : startTime;
+      if (!since || finalStartTime.getTime() >= since.getTime()) {
+        sessions.push({
+          sessionId: file.replace('.jsonl', ''),
+          startTime: finalStartTime,
+          endTime: endTime === new Date(0) ? new Date() : endTime,
+          inputTokens,
+          outputTokens,
+          cacheCreationTokens,
+          cacheReadTokens
+        });
+      }
     }
   }
 
