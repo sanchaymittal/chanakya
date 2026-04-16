@@ -24,10 +24,11 @@ export const AGENT_CATALOG: AgentEntry[] = [
   {
     name: 'gemini',
     cli: 'gemini',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-3.1-flash-lite-preview',
     models: [
-      { id: 'gemini-2.5-flash', description: 'Fast, low cost, general purpose' },
-      { id: 'gemini-2.5-pro',   description: 'More capable, higher cost' },
+      { id: 'gemini-3.1-flash-lite-preview', description: 'Fast, low cost — use for impl' },
+      { id: 'gemini-3-flash-preview',        description: 'Balanced — use for review' },
+      { id: 'gemini-3.1-pro-preview',        description: 'Most capable — use for planning/reasoning' },
     ],
     checkAvailable: 'which gemini',
     checkQuota:     'gemini -p "hi" 2>&1 | grep -i quota',

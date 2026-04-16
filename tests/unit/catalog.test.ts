@@ -19,10 +19,10 @@ describe('AGENT_CATALOG', () => {
   it('gemini entry has expected shape', () => {
     const entry = AGENT_CATALOG.find((e) => e.name === 'gemini')!
     expect(entry.cli).toBe('gemini')
-    expect(entry.defaultModel).toBe('gemini-2.5-flash')
+    expect(entry.defaultModel).toBe('gemini-3.1-flash-lite-preview')
     expect(entry.models.length).toBeGreaterThanOrEqual(2)
-    expect(entry.models.map((m) => m.id)).toContain('gemini-2.5-flash')
-    expect(entry.models.map((m) => m.id)).toContain('gemini-2.5-pro')
+    expect(entry.models.map((m) => m.id)).toContain('gemini-3.1-flash-lite-preview')
+    expect(entry.models.map((m) => m.id)).toContain('gemini-3.1-pro-preview')
     expect(entry.checkAvailable).toBe('which gemini')
     expect(entry.checkQuota).not.toBeNull()
     expect(typeof entry.listModels).toBe('string')
@@ -89,8 +89,8 @@ describe('getAgent', () => {
 })
 
 describe('getDefaultModel', () => {
-  it('returns gemini-2.5-flash for gemini', () => {
-    expect(getDefaultModel('gemini')).toBe('gemini-2.5-flash')
+  it('returns gemini-3.1-flash-lite-preview for gemini', () => {
+    expect(getDefaultModel('gemini')).toBe('gemini-3.1-flash-lite-preview')
   })
 
   it('returns claude-sonnet-4-6 for claude-code', () => {
