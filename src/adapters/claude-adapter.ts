@@ -12,9 +12,12 @@ export interface ClaudeSessionTokens {
   outputTokens: number;
   cacheCreationTokens: number;
   cacheReadTokens: number;
+  models: string[];
 }
 
-export async function listClaudeSessions(projectRoot: string, since?: Date): Promise<ClaudeSessionTokens[]> {
+export async function listClaudeSessions(projectRoot: string, since?: Date): Promise<ClaudeSessionTokens[]>;
+export async function listClaudeSessions(projectRoot: string, from: Date, to: Date): Promise<ClaudeSessionTokens[]>;
+export async function listClaudeSessions(projectRoot: string, fromOrSince?: Date, to?: Date): Promise<ClaudeSessionTokens[]> {
   const projectHash = projectRoot.replace(/\//g, '-');
   const dir = path.join(os.homedir(), '.claude', 'projects', projectHash);
   
@@ -42,10 +45,10 @@ export async function listClaudeSessions(projectRoot: string, since?: Date): Pro
     let startTime = new Date(8640000000000000);
     let endTime = new Date(0);
     let hasUsage = false;
+    let models = new Set<string>();
     const MAX_DATE_MS = 8640000000000000;
     const MIN_DATE_MS = 0;
 
-    // Use async iterator directly on rl which is an AsyncIterable
     for await (const line of rl as any) {
       try {
         const obj = JSON.parse(line);
@@ -56,6 +59,8 @@ export async function listClaudeSessions(projectRoot: string, since?: Date): Pro
           cacheCreationTokens += obj.message.usage.cache_creation_input_tokens || 0;
           cacheReadTokens += obj.message.usage.cache_read_input_tokens || 0;
           
+          if (obj.message.model) models.add(obj.message.model);
+          
           const ts = new Date(obj.timestamp);
           if (ts < startTime) startTime = ts;
           if (ts > endTime) endTime = ts;
@@ -65,15 +70,27 @@ export async function listClaudeSessions(projectRoot: string, since?: Date): Pro
 
     if (hasUsage) {
       const finalStartTime = startTime.getTime() === MAX_DATE_MS ? new Date() : startTime;
-      if (!since || finalStartTime.getTime() >= since.getTime()) {
+      const finalEndTime = endTime.getTime() === MIN_DATE_MS ? new Date() : endTime;
+      
+      let matches = false;
+      if (to) {
+        matches = finalStartTime >= fromOrSince! && finalStartTime <= to;
+      } else if (fromOrSince) {
+        matches = finalStartTime >= fromOrSince;
+      } else {
+        matches = true;
+      }
+
+      if (matches) {
         sessions.push({
           sessionId: file.replace('.jsonl', ''),
           startTime: finalStartTime,
-          endTime: endTime.getTime() === MIN_DATE_MS ? new Date() : endTime,
+          endTime: finalEndTime,
           inputTokens,
           outputTokens,
           cacheCreationTokens,
-          cacheReadTokens
+          cacheReadTokens,
+          models: Array.from(models)
         });
       }
     }
