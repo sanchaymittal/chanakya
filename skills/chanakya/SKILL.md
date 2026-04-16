@@ -1,7 +1,7 @@
 ---
-name: chanakya-harness
+name: chanakya
 description: Enforces lean harness discipline — orchestrator session delegates ALL implementation to Gemini sub-agents via chanakya run, never touches files or debugs inline
-trigger: /chanakya-harness
+trigger: /chanakya
 ---
 
 # Chanakya Lean Harness
@@ -100,6 +100,24 @@ docs/superpowers/plans/<plan-file>.md — Task N
 
 **Why:** UUID-based branches (`chanakya/<runId>/<taskId>`) are unreadable in PR lists. Human-readable branches make review, status tracking, and history navigation possible.
 
+### Task File Pattern (large tasks)
+
+For dispatch prompts >500 chars, write task details to a file first:
+
+```bash
+# Write task file (task coordination, not source code)
+# Path: docs/tasks/phase-N-slug.md  (NOT .chanakya/tasks/ — gitignored, unreachable from worktrees)
+
+# Short dispatch — harness context stays small
+node dist/cli/index.js run \
+"Read docs/tasks/phase-N-slug.md and implement as described. Push branch + create PR + call task_complete(<PR URL>)." \
+--agent gemini 2>&1
+```
+
+**Why:** Inline prompt blocks stay in harness context all session. Multiple dispatches compound cost.
+
+---
+
 ### Step 2: Extract PR URL
 
 ```bash
@@ -132,7 +150,7 @@ If approved:
 gh pr merge <n> --merge && git pull
 ```
 
-Then invoke `/session-handover` to update `handover.md` with current state.
+Then invoke `/session-handover` to update the active phase file with current state.
 If context > 60%, exit after updating — start fresh session for next task.
 
 If not approved — dispatch fixer:

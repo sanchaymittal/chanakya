@@ -21,16 +21,15 @@ After loading the phase file, read memory files for full context.
 Local skill at `.claude/skills/session-handover/SKILL.md`.
 
 - Trigger: `/session-handover`
-- Invoke after every PR merge to update `handover.md`
-- If context > 60%, update handover.md then exit — start fresh session
+- Invoke after every PR merge to update the active phase file
+- If context > 60%, update active phase file then exit — start fresh session
 - Stop hook auto-reminds at session end
 
 ## chanakya-harness skill
 
-Local skill at `.claude/skills/chanakya-harness/SKILL.md`.
+Skill at `skills/chanakya/SKILL.md` (canonical). Also loaded by Gemini via GEMINI.md.
 
-- Trigger: `/chanakya-harness`
-- When user types `/chanakya-harness`, read `.claude/skills/chanakya-harness/SKILL.md` and follow it exactly.
+- Trigger: `/chanakya`
 - Purpose: enforce lean harness discipline — orchestrator session delegates ALL implementation to Gemini sub-agents via `chanakya run`, never reads source files, never edits code, never debugs inline.
 
 ## graphify

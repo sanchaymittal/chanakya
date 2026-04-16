@@ -19,11 +19,11 @@ Keep sessions lean. Update the active phase file at every task boundary (PR merg
 
 **After each PR merge → update active phase file → consider exiting.**
 
-If context is above 60%: finish current task, update phase file, exit. Start fresh session — it loads memory + handover.md index (~200 tokens) vs ~2000+ for a compacted session.
+If context is above 60%: finish current task, update phase file, exit. Start fresh session — it loads memory + phase file (~200 tokens) vs ~2000+ for a compacted session.
 
 ## Active phase file
 
-The active phase file is the one you loaded at session start (e.g., `handover/phase-9-token-tracking.md`). If you are unsure which phase is active, check which phase file you read at session start. Never write session state to the root `handover.md` — that is the index only.
+The active phase file is the one you loaded at session start (e.g., `handover/phase-9-token-tracking.md`). If you are unsure which phase is active, check which phase file you read at session start. There is no root `handover.md` index — phases are discovered by scanning the `handover/` directory.
 
 ## Phase file format
 
