@@ -1,109 +1,134 @@
 # Session Handover — Phase 19: usage-command
-updated: 2026-04-16
+updated: 2026-04-15
 phase: 19
 status: active
-last_completed: PR #59 merged — clean harness flow, Gemini token limitation documented
-next_task: dispatch adapters (GeminiAdapter + ClaudeAdapter) with early-commit instruction, then usage command
+last_completed: phase file created
+next_task: write spec → write impl plan → dispatch Task 1 (token capture fix) → dispatch Task 2 (usage command)
 active_prs: none
 active_runs: none
 resume: |
-  1. Dispatch adapters prompt from /tmp/p19-adapters-v2.txt (already written, includes early-commit instruction)
-     OR re-write from context below and dispatch fresh.
-  2. After PR merges: dispatch usage command (src/cli/commands/usage.ts)
-  3. Verify end-to-end: run `chanakya run "..."` then `chanakya usage`
+  Phase 19 has two tasks:
+  Task 1 — fix token capture (Gemini zeros, harness never reported)
+  Task 2 — add `chanakya usage` CLI command (aggregate view like Claude Code /usage)
+  Dispatch Task 1 first; gate Task 2 on Task 1 passing tests.
 
 context: |
-  ## Key architectural decisions (this session)
+  ## Background
 
-  ### No new DB tables
-  User: "Don't create a separate DB. Smart management of data."
-  ToolAdapter pattern — read each tool's native files at query time.
+  Phase 10 (PR #41) shipped the token_usage table + capture layer. Phase 16 (PR #42) cleaned
+  up minor review items. But token data is all zeros:
 
-  ### GeminiAdapter — REAL token data found
-  `~/.gemini/tmp/<runId>/chats/session-*.json` stores per-message token counts.
-
-  Each type:gemini message has:
-  ```json
-  { "model": "gemini-2.5-flash", "tokens": { "input": 17701, "output": 7, "cached": 17082, "thoughts": 236, "tool": 0, "total": 17944 } }
   ```
-  Sum across ALL type:gemini messages = run total.
-  Multiple session-*.json files per runId dir — sum all.
-
-  Correlation: DIRECT — ~/.gemini/tmp/<runId>/ dir name = chanakya run_id = worktree ID.
-  No time-window estimation needed.
-
-  Session JSON top-level: { sessionId, startTime, lastUpdated, messages, kind }
-
-  ### ClaudeAdapter
-  `~/.claude/projects/<hash>/*.jsonl` — one file per conversation.
-  Find lines: type === "assistant" AND message.usage exists.
-  Fields: input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens.
-  Hash = abs path with '/' → '-' (e.g. -Users-sanchaymittal-github-chanakya).
-  Correlation: time-window query by run [started_at, completed_at].
-
-  ### ccusage reference
-  https://github.com/ryoppippi/ccusage reads same Claude files.
-  Use as reference — no dependency needed.
-
-  ## Files to implement
-
-  ### Part A — Adapters (dispatch first)
-  - src/adapters/gemini-adapter.ts
-  - src/adapters/claude-adapter.ts
-  - src/adapters/index.ts
-  - tests/unit/gemini-adapter.test.ts
-  - tests/unit/claude-adapter.test.ts
-  Branch: feat/p19-adapters
-
-  Key: NO glob package. Use fs.readdir + manual filtering only (no new deps).
-
-  ### Part B — Usage command (dispatch after Part A merges)
-  - src/cli/commands/usage.ts
-  - register in src/cli/index.ts (follow pattern of run/status/tokens commands)
-  - tests/unit/usage-command.test.ts
-  Branch: feat/p19-usage-command
-
-  Output format:
-  ```
-  Token Usage — All Time
-  ══════════════════════════════════════════
-
-  GEMINI AGENT RUNS (15 runs)
-    Run 010a6f03  2026-04-13  gemini-2.5-flash  in:1.6M  out:17K  cached:1.4M  thoughts:29K
-    ...
-    TOTAL GEMINI   in:12.3M  out:234K  cached:10.1M
-    Est. cost: $15.37 (gemini-2.5-flash: $1.25/1M in · $10/1M out)
-
-  CLAUDE ORCHESTRATOR SESSIONS (8 sessions)
-    Session 12aca9e7  2026-04-15  in:45K  out:12K  cache_create:890K  cache_read:1.2M
-    ...
-    TOTAL CLAUDE   in:234K  out:89K
-    Est. cost: $6.99 (claude-sonnet: $3/1M in · $15/1M out · $3.75/1M cache_write · $0.30/1M cache_read)
+  token_usage rows: 3  (all subagent:gemini, all input=0 output=0 cached=0)
   ```
 
-  Flags: --since <N>d, --json
+  Two root causes confirmed by reading source:
 
-  Cost table (hardcoded):
+  ### Bug 1 — Gemini token parsing returns zeros
+
+  `src/runtime/token-parser.ts:parseGeminiTokens()` expects a standalone JSON line on stderr:
+  ```
+  {"usageMetadata":{"promptTokenCount":N,"candidatesTokenCount":N,"cachedContentTokenCount":N}}
+  ```
+  Gemini CLI (`gemini` binary, Google's official CLI) does NOT emit this format.
+  Fix: investigate actual Gemini CLI output (stdout + stderr of a real run), determine correct
+  extraction method. Options: parse from stdout JSON events, or use a different field path.
+
+  ### Bug 2 — Harness tokens never captured
+
+  `src/tools/report-tokens.ts` defines MCP tool `report_tokens`. It is registered in
+  `assembleWithCoordination` only. But nothing in the harness prompt instructs the agent to
+  call `report_tokens` at end of run → harness-level tokens are NEVER recorded.
+  Fix: either auto-call from harness.ts after _waitForSignal (same pattern as subagent capture),
+  OR add explicit instruction to harness prompt. Prefer auto-call since it's reliable.
+
+  ### Claude subagent status (not broken, unverified)
+
+  `src/agents/claude-agent.ts` passes `--output-format stream-json`. `parseClaudeTokens()`
+  scans for `{"type":"result","usage":{...}}` in stdout. No Claude-agent runs exist yet
+  to verify — add a unit test with real fixture data if possible.
+
+  ---
+
+  ## Task 1 — Fix token capture
+
+  ### Subtask 1a: Gemini parser fix
+  - Run `chanakya run` with a trivial intent and capture raw stderr + stdout
+  - Identify where usageMetadata appears in Gemini CLI output
+  - Update `parseGeminiTokens` to match actual format
+  - Update `tests/unit/token-parser.test.ts` with realistic fixtures
+  - Verify token_usage rows show non-zero values after fix
+
+  ### Subtask 1b: Harness auto-capture
+  - In `src/runtime/harness.ts`, after `_waitForSignal`, call `report_tokens` logic directly
+    (or call `insertTokenUsage` directly with source='harness') using Claude session token
+    data if available — OR document that harness tokens require Claude Code to call the
+    MCP tool manually.
+  - Preferred: auto-insert in harness.ts from Claude stdout if `--output-format stream-json`
+    is active, same as subagent Claude capture.
+  - If harness runs as Claude Code (not as a subagent), token capture path is different —
+    investigate and document.
+
+  Branch: `fix/p19-token-capture`
+
+  ---
+
+  ## Task 2 — `chanakya usage` command
+
+  New CLI command: `chanakya usage [--since <days>] [--json]`
+
+  ### Display format (modeled on Claude Code /usage)
+
+  ```
+  Token Usage — All Time (15 completed runs)
+  ──────────────────────────────────────────────────────
+  Source                Runs     In          Out       Cached
+  subagent:gemini        12    1,234,567   432,100   890,000
+  subagent:claude-code    2       45,200    12,300    38,000
+  harness                 1        8,100     2,400         0
+  ──────────────────────────────────────────────────────
+  TOTAL                  15    1,287,867   446,800   928,000
+
+  Est. cost: ~$1.24
+    gemini-2.5-pro  $1.25/1M in · $10/1M out
+    claude-sonnet   $3/1M in    · $15/1M out
+
+  Recent runs (last 10):
+    completed 7aa2b138  fix PR #44    2026-04-14   in:45,200  out:12,300  cached:38,000
+    completed ae6dac63  review PR #44 2026-04-14   in:43,100  out:11,800  cached:36,200
+  ```
+
+  ### Files to create/modify
+  - `src/cli/commands/usage.ts` — new command
+  - `src/cli/index.ts` — register `usage` command
+  - `src/memory/sqlite.ts` — add `getUsageSummary(sinceDate?: string)` query
+  - `tests/unit/usage-command.test.ts` — unit tests
+
+  ### Cost table (hardcoded, can be updated)
   ```ts
-  const GEMINI_COST = { in: 1.25, out: 10.00 };
-  const CLAUDE_COST = { in: 3.00, out: 15.00, cacheWrite: 3.75, cacheRead: 0.30 };
+  const COST_PER_1M: Record<string, { in: number; out: number }> = {
+    'subagent:gemini':       { in: 1.25,  out: 10.00 },
+    'subagent:claude-code':  { in: 3.00,  out: 15.00 },
+    'harness':               { in: 3.00,  out: 15.00 },
+  }
   ```
 
-  ## CRITICAL dispatch lesson
-  Gemini writes to worktree. Worktree cleaned on partial run = work lost.
-  ALWAYS include in prompt:
-  "After npm run build passes, IMMEDIATELY: git checkout -b feat/<branch> && git add -A && git commit -m 'WIP' && git push origin feat/<branch>"
+  ### Flags
+  - `--since <N>d` — filter to last N days (default: all time)
+  - `--json` — output raw JSON for scripting
 
-  ## Previous dispatch failures
-  - Run 2c98b334: wrote 2 files (src/agents/ wrong path), exited — no worktree
-  - Run 6b1fa480: wrote all files, ran tests (3/4 gemini pass, 0/2 claude pass), exited before commit
+  Branch: `feat/p19-usage-command`
 
-  ## Gemini available models (2026-04-16)
-  gemini-3.1-pro-preview, gemini-3-flash-preview, gemini-3.1-flash-lite-preview,
-  gemini-2.5-pro (37% used), gemini-2.5-flash (73% used), gemini-2.5-flash-lite (5% used)
-  Use gemini-2.5-pro for dispatch (37% headroom).
+  ---
 
-  ## Phase 29 (next after Phase 19)
-  Quota-aware model fallback: partial+0 events+<10s = quota exhausted → retry next model.
-  Fallback chain: [gemini-2.5-pro, gemini-3-flash-preview, gemini-2.5-flash-lite]
-  --model auto = default, triggers chain.
+  ## Sequencing
+
+  1. Dispatch Task 1 (token capture fix) → merge
+  2. Dispatch Task 2 (usage command) → merge
+  3. Run `chanakya run` with a real intent, then `chanakya usage` to verify end-to-end
+
+  ## Notes
+  - `npm run build` required after any CLI changes (dist/ is not auto-rebuilt)
+  - token_usage table has 3 existing rows all with zeros — these are artifacts, acceptable
+  - Phase 17 (session-init) and Phase 18 (skills-installable) are both COMPLETE
+  - Active phases after 19: none planned yet
