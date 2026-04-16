@@ -54,6 +54,26 @@ node dist/cli/index.js run \
 --agent gemini 2>&1
 ```
 
+---
+### Task File Pattern (large tasks)
+
+For dispatch prompts >500 chars, write task details to a file first:
+
+```bash
+# Write task file (harness Write tool — task coordination, not source code)
+# Path: .chanakya/tasks/phase-N-slug.md
+
+# Short dispatch — harness context stays small
+node dist/cli/index.js run \
+"Read .chanakya/tasks/phase-N-slug.md and implement as described. Push branch + create PR + call task_complete(<PR URL>)." \
+--agent gemini 2>&1
+```
+
+**Why:** Inline blocks stay in harness context all session. Multiple dispatches compound. Harness is most expensive model.
+**Where:** `.chanakya/tasks/` — inside repo, accessible from worktrees. NOT /tmp/ (Gemini sandbox blocks it).
+**Rule:** dispatch prompt >500 chars → task file pattern.
+---
+
 ### Dispatch reviewer
 ```bash
 node dist/cli/index.js run \
@@ -87,6 +107,7 @@ Before any tool call: **"Would a pure orchestrator need this?"**
 | `npm test`, run any tests | `curl` observer, `cat` observer-url |
 | `git checkout <branch>` | `grep task_complete` events |
 | apply diffs manually | `gh pr list` |
+| `Write .chanakya/tasks/*.md` | OK |
 
 ## Red Flags → spawn sub-agent
 
