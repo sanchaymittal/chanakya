@@ -28,8 +28,10 @@ export async function readGeminiRunTokens(runId: string): Promise<GeminiRunToken
   let cachedTokens = 0;
   let thoughtTokens = 0;
   let modelCounts: Record<string, number> = {};
-  let startTime = new Date(8640000000000000);
-  let endTime = new Date(0);
+  const MAX_DATE_MS = 8640000000000000;
+  const MIN_DATE_MS = 0;
+  let startTime = new Date(MAX_DATE_MS);
+  let endTime = new Date(MIN_DATE_MS);
 
   for (const file of files) {
     if (!file.startsWith('session-') || !file.endsWith('.json')) continue;
@@ -60,8 +62,8 @@ export async function readGeminiRunTokens(runId: string): Promise<GeminiRunToken
 
   return {
     runId,
-    startTime: startTime === new Date(8640000000000000) ? new Date() : startTime,
-    endTime: endTime === new Date(0) ? new Date() : endTime,
+    startTime: startTime.getTime() === MAX_DATE_MS ? new Date() : startTime,
+    endTime: endTime.getTime() === MIN_DATE_MS ? new Date() : endTime,
     model,
     inputTokens,
     outputTokens,

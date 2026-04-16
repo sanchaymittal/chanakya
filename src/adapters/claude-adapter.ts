@@ -42,6 +42,8 @@ export async function listClaudeSessions(projectRoot: string, since?: Date): Pro
     let startTime = new Date(8640000000000000);
     let endTime = new Date(0);
     let hasUsage = false;
+    const MAX_DATE_MS = 8640000000000000;
+    const MIN_DATE_MS = 0;
 
     // Use async iterator directly on rl which is an AsyncIterable
     for await (const line of rl as any) {
@@ -62,12 +64,12 @@ export async function listClaudeSessions(projectRoot: string, since?: Date): Pro
     }
 
     if (hasUsage) {
-      const finalStartTime = startTime === new Date(8640000000000000) ? new Date() : startTime;
+      const finalStartTime = startTime.getTime() === MAX_DATE_MS ? new Date() : startTime;
       if (!since || finalStartTime.getTime() >= since.getTime()) {
         sessions.push({
           sessionId: file.replace('.jsonl', ''),
           startTime: finalStartTime,
-          endTime: endTime === new Date(0) ? new Date() : endTime,
+          endTime: endTime.getTime() === MIN_DATE_MS ? new Date() : endTime,
           inputTokens,
           outputTokens,
           cacheCreationTokens,
