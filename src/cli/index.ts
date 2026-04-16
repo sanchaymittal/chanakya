@@ -6,6 +6,7 @@ import { replayCommand } from './commands/replay'
 import { serveCommand } from './commands/serve'
 import { runParallelCommand } from './commands/run-parallel'
 import { tokensCommand } from './commands/tokens'
+import { usageCommand } from './commands/usage'
 
 const program = new Command()
 
@@ -66,6 +67,8 @@ program
   .action((runId: string) => {
     tokensCommand(runId)
   })
+
+program.addCommand(usageCommand())
 
 program.parseAsync(process.argv).catch((err: Error) => {
   console.error(err.message)
