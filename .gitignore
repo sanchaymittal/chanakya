@@ -11,4 +11,5 @@ mempalace.yaml
 entities.json
 GEMINI.md
 .claude/ralph-loop.local.md
+.claude/settings.local.json
 # docs/superpowers/ — removed, specs are committed
