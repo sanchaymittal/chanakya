@@ -75,7 +75,7 @@ export class GeminiAgent implements CodingAgent {
       fs.writeFileSync(path.join(geminiDir, 'settings.json'), JSON.stringify(settings, null, 2))
     }
 
-    return spawn('gemini', ['-m', this.model, '-p', prompt, '--output-format', 'json', '--yolo'], { // --yolo skips user confirmation for tool calls and dangerous commands.
+    return spawn('gemini', ['-m', this.model, '-p', prompt, '--yolo'], { // --yolo skips user confirmation for tool calls and dangerous commands.
       cwd: workdir,
       stdio: AGENT_STDIO_CONFIG,
       env: { ...process.env },

@@ -2,39 +2,12 @@ import { describe, it, expect } from 'vitest'
 import { parseGeminiTokens, parseClaudeTokens } from '../../src/runtime/token-parser'
 
 describe('parseGeminiTokens', () => {
-  it('parses single model JSON output', () => {
-    const stdout = JSON.stringify({
-      session_id: 'abc',
-      response: 'hi',
-      stats: {
-        models: {
-          'gemini-2.5-flash': {
-            tokens: { input: 100, prompt: 200, candidates: 50, cached: 100, total: 250, thoughts: 0 }
-          }
-        }
-      }
-    })
-    expect(parseGeminiTokens(stdout)).toEqual({ input_tokens: 200, output_tokens: 50, cached_tokens: 100 })
-  })
-
-  it('sums across multiple models', () => {
-    const stdout = JSON.stringify({
-      stats: {
-        models: {
-          'model-a': { tokens: { prompt: 100, candidates: 20, cached: 50 } },
-          'model-b': { tokens: { prompt: 200, candidates: 30, cached: 80 } }
-        }
-      }
-    })
-    expect(parseGeminiTokens(stdout)).toEqual({ input_tokens: 300, output_tokens: 50, cached_tokens: 130 })
-  })
-
-  it('returns ZERO for non-JSON stdout', () => {
-    expect(parseGeminiTokens('plain text')).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
-  })
-
-  it('returns ZERO when stats field missing', () => {
-    expect(parseGeminiTokens(JSON.stringify({ response: 'hi' }))).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
+  // Gemini CLI in MCP agent mode does not emit token stats to stdout.
+  // The result event only appears at natural process exit, which never occurs
+  // in chanakya's agent mode. All calls return zero until a better mechanism exists.
+  it('always returns ZERO (Gemini CLI does not emit stats in agent mode)', () => {
+    expect(parseGeminiTokens('')).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
+    expect(parseGeminiTokens('anything')).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
   })
 })
 
