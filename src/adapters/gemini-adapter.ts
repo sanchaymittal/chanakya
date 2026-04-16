@@ -1,0 +1,91 @@
+import fs from 'fs/promises';
+import path from 'path';
+import os from 'os';
+
+export interface GeminiRunTokens {
+  runId: string;
+  startTime: Date;
+  endTime: Date;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  thoughtTokens: number;
+}
+
+export async function readGeminiRunTokens(runId: string): Promise<GeminiRunTokens | null> {
+  const chatsDir = path.join(os.homedir(), '.gemini', 'tmp', runId, 'chats');
+  
+  let files;
+  try {
+    files = await fs.readdir(chatsDir);
+  } catch {
+    return null;
+  }
+
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cachedTokens = 0;
+  let thoughtTokens = 0;
+  let modelCounts: Record<string, number> = {};
+  let startTime = new Date(8640000000000000);
+  let endTime = new Date(0);
+
+  for (const file of files) {
+    if (!file.startsWith('session-') || !file.endsWith('.json')) continue;
+    
+    const content = await fs.readFile(path.join(chatsDir, file), 'utf-8');
+    const session = JSON.parse(content);
+    
+    const sTime = new Date(session.startTime);
+    const eTime = new Date(session.lastUpdated);
+    if (sTime < startTime) startTime = sTime;
+    if (eTime > endTime) endTime = eTime;
+    
+    for (const msg of session.messages || []) {
+      if (msg.type === 'gemini') {
+        inputTokens += msg.tokens?.input || 0;
+        outputTokens += msg.tokens?.output || 0;
+        cachedTokens += msg.tokens?.cached || 0;
+        thoughtTokens += msg.tokens?.thoughts || 0;
+        
+        if (msg.model) {
+          modelCounts[msg.model] = (modelCounts[msg.model] || 0) + 1;
+        }
+      }
+    }
+  }
+
+  const model = Object.entries(modelCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'unknown';
+
+  return {
+    runId,
+    startTime: startTime === new Date(8640000000000000) ? new Date() : startTime,
+    endTime: endTime === new Date(0) ? new Date() : endTime,
+    model,
+    inputTokens,
+    outputTokens,
+    cachedTokens,
+    thoughtTokens
+  };
+}
+
+export async function listAllGeminiRuns(since?: Date): Promise<GeminiRunTokens[]> {
+  const tmpDir = path.join(os.homedir(), '.gemini', 'tmp');
+  let runs;
+  try {
+    runs = await fs.readdir(tmpDir);
+  } catch {
+    return [];
+  }
+
+  const results: GeminiRunTokens[] = [];
+  for (const runId of runs) {
+    const tokens = await readGeminiRunTokens(runId);
+    if (tokens && (!since || tokens.startTime >= since)) {
+      results.push(tokens);
+    }
+  }
+
+  return results.sort((a, b) => b.startTime.getTime() - a.startTime.getTime());
+}

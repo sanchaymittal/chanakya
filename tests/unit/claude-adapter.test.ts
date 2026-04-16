@@ -1,0 +1,48 @@
+import { expect, test, vi } from 'vitest';
+import { listClaudeSessions } from '../../src/adapters/claude-adapter';
+import fs from 'fs/promises';
+import * as readline from 'readline';
+import { EventEmitter } from 'events';
+import * as os from 'os';
+
+vi.mock('fs/promises');
+vi.mock('fs', () => ({ createReadStream: vi.fn() }));
+vi.mock('readline', async () => {
+    const actual = await vi.importActual('readline');
+    return {
+        ...actual,
+        createInterface: vi.fn()
+    };
+});
+vi.mock('os', async () => {
+    const actual = await vi.importActual('os');
+    return {
+        ...actual,
+        homedir: () => '/home/user'
+    };
+});
+
+test('listClaudeSessions returns correct summed tokens', async () => {
+    vi.mocked(fs.readdir).mockResolvedValue(['s1.jsonl'] as any);
+    
+    const lines = [
+        JSON.stringify({ type: 'user', timestamp: '2026-04-15T11:00:00Z' }),
+        JSON.stringify({ type: 'assistant', timestamp: '2026-04-15T12:00:00Z', message: { usage: { input_tokens: 10, output_tokens: 20, cache_creation_input_tokens: 1, cache_read_input_tokens: 2 } } }),
+        JSON.stringify({ type: 'assistant', timestamp: '2026-04-15T13:00:00Z', message: { usage: { input_tokens: 5, output_tokens: 5, cache_creation_input_tokens: 3, cache_read_input_tokens: 4 } } })
+    ];
+    
+    // readline.createInterface returns an EventEmitter with async iterator support
+    const rl = new EventEmitter() as any;
+    rl[Symbol.asyncIterator] = async function* () {
+        for (const line of lines) yield line;
+    };
+    
+    vi.mocked(readline.createInterface).mockReturnValue(rl);
+    
+    const sessions = await listClaudeSessions('/my/project');
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].inputTokens).toBe(15);
+    expect(sessions[0].outputTokens).toBe(25);
+    expect(sessions[0].cacheCreationTokens).toBe(4);
+    expect(sessions[0].cacheReadTokens).toBe(6);
+});
