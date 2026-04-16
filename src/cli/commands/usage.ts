@@ -1,8 +1,8 @@
 import { Command } from 'commander'
-import { listAllGeminiRuns, GeminiRunTokens } from '../../adapters/gemini-adapter'
+import { readGeminiRunTokens, GeminiRunTokens } from '../../adapters/gemini-adapter'
 import { listClaudeSessions, ClaudeSessionTokens } from '../../adapters/claude-adapter'
 import path from 'path'
-import { getDb } from '../../memory/sqlite'
+import { listRuns, RunRow } from '../../memory/sqlite'
 
 const GEMINI_COST = { in: 1.25, out: 10.00 } // per 1M tokens
 const CLAUDE_COST = { in: 3.00, out: 15.00, cacheWrite: 3.75, cacheRead: 0.30 }
@@ -18,6 +18,18 @@ function formatTokens(n: number): string {
   return n.toString()
 }
 
+function claudeCost(sess: ClaudeSessionTokens): number {
+  return (sess.inputTokens / 1_000_000) * CLAUDE_COST.in
+    + (sess.outputTokens / 1_000_000) * CLAUDE_COST.out
+    + (sess.cacheCreationTokens / 1_000_000) * CLAUDE_COST.cacheWrite
+    + (sess.cacheReadTokens / 1_000_000) * CLAUDE_COST.cacheRead
+}
+
+function geminiCost(g: GeminiRunTokens): number {
+  return (g.inputTokens / 1_000_000) * GEMINI_COST.in
+    + (g.outputTokens / 1_000_000) * GEMINI_COST.out
+}
+
 export function usageCommand() {
   return new Command('usage')
     .description('Show token spend summary')
@@ -30,38 +42,36 @@ export function usageCommand() {
         sinceDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
       }
 
-      const db = getDb()
-      let query = 'SELECT id, started_at, completed_at FROM runs'
-      const params: any[] = []
+      let runs = listRuns()
       if (sinceDate) {
-        query += ' WHERE started_at >= ?'
-        params.push(sinceDate.toISOString())
+        runs = runs.filter(r => new Date(r.created_at) >= sinceDate!)
       }
-      query += ' ORDER BY started_at DESC LIMIT 100'
+      runs = runs.slice(0, 100)
 
-      const runs = db.prepare(query).all(...params) as { id: string, started_at: string, completed_at: string }[]
-      
       const results = await Promise.all(runs.map(async (run) => {
-        const start = new Date(run.started_at)
-        const end = new Date(run.completed_at)
-        
-        // Gemini
-        // We'll simulate fetching gemini tokens for this run ID
-        // Note: listAllGeminiRuns logic isn't easily reusable per-run without changes,
-        // but let's assume we use it as is or implement a per-run fetcher if needed.
-        // For now, let's keep it simple.
-        
-        const claude = await listClaudeSessions(path.resolve(process.cwd()), start, end)
-        
-        return {
-          runId: run.id,
-          date: run.started_at.split('T')[0],
-          claude
-        }
+        const start = new Date(run.created_at)
+        const end = new Date(run.updated_at)
+
+        const [gemini, claudeSessions] = await Promise.all([
+          readGeminiRunTokens(run.id),
+          listClaudeSessions(path.resolve(process.cwd()), start, end),
+        ])
+
+        const harnessTotal = claudeSessions.reduce((s, c) => s + claudeCost(c), 0)
+        const subagentTotal = gemini ? geminiCost(gemini) : 0
+        const totalCost = harnessTotal + subagentTotal
+
+        return { runId: run.id, date: run.created_at.split('T')[0], gemini, claude: claudeSessions, harnessTotal, subagentTotal, totalCost }
       }))
 
       if (opts.json) {
-        console.log(JSON.stringify(results, null, 2))
+        console.log(JSON.stringify(results.map(r => ({
+          runId: r.runId,
+          date: r.date,
+          harness: r.claude,
+          subagent: r.gemini,
+          totalCost: r.totalCost,
+        })), null, 2))
         return
       }
 
@@ -70,10 +80,18 @@ export function usageCommand() {
       for (const run of results) {
         console.log(`chanakya run ${run.runId.substring(0, 8)}  ${run.date}`)
         for (const sess of run.claude) {
-          const cost = (sess.inputTokens / 1_000_000) * CLAUDE_COST.in + (sess.outputTokens / 1_000_000) * CLAUDE_COST.out + (sess.cacheCreationTokens / 1_000_000) * CLAUDE_COST.cacheWrite + (sess.cacheReadTokens / 1_000_000) * CLAUDE_COST.cacheRead
-          console.log(`  harness   ${sess.models.join(',')}  in:${formatTokens(sess.inputTokens)}  out:${formatTokens(sess.outputTokens)}  cache_r:${formatTokens(sess.cacheReadTokens)}  $${cost.toFixed(2)}`)
+          const cost = claudeCost(sess)
+          console.log(`  harness   ${sess.models.join(',')||'claude'}  in:${formatTokens(sess.inputTokens)}  out:${formatTokens(sess.outputTokens)}  cache_r:${formatTokens(sess.cacheReadTokens)}  $${cost.toFixed(2)}`)
         }
+        if (run.gemini) {
+          const g = run.gemini
+          const cost = geminiCost(g)
+          console.log(`  subagent  ${g.model}  in:${formatTokens(g.inputTokens)}  out:${formatTokens(g.outputTokens)}  cached:${formatTokens(g.cachedTokens)}  $${cost.toFixed(2)}`)
+        }
+        console.log(`  TOTAL $${run.totalCost.toFixed(2)}`)
+        console.log()
       }
-      console.log('\nEst. cost formula: claude in:$3/1M out:$15/1M cache_write:$3.75/1M cache_read:$0.30/1M')
+      console.log('Est. cost formula: claude in:$3/1M out:$15/1M cache_write:$3.75/1M cache_read:$0.30/1M')
+      console.log('                   gemini in:$1.25/1M out:$10/1M')
     })
 }
