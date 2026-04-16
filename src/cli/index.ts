@@ -8,6 +8,7 @@ import { runParallelCommand } from './commands/run-parallel'
 import { tokensCommand } from './commands/tokens'
 import { usageCommand } from './commands/usage'
 import { listModelsCommand } from './commands/list-models'
+import { agentCommand } from './commands/agent'
 
 const program = new Command()
 
@@ -70,6 +71,7 @@ program
   })
 
 program.addCommand(usageCommand())
+program.addCommand(agentCommand())
 
 program
   .command('list')
