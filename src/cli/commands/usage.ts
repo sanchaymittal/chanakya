@@ -1,6 +1,6 @@
 import { Command } from 'commander'
-import { listAllGeminiRuns, GeminiRunTokens } from '../../adapters/gemini-adapter.js'
-import { listClaudeSessions, ClaudeSessionTokens } from '../../adapters/claude-adapter.js'
+import { listAllGeminiRuns, GeminiRunTokens } from '../../adapters/gemini-adapter'
+import { listClaudeSessions, ClaudeSessionTokens } from '../../adapters/claude-adapter'
 import path from 'path'
 
 const GEMINI_COST = { in: 1.25, out: 10.00 } // per 1M tokens
@@ -33,7 +33,38 @@ export function usageCommand() {
       const claudeSessions = await listClaudeSessions(path.resolve(process.cwd()), sinceDate)
 
       if (opts.json) {
-        console.log(JSON.stringify({ gemini: geminiRuns, claude: claudeSessions }, null, 2))
+        let geminiIn = 0, geminiOut = 0, geminiCached = 0
+        for (const run of geminiRuns) {
+          geminiIn += run.inputTokens
+          geminiOut += run.outputTokens
+          geminiCached += run.cachedTokens
+        }
+        const geminiCost = (geminiIn / 1_000_000) * GEMINI_COST.in + (geminiOut / 1_000_000) * GEMINI_COST.out
+
+        let claudeIn = 0, claudeOut = 0, claudeCW = 0, claudeCR = 0
+        for (const sess of claudeSessions) {
+          claudeIn += sess.inputTokens
+          claudeOut += sess.outputTokens
+          claudeCW += sess.cacheCreationTokens
+          claudeCR += sess.cacheReadTokens
+        }
+        const claudeCost = (claudeIn / 1_000_000) * CLAUDE_COST.in + (claudeOut / 1_000_000) * CLAUDE_COST.out + (claudeCW / 1_000_000) * CLAUDE_COST.cacheWrite + (claudeCR / 1_000_000) * CLAUDE_COST.cacheRead
+
+        console.log(JSON.stringify({
+          gemini: {
+            runs: geminiRuns,
+            totalInput: geminiIn,
+            totalOutput: geminiOut,
+            totalCached: geminiCached,
+            estCostUSD: geminiCost
+          },
+          claude: {
+            sessions: claudeSessions,
+            totalInput: claudeIn,
+            totalOutput: claudeOut,
+            estCostUSD: claudeCost
+          }
+        }, null, 2))
         return
       }
 
