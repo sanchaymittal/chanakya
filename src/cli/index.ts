@@ -7,6 +7,7 @@ import { serveCommand } from './commands/serve'
 import { runParallelCommand } from './commands/run-parallel'
 import { tokensCommand } from './commands/tokens'
 import { usageCommand } from './commands/usage'
+import { listModelsCommand } from './commands/list-models'
 
 const program = new Command()
 
@@ -69,6 +70,16 @@ program
   })
 
 program.addCommand(usageCommand())
+
+program
+  .command('list')
+  .description('List available models filtered by intent and effort tier')
+  .option('--intent <type>', 'Filter by intent: coding, reasoning, reviewing, text, image')
+  .option('--effort <tier>', 'Filter by effort tier: low, medium, high, xhigh, max')
+  .option('--json', 'Output as JSON (for harness use)', false)
+  .action(async (opts: { intent?: string; effort?: string; json: boolean }) => {
+    await listModelsCommand(opts)
+  })
 
 program.parseAsync(process.argv).catch((err: Error) => {
   console.error(err.message)
