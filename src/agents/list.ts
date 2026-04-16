@@ -10,6 +10,7 @@ export interface ListedModel {
   intents: Intent[]
   available: boolean
   quotaOk: boolean
+  effortDistance: number
 }
 
 function checkAvailable(cmd: string): Promise<boolean> {
@@ -48,6 +49,7 @@ export async function listModels(opts: {
         intents: model.intents,
         available,
         quotaOk: !exhausted,
+        effortDistance: opts.effort ? effortDistance(model.effort, opts.effort) : 0,
         _idx: idx++,
       })
     }
@@ -60,9 +62,7 @@ export async function listModels(opts: {
     if (aOk !== bOk) return aOk - bOk
     // 2. effort distance (exact match = 0 distance)
     if (opts.effort) {
-      const aDist = effortDistance(a.effort, opts.effort)
-      const bDist = effortDistance(b.effort, opts.effort)
-      if (aDist !== bDist) return aDist - bDist
+      if (a.effortDistance !== b.effortDistance) return a.effortDistance - b.effortDistance
     }
     // 3. preserve JSON order
     return a._idx - b._idx
