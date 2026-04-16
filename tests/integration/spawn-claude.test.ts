@@ -32,7 +32,7 @@ describe('ClaudeAgent.bootstrap()', () => {
       const agent = new ClaudeAgent()
       await agent.bootstrap(dir)
       const content = fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8')
-      expect(content).toContain('HARD REQUIREMENTS')
+      expect(content).toContain('@./skills/chanakya-harness/SKILL.md')
     } finally {
       fs.rmSync(dir, { recursive: true })
       vi.restoreAllMocks()
