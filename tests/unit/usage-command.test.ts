@@ -75,5 +75,7 @@ test('JSON output contains all required fields', async () => {
     
     expect(output.claude.totalInput).toBe(2000);
     expect(output.claude.totalOutput).toBe(1000);
+    expect(output.claude.totalCacheCreation).toBe(500);
+    expect(output.claude.totalCacheRead).toBe(100);
     expect(output.claude.estCostUSD).toBeGreaterThan(0);
 });

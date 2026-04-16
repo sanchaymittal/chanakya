@@ -62,6 +62,8 @@ export function usageCommand() {
             sessions: claudeSessions,
             totalInput: claudeIn,
             totalOutput: claudeOut,
+            totalCacheCreation: claudeCW,
+            totalCacheRead: claudeCR,
             estCostUSD: claudeCost
           }
         }, null, 2))
