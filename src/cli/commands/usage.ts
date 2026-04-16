@@ -2,7 +2,8 @@ import { Command } from 'commander'
 import { readGeminiRunTokens, GeminiRunTokens } from '../../adapters/gemini-adapter'
 import { listClaudeSessions, ClaudeSessionTokens } from '../../adapters/claude-adapter'
 import path from 'path'
-import { listRuns, RunRow } from '../../memory/sqlite'
+import fs from 'fs/promises'
+// import { listRuns, RunRow } from '../../memory/sqlite' // Removed
 
 const GEMINI_COST = { in: 1.25, out: 10.00 } // per 1M tokens
 const CLAUDE_COST = { in: 3.00, out: 15.00, cacheWrite: 3.75, cacheRead: 0.30 }
@@ -10,6 +11,7 @@ const CLAUDE_COST = { in: 3.00, out: 15.00, cacheWrite: 3.75, cacheRead: 0.30 }
 interface UsageOpts {
   since?: string
   json?: boolean
+  last: number // Added
 }
 
 function formatTokens(n: number): string {
@@ -35,6 +37,7 @@ export function usageCommand() {
     .description('Show token spend summary')
     .option('--since <days>d', 'Only show runs from last N days')
     .option('--json', 'Output raw JSON')
+    .option('--last <n>', 'Show last N runs', '1') // Added
     .action(async (opts: UsageOpts) => {
       let sinceDate: Date | undefined
       if (opts.since) {
@@ -42,11 +45,43 @@ export function usageCommand() {
         sinceDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
       }
 
-      let runs = listRuns()
+      interface RunRow {
+        id: string
+        created_at: string
+        updated_at: string
+      }
+
+      const listRunsFromFilesystem = async (): Promise<RunRow[]> => {
+        const runsDir = path.join(process.cwd(), '.chanakya', 'runs')
+        let runIds: { id: string; mtime: Date }[] = []
+        try {
+          const entries = await fs.readdir(runsDir, { withFileTypes: true })
+          for (const entry of entries) {
+            if (entry.isDirectory()) {
+              const runPath = path.join(runsDir, entry.name)
+              const stats = await fs.stat(runPath)
+              runIds.push({ id: entry.name, mtime: stats.mtime })
+            }
+          }
+        } catch (error) {
+          console.error(`Error reading runs directory: ${runsDir}`, error)
+          return []
+        }
+
+        runIds.sort((a, b) => b.mtime.getTime() - a.mtime.getTime()) // Newest first
+
+        return runIds.map(run => ({
+          id: run.id,
+          created_at: run.mtime.toISOString(),
+          updated_at: run.mtime.toISOString(),
+        }))
+      }
+
+      let runs: RunRow[] = await listRunsFromFilesystem()
       if (sinceDate) {
         runs = runs.filter(r => new Date(r.created_at) >= sinceDate!)
       }
-      runs = runs.slice(0, 100)
+      runs = runs.slice(0, parseInt(opts.last.toString(), 10))
 
       const results = await Promise.all(runs.map(async (run) => {
         const start = new Date(run.created_at)
