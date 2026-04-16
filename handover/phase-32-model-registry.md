@@ -1,46 +1,46 @@
 phase: 32
-status: active
+status: complete
 title: Model Registry + Smart Selection
 updated: 2026-04-17
 
 # Session Handover — Phase 32: Model Registry + Smart Selection
 
-last_completed: spec + implementation plan written and committed
-next_task: dispatch chanakya-harness subagent to execute the implementation plan (subagent-driven)
+last_completed: all 7 tasks merged to main
+next_task: phase 23 (Session Threads)
 active_prs: none
 active_runs: none
 
-resume: |
-  1. Invoke chanakya skill to set up harness discipline
-  2. Dispatch Gemini subagent with the plan at docs/superpowers/plans/2026-04-17-model-registry.md
-  3. Plan has 7 tasks — dispatch task-by-task (subagent-driven-development pattern)
-  4. After PR created, invoke code-reviewer then merge
+## What was built
 
-context: |
-  Spec: docs/superpowers/specs/2026-04-17-model-registry-design.md (commit 561500a)
-  Plan: docs/superpowers/plans/2026-04-17-model-registry.md (commit 60ac873)
+- `src/agents/registry.ts` — types (Effort, Intent, RegistryModelEntry, AgentConfig, Registry) + loadRegistry() with first-boot defaults from catalog.ts
+- `src/agents/quota.ts` — loadQuotaCache, saveQuotaCache, probeQuota, getCachedOrProbeQuota with TTL
+- `src/agents/list.ts` — listModels(intent?, effort?) with filter+sort+quota-aware ranking; exposes effortDistance
+- `src/cli/commands/list-models.ts` — chanakya list --intent --effort --json
+- `src/cli/commands/agent.ts` — chanakya agent probe <name>
+- `skills/spawn-agent.md` — rewritten to use chanakya list dynamically (no more hardcoded table)
 
-  What this builds:
-  - ~/.chanakya/models.json — user-editable agent+model registry (source of truth)
-  - ~/.chanakya/quota-cache.json — TTL quota probe cache
-  - src/agents/registry.ts — loadRegistry() with first-boot defaults from catalog.ts
-  - src/agents/quota.ts — probeQuota, loadQuotaCache, saveQuotaCache, getCachedOrProbeQuota
-  - src/agents/list.ts — listModels(intent?, effort?) with filter+sort+quota-aware ranking
-  - src/cli/commands/list-models.ts — chanakya list --intent --effort --json
-  - src/cli/commands/agent.ts — chanakya agent probe <name>
-  - skills/spawn-agent.md — rewritten to use chanakya list dynamically
+## PRs merged
 
-  Key types:
-    type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
-    type Intent = 'coding' | 'reasoning' | 'reviewing' | 'text' | 'image'
+- #68 Task 1: registry.ts types + loadRegistry
+- #69 Task 2: quota.ts (needed fixer round for missing tests)
+- #70 Task 3: list.ts (needed fixer: effortDistance in return type, exec mock fix)
+- #71 Task 4: chanakya list CLI
+- #72 Task 5: chanakya agent probe CLI (needed registration fix)
+- #73 Task 6: spawn-agent.md dynamic rewrite
 
-  Effort tiers:
-    low = flash-lite, haiku
-    medium = gemini-flash, sonnet-4-6
-    high = gemini-pro, opus-4-5
-    xhigh = opus-4-6
-    max = opus-4-7
+## Verification (Task 7)
 
-  Supersedes Phase 22 spec (which was stalled). Phase 22 handover file can be marked complete.
+- 183/186 tests pass (3 pre-existing failures unrelated)
+- npm run build clean
+- chanakya list --help and chanakya agent --help both registered and working
 
-  Branch convention: feat/p32-model-registry
+## Key learnings
+
+- .chanakya/ is gitignored — task files unreachable from worktrees; use docs/tasks/ or inline prompts
+- Claude sub-agents (Agent tool, Sonnet=impl/Haiku=review) more reliable than Gemini when quota exhausted
+- Parallel Tasks 4+5 caused index.ts conflict — Task 5 intentionally skipped registration, needed follow-up fix
+
+## Storage
+
+- ~/.chanakya/models.json — user-editable source of truth
+- ~/.chanakya/quota-cache.json — TTL quota probe results
