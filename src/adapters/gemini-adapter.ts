@@ -14,7 +14,11 @@ export interface GeminiRunTokens {
 }
 
 export async function readGeminiRunTokens(runId: string): Promise<GeminiRunTokens | null> {
-  const chatsDir = path.join(os.homedir(), '.gemini', 'tmp', runId, 'chats');
+  const tmpDir = path.join(os.homedir(), ".gemini", "tmp")
+  const entries = await fs.readdir(tmpDir)
+  const match = entries.find(e => e.startsWith(runId))
+  if (!match) return null
+  const chatsDir = path.join(tmpDir, match, "chats")
   
   let files;
   try {
