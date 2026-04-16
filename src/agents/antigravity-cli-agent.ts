@@ -46,8 +46,8 @@ export class AntigravityCliAgent implements CodingAgent {
           {
             mcpServers: {
               chanakya: {
-                command: 'npx',
-                args: ['-y', 'mcp-remote', `${mcpUrl}/mcp`, '--allow-http', '--transport', 'http-only'],
+                transport: 'http',
+                url: `${mcpUrl}/mcp`,
               },
             },
           },
