@@ -7,46 +7,44 @@ description: Use when checking token burn, usage cost, or run history for chanak
 
 When this skill is invoked, **immediately run these commands and display the real output**. Do not show documentation — show live data.
 
-## Step 1: List all runs
+## Step 1: Show last run
 
 ```bash
-npx chanakya status
+node /path/to/chanakya/dist/cli/index.js usage
 ```
 
-Display the output. If "No runs found" → stop, tell user no runs yet.
+Use the local build path. Default shows last 1 run. If no output → tell user no runs found.
 
-## Step 2: Show token breakdown for each coordinator run
-
-For each run ID from status output that has `agent_started` events (coordinator runs, not orchestrator):
+## Step 2: Show more runs (if user asks)
 
 ```bash
-npx chanakya tokens <run-id>
+node dist/cli/index.js usage --last <n>     # last N runs
+node dist/cli/index.js usage --since <n>d   # last N days
 ```
 
-Display each output inline.
+Display output inline.
 
 ## Step 3: Summarize
 
-After showing all runs, output a summary:
+After showing runs, output a summary:
 
 ```
 --- Summary ---
 Runs shown: N
-Total in:   X tokens
-Total out:  Y tokens
-Total cached: Z tokens
+Gemini runs: X  (with token data)
+No-token runs: Y  (orchestrator or failed runs)
 
-Estimated cost (USD):
-  gemini:      $X.XX
-  claude-code: $X.XX
+Total gemini cost: $X.XX
+Harness (Claude): not tracked
 ```
 
-Cost rates:
-- subagent:gemini — in: 1.25/1M, out: 10.00/1M
-- subagent:claude-code — in: 3.00/1M, out: 15.00/1M
-- harness — in: 3.00/1M, out: 15.00/1M
+Cost rates (built into CLI):
+- gemini — in: $1.25/1M, out: $10.00/1M
+- claude — in: $3.00/1M, out: $15.00/1M, cache_write: $3.75/1M, cache_read: $0.30/1M
 
 ## Notes
 
-- Two runs per `chanakya run`: orchestrator (no LLM tokens) + coordinator (real work). Show both but flag which is which.
-- `chanakya usage` aggregate command = Phase 19, not yet impl'd. This skill is the interim.
+- `chanakya usage` scans `.chanakya/runs/` directly — bypasses SQLite DB (which is out of sync)
+- Token data from `~/.gemini/tmp/<runId>-<sessionId>/chats/*.json`
+- Antigravity: token data not available (binary protobuf format)
+- $0.00 runs = orchestrator-only or partial/failed runs with no Gemini session
