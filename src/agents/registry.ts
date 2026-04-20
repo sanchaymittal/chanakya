@@ -50,6 +50,11 @@ function buildDefaults(): Registry {
     'antigravity-gemini-3.1-pro-low': 'medium',
     'antigravity-gemini-3-flash': 'medium',
     'antigravity-gpt-oss-120b': 'high',
+    'anthropic/claude-sonnet-4-5': 'medium',
+    'anthropic/claude-haiku-4-5': 'low',
+    'anthropic/claude-opus-4-1': 'high',
+    'openai/gpt-5': 'high',
+    'google/gemini-3-pro': 'high',
   }
   const intentMap: Record<string, Intent[]> = {
     'gemini-3.1-flash-lite-preview': ['coding'],
@@ -66,6 +71,11 @@ function buildDefaults(): Registry {
     'antigravity-gemini-3.1-pro-low': ['coding', 'reasoning'],
     'antigravity-gemini-3-flash': ['coding'],
     'antigravity-gpt-oss-120b': ['coding', 'text'],
+    'anthropic/claude-sonnet-4-5': ['coding', 'reviewing', 'reasoning', 'text'],
+    'anthropic/claude-haiku-4-5': ['coding', 'reviewing', 'text'],
+    'anthropic/claude-opus-4-1': ['coding', 'reviewing', 'reasoning', 'text'],
+    'openai/gpt-5': ['coding', 'reviewing', 'reasoning', 'text'],
+    'google/gemini-3-pro': ['coding', 'reviewing', 'reasoning', 'text'],
   }
 
   return {

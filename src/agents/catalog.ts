@@ -67,13 +67,17 @@ export const AGENT_CATALOG: AgentEntry[] = [
   {
     name: 'opencode',
     cli: 'opencode',
-    defaultModel: 'opencode-default', // TODO: Determine default model
+    defaultModel: 'anthropic/claude-sonnet-4-5',
     models: [
-      { id: 'opencode-default', description: 'Opencode default model' },
+      { id: 'anthropic/claude-sonnet-4-5', description: 'Balanced default' },
+      { id: 'anthropic/claude-haiku-4-5',  description: 'Fast, cheap — use for review' },
+      { id: 'anthropic/claude-opus-4-1',   description: 'Most capable — planning/reasoning' },
+      { id: 'openai/gpt-5',                description: 'OpenAI alt provider' },
+      { id: 'google/gemini-3-pro',         description: 'Google alt provider' },
     ],
     checkAvailable: 'which opencode',
     checkQuota:     null, // Assuming no quota concept for opencode initially
-    listModels:     'opencode models list', // Assuming a similar command for opencode
+    listModels:     'opencode models', // Assuming a similar command for opencode
   },
 ]
 
