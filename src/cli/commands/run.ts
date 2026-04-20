@@ -1,7 +1,8 @@
+import type { AgentName } from '../../agents/catalog'
 import chalk from 'chalk'
 import { run } from '../../core/orchestrator'
 
-export async function runCommand(intent: string, opts: { skipReview?: boolean; agent?: 'claude-code' | 'gemini' | 'antigravity' | 'auto'; model?: string } = {}): Promise<void> {
+export async function runCommand(intent: string, opts: { skipReview?: boolean; agent?: AgentName | 'auto'; model?: string } = {}): Promise<void> {
   console.log(chalk.cyan(`\nChanakya › Starting run for intent:`))
   console.log(chalk.white(`  "${intent}"\n`))
 
