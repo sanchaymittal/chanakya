@@ -203,6 +203,7 @@ export async function loadRegistry(): Promise<Registry> {
     if (err?.code !== 'ENOENT') throw err
     base = await buildDefaults()
   }
+  if (!base.agents.length) base = await buildDefaults()
 
   const dropIns = await loadDropIns()
   const byName = new Map(base.agents.map(a => [a.name, a]))
