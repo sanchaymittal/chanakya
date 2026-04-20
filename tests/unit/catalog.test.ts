@@ -21,9 +21,9 @@ describe('AGENT_CATALOG', () => {
     const entry = AGENT_CATALOG.find((e) => e.name === 'gemini')!
     expect(entry.cli).toBe('gemini')
     expect(entry.defaultModel).toBe('gemini-3.1-flash-lite-preview')
-    expect(entry.models.length).toBeGreaterThanOrEqual(2)
-    expect(entry.models.map((m) => m.id)).toContain('gemini-3.1-flash-lite-preview')
-    expect(entry.models.map((m) => m.id)).toContain('gemini-3.1-pro-preview')
+    expect(entry.models!.length).toBeGreaterThanOrEqual(2)
+    expect(entry.models!.map((m) => m.id)).toContain('gemini-3.1-flash-lite-preview')
+    expect(entry.models!.map((m) => m.id)).toContain('gemini-3.1-pro-preview')
     expect(entry.checkAvailable).toBe('which gemini')
     expect(entry.checkQuota).not.toBeNull()
     expect(typeof entry.listModels).toBe('string')
@@ -33,8 +33,8 @@ describe('AGENT_CATALOG', () => {
     const entry = AGENT_CATALOG.find((e) => e.name === 'claude-code')!
     expect(entry.cli).toBe('claude')
     expect(entry.defaultModel).toBe('claude-sonnet-4-6')
-    expect(entry.models.length).toBeGreaterThanOrEqual(3)
-    expect(entry.models.map((m) => m.id)).toContain('claude-sonnet-4-6')
+    expect(entry.models!.length).toBeGreaterThanOrEqual(3)
+    expect(entry.models!.map((m) => m.id)).toContain('claude-sonnet-4-6')
     expect(entry.checkAvailable).toBe('which claude')
     expect(entry.checkQuota).toBeNull()
     expect(typeof entry.listModels).toBe('string')
@@ -44,29 +44,28 @@ describe('AGENT_CATALOG', () => {
     const entry = AGENT_CATALOG.find((e) => e.name === 'antigravity')!
     expect(entry.cli).toBe('ag')
     expect(entry.defaultModel).toBe('antigravity-claude-sonnet-4-6')
-    expect(entry.models.length).toBeGreaterThanOrEqual(6)
-    expect(entry.models.map((m) => m.id)).toContain('antigravity-claude-sonnet-4-6')
-    expect(entry.models.map((m) => m.id)).toContain('antigravity-gemini-3-flash')
+    expect(entry.models!.length).toBeGreaterThanOrEqual(6)
+    expect(entry.models!.map((m) => m.id)).toContain('antigravity-claude-sonnet-4-6')
+    expect(entry.models!.map((m) => m.id)).toContain('antigravity-gemini-3-flash')
     expect(entry.checkAvailable).toBe('ag --version')
     expect(entry.checkQuota).toBeNull()
     expect(typeof entry.listModels).toBe('string')
   })
 
-  it('opencode entry has expected shape', () => {
+  it('opencode entry has expected shape — models pulled dynamically (undefined)', () => {
     const entry = AGENT_CATALOG.find((e) => e.name === 'opencode')!
     expect(entry.cli).toBe('opencode')
-    expect(entry.defaultModel).toBe('opencode-default')
-    expect(entry.models.length).toBeGreaterThanOrEqual(1)
-    expect(entry.models.map((m) => m.id)).toContain('opencode-default')
-    // expect(entry.models.map((m) => m.id)).toContain('gpt-3.5-turbo') // Not present in catalog.ts
-
+    expect(entry.defaultModel).toBe('opencode/claude-sonnet-4-6')
+    // opencode model list is now pulled dynamically via listModels + cache.
+    expect(entry.models).toBeUndefined()
     expect(entry.checkAvailable).toBe('which opencode')
     expect(entry.checkQuota).toBeNull()
     expect(typeof entry.listModels).toBe('string')
   })
 
-  it('every model entry has id and description strings', () => {
+  it('every static model entry has id and description strings', () => {
     for (const agent of AGENT_CATALOG) {
+      if (!agent.models) continue // dynamic-pull entries are exercised elsewhere
       for (const model of agent.models) {
         expect(typeof model.id).toBe('string')
         expect(model.id.length).toBeGreaterThan(0)
@@ -121,8 +120,8 @@ describe('getDefaultModel', () => {
     expect(getDefaultModel('antigravity')).toBe('antigravity-claude-sonnet-4-6')
   })
 
-  it('returns opencode-default for opencode', () => {
-    expect(getDefaultModel('opencode')).toBe('opencode-default')
+  it('returns opencode/claude-sonnet-4-6 for opencode', () => {
+    expect(getDefaultModel('opencode')).toBe('opencode/claude-sonnet-4-6')
   })
 
   it('returns undefined for unknown name (via type cast)', () => {
