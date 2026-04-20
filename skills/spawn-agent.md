@@ -34,21 +34,23 @@ If the list is empty or all entries are unavailable/exhausted → **stop and rep
 chanakya run --agent <agent> --model <model> '<task intent>'
 ```
 
+For autonomous selection (recommended):
+    chanakya select --intent <s> --effort <s>
+
 ## Example usage patterns
 
 ```bash
 # Task: implement a new TypeScript utility function
-chanakya list --intent coding --effort medium --json
-# → [{ "agent": "gemini", "model": "gemini-3-flash-preview", ... }, ...]
-chanakya run --agent gemini --model gemini-3-flash-preview 'implement parseConfig() in src/config.ts'
+# Previously: chanakya list --intent coding --effort medium --json
+# Now using 'chanakya select' for autonomous model choice
+chanakya select --intent coding --effort medium --task 'implement parseConfig() in src/config.ts'
 
 # Task: code review a pull request
-chanakya list --intent reviewing --effort low --json
-# → [{ "agent": "gemini", "model": "gemini-3.1-flash-lite-preview", ... }, ...]
-chanakya run --agent gemini --model gemini-3.1-flash-lite-preview 'review PR #42 for correctness'
+# Previously: chanakya list --intent reviewing --effort low --json
+# Now using 'chanakya select' for autonomous model choice
+chanakya select --intent reviewing --effort low --task 'review PR #42 for correctness'
 
 # Task: architectural design decision
-chanakya list --intent reasoning --effort high --json
-# → [{ "agent": "gemini", "model": "gemini-3.1-pro-preview", ... }, ...]
-chanakya run --agent gemini --model gemini-3.1-pro-preview 'design the caching layer for the registry'
-```
+# Previously: chanakya list --intent reasoning --effort high --json
+# Now using 'chanakya select' for autonomous model choice
+chanakya select --intent reasoning --effort high --task 'design the caching layer for the registry'

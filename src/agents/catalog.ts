@@ -3,6 +3,8 @@ import { GeminiAgent } from './gemini-agent'
 import { ClaudeAgent } from './claude-agent'
 import { AntigravityCliAgent } from './antigravity-cli-agent'
 import { OpencodeAgent } from './opencode-agent'
+import { selectModel } from './select'
+import type { BenchProvider } from '../bench/types'
 
 export type AgentName = 'gemini' | 'claude-code' | 'antigravity' | 'opencode'
 
@@ -132,27 +134,50 @@ function _makeAgent(name: AgentName, model?: string): CodingAgent {
   }
 }
 
-export async function selectAgent(type: string, model?: string): Promise<CodingAgent> {
-  if (type === 'auto') {
-    for (const entry of AGENT_CATALOG) {
-      const agent = _makeAgent(entry.name, model)
-      if (await agent.available()) return agent
-    }
-    throw new Error(
-      `No coding agent available. Install: ${AGENT_CATALOG.map(e => e.checkAvailable).join(' / ')}`
+export async function selectAgent(
+  agentFlag: string | undefined,
+  modelFlag: string | undefined,
+  ctx: { intent: string; effort: string; config: any; benchProvider: BenchProvider },
+): Promise<CodingAgent> {
+  let agentName: string | undefined = agentFlag
+  let modelName: string | undefined = modelFlag
+
+  // If both flags are missing, use autonomous selection
+  if (!agentName && !modelName) {
+    const decision = await selectModel(
+      { intent: ctx.intent, effort: ctx.effort },
+      { benchProvider: ctx.benchProvider, config: ctx.config },
     )
+    agentName = decision.agent
+    modelName = decision.model
   }
 
-  const entry = AGENT_CATALOG.find(e => e.name === type)
+  // Handle explicit agent/model selection or the result of autonomous selection
+  if (agentName && !modelName) {
+    // If only agent is specified, use its default model
+    const entry = AGENT_CATALOG.find(e => e.name === agentName)
+    if (!entry) {
+      throw new Error(
+        `Unknown agent type "${agentName}". Available: ${AGENT_CATALOG.map(e => e.name).join(', ')}`,
+      )
+    }
+    modelName = entry.defaultModel
+  }
+
+  if (!agentName || !modelName) {
+    throw new Error('Could not determine agent and model for selection.')
+  }
+
+  const entry = AGENT_CATALOG.find(e => e.name === agentName)
   if (!entry) {
     throw new Error(
-      `Unknown agent type "${type}". Available: ${AGENT_CATALOG.map(e => e.name).join(', ')}`
+      `Unknown agent type "${agentName}". Available: ${AGENT_CATALOG.map(e => e.name).join(', ')}`,
     )
   }
 
-  const agent = _makeAgent(entry.name, model)
+  const agent = _makeAgent(entry.name, modelName)
   if (await agent.available()) return agent
   throw new Error(
-    `Agent "${type}" not available. Check: ${entry.checkAvailable}`
+    `Agent "${agentName}" with model "${modelName}" not available. Check: ${entry.checkAvailable}`,
   )
 }
