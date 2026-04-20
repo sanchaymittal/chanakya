@@ -17,10 +17,11 @@ import {
 } from '../memory/sqlite'
 import type { WorkOutput } from '../types/artifacts'
 import type { TaskNode, ContextPacket, RunState } from '../types/task'
+import type { AgentName } from '../agents/catalog'
 
 export interface RunCoordinatorOptions {
   intent: string
-  agent?: 'claude-code' | 'gemini' | 'antigravity' | 'auto'
+  agent?: AgentName | 'auto'
   model?: string
   baseBranch?: string
 }

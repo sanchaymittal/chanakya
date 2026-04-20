@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { listAgents, AgentName } from '../agents/catalog'
 import { Command } from 'commander'
 import { runCommand } from './commands/run'
 import { statusCommand } from './commands/status'
@@ -21,15 +22,15 @@ program
   .command('run <intent>')
   .description('Execute a run for the given intent')
   .option('--skip-review', 'Skip the review phase', false)
-  .option('--agent <type>', 'Agent to use: claude-code, gemini, antigravity, auto (default: auto)')
+  .option('--agent <type>', "Agent to use (see 'chanakya list' for options, default: auto)")
   .option('--model <name>', 'Model override for the selected agent')
-  .action(async (intent: string, opts: { skipReview: boolean; agent?: string; model?: string }) => {
-    const validAgents = ['claude-code', 'gemini', 'antigravity', 'auto'];
-    if (opts.agent && !validAgents.includes(opts.agent)) {
-      console.error(`Error: Invalid agent type "${opts.agent}". Must be one of: ${validAgents.join(', ')}`);
+  .action(async (intent: string, opts: { skipReview: boolean; agent?: AgentName | 'auto'; model?: string }) => {
+    const validAgents = listAgents();
+    if (opts.agent && opts.agent !== 'auto' && !validAgents.includes(opts.agent as AgentName)) {
+      console.error(`Error: Invalid agent type "${opts.agent}". Must be one of: ${[...validAgents, 'auto'].join(', ')}`);
       process.exit(1);
     }
-    const agent = opts.agent as 'claude-code' | 'gemini' | 'antigravity' | 'auto' | undefined
+    const agent = opts.agent as AgentName | 'auto' | undefined
     await runCommand(intent, { skipReview: opts.skipReview, agent, model: opts.model })
   })
 

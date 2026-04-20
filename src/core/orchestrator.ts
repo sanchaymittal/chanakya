@@ -5,9 +5,10 @@ import { createRun, updateRunState, appendEvent } from '../memory/sqlite'
 import { writeRunState } from '../artifacts/store'
 import { RunCoordinator } from '../coordinator/run-coordinator'
 import type { RunState } from '../types/state'
+import type { AgentName } from '../agents/catalog'
 
 export interface OrchestratorOptions {
-  agent?: 'claude-code' | 'gemini' | 'antigravity' | 'auto'
+  agent?: AgentName | 'auto'
   model?: string
   baseBranch?: string
   skipReview?: boolean
