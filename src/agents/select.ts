@@ -9,7 +9,7 @@ import { BlockerError } from './blockers'
 import { getBenches } from '../bench'
 import type { BenchProvider } from '../bench/types'
 import { exec } from 'node:child_process'
-import { getCachedOrProbeQuota } from './scorers/quota'
+import { loadQuotaCache, getCachedOrProbeQuota } from './quota'
 
 export interface SelectOptions {
   agents?: AgentConfig[]
@@ -57,10 +57,11 @@ export async function selectModel(
     throw new BlockerError('no-agents-available', { configured: agents.length })
   }
 
+  const quotaCache = await loadQuotaCache()
   const quota = new Map<string, boolean>()
   for (const a of agents) {
-    const q = await getCachedOrProbeQuota(a.name)
-    quota.set(a.name, q)
+    const exhausted = await getCachedOrProbeQuota(a, quotaCache)
+    quota.set(a.name, !exhausted)
   }
 
   const allModels: EnrichedModel[] = []

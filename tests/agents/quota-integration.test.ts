@@ -2,20 +2,22 @@ import { describe, it, expect, vi } from 'vitest'
 import { selectModel } from '../../src/agents/select'
 import { BlockerError } from '../../src/agents/blockers'
 
-vi.mock('../../src/agents/scorers/quota', async (importOriginal) => {
+vi.mock('../../src/agents/quota', async (importOriginal) => {
   const actual = await importOriginal() as any;
   return {
     ...actual,
+    loadQuotaCache: vi.fn().mockResolvedValue({}),
     getCachedOrProbeQuota: vi.fn(),
   };
 });
 
-import { getCachedOrProbeQuota } from '../../src/agents/scorers/quota'
+import { getCachedOrProbeQuota } from '../../src/agents/quota'
 
 describe('quota integration', () => {
   it('filters out agents with exhausted quota', async () => {
-    vi.mocked(getCachedOrProbeQuota).mockImplementation(async (name) => {
-      return name !== 'exhausted-agent'
+    // getCachedOrProbeQuota returns exhausted (true = quota gone, false = quota ok)
+    vi.mocked(getCachedOrProbeQuota).mockImplementation(async (agent: any) => {
+      return agent.name === 'exhausted-agent'
     })
 
     const opts = {
@@ -44,7 +46,8 @@ describe('quota integration', () => {
   })
 
   it('throws BlockerError when all agents are exhausted', async () => {
-    vi.mocked(getCachedOrProbeQuota).mockResolvedValue(false)
+    // getCachedOrProbeQuota returns exhausted=true means quota is gone
+    vi.mocked(getCachedOrProbeQuota).mockResolvedValue(true)
     const opts = {
       benchProvider: { fetchBenches: vi.fn().mockResolvedValue([]) } as any,
       config: {
