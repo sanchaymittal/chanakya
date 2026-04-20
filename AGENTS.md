@@ -1,3 +1,39 @@
+## Orchestrator Worktree
+
+The harness orchestrator session (the Claude Code session that dispatches sub-agents) must run in the **dedicated harness worktree** at `../chanakya-harness`, not in the main repo directory. Running in the main repo risks branch drift when `git pull` or `gh pr merge` touches HEAD.
+
+### One-time setup
+
+```bash
+bash scripts/setup-harness-worktree.sh   # idempotent: creates ../chanakya-harness if absent
+cd ../chanakya-harness                    # start your orchestrator session here
+```
+
+### SessionStart hook (personal, gitignored)
+
+Add the following to `.claude/settings.local.json` to get a warn-only reminder at session start:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash scripts/check-harness-worktree.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+`settings.local.json` is gitignored per project convention (see `feedback_settings_local_json.md` memory) — do not commit it. The hook is warn-only and never blocks the session.
+
+Sub-agents (Gemini, Claude via Agent tool) already isolate themselves into `.chanakya/worktrees/` or `.claude/worktrees/`. Only the orchestrator session needs this convention.
+
 ## Session start
 
 Discover phases by scanning the `handover/` directory — no central index table to read:
@@ -31,6 +67,7 @@ Skill at `skills/chanakya/SKILL.md` (canonical). Loaded by all agents.
 
 - Trigger: `/chanakya` (Claude Code)
 - Purpose: enforce lean harness discipline — orchestrator session delegates ALL implementation to sub-agents via `chanakya run`, never reads source files, never edits code, never debugs inline.
+- Note: orchestrator session should run in `../chanakya-harness` worktree (see "Orchestrator Worktree" section above) to prevent branch drift.
 
 ## graphify
 
