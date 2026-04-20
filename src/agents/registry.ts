@@ -2,14 +2,15 @@ import * as fs from 'fs/promises'
 import * as path from 'path'
 import * as os from 'os'
 import { AGENT_CATALOG } from './catalog'
+import type { AliasStrategy } from '../bench/resolve'
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
-export type Intent = 'coding' | 'reasoning' | 'reviewing' | 'text' | 'image'
 
 export interface RegistryModelEntry {
   id: string
   effort: Effort
-  intents: Intent[]
+  intents: string[]
+  benchAlias?: string
 }
 
 export interface AgentConfig {
@@ -19,6 +20,7 @@ export interface AgentConfig {
   quotaCheckCmd: string | null
   quotaErrorPattern?: string
   quotaCheckTTLHours?: number
+  aliasStrategy?: AliasStrategy
   authConfig?: {
     envVar: string
     envValue: string
@@ -30,7 +32,12 @@ export interface Registry {
   agents: AgentConfig[]
 }
 
-const MODELS_JSON_PATH = path.join(os.homedir(), '.chanakya', 'models.json')
+function chanakyaHome(): string {
+  return process.env.CHANAKYA_HOME ?? path.join(os.homedir(), '.chanakya')
+}
+
+const MODELS_JSON_PATH = () => path.join(chanakyaHome(), 'models.json')
+const AGENTS_D_PATH = () => path.join(chanakyaHome(), 'agents.d')
 
 export const EFFORT_ORDER: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
@@ -91,7 +98,7 @@ function buildDefaults(): Registry {
     'opencode/qwen3.5-plus': 'medium',
     'opencode/qwen3.6-plus': 'medium',
   }
-  const intentMap: Record<string, Intent[]> = {
+  const intentMap: Record<string, string[]> = {
     'gemini-3.1-flash-lite-preview': ['coding'],
     'gemini-3-flash-preview': ['coding', 'reviewing'],
     'gemini-3.1-pro-preview': ['coding', 'reasoning', 'reviewing'],
@@ -165,15 +172,37 @@ function buildDefaults(): Registry {
   }
 }
 
-export async function loadRegistry(): Promise<Registry> {
+async function loadDropIns(): Promise<AgentConfig[]> {
+  const dir = AGENTS_D_PATH()
   try {
-    const raw = await fs.readFile(MODELS_JSON_PATH, 'utf-8')
-    return JSON.parse(raw) as Registry
+    const names = await fs.readdir(dir)
+    const out: AgentConfig[] = []
+    for (const n of names.filter(n => n.endsWith('.json'))) {
+      const raw = await fs.readFile(path.join(dir, n), 'utf-8')
+      out.push(JSON.parse(raw) as AgentConfig)
+    }
+    return out
+  } catch (err: any) {
+    if (err?.code === 'ENOENT') return []
+    throw err
+  }
+}
+
+export async function loadRegistry(): Promise<Registry> {
+  const modelsPath = MODELS_JSON_PATH()
+  let base: Registry
+  try {
+    const raw = await fs.readFile(modelsPath, 'utf-8')
+    base = JSON.parse(raw) as Registry
   } catch (err: any) {
     if (err?.code !== 'ENOENT') throw err
-    const defaults = buildDefaults()
-    await fs.mkdir(path.dirname(MODELS_JSON_PATH), { recursive: true })
-    await fs.writeFile(MODELS_JSON_PATH, JSON.stringify(defaults, null, 2), 'utf-8')
-    return defaults
+    base = buildDefaults()
+    await fs.mkdir(path.dirname(modelsPath), { recursive: true })
+    await fs.writeFile(modelsPath, JSON.stringify(base, null, 2), 'utf-8')
   }
+
+  const dropIns = await loadDropIns()
+  const byName = new Map(base.agents.map(a => [a.name, a]))
+  for (const d of dropIns) byName.set(d.name, d)  // drop-in wins
+  return { agents: [...byName.values()] }
 }
