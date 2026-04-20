@@ -122,9 +122,20 @@ export class Harness {
     if (reason === 'process_exit' && !session.isComplete()) {
       if (agent.isOneShot?.()) {
         // One-shot agents (e.g. antigravity) print their response and exit — they never call
-        // task_complete via MCP. Treat a clean process exit as success and use accumulated
-        // stdout as the summary.
-        const stdout = Buffer.concat(outChunks).toString('utf8')
+        // task_complete via MCP. Require at least one signal of real activity before marking
+        // success: non-empty stdout OR at least one tool_call event recorded in the session.
+        // If neither is present the agent exited immediately without doing any work (false
+        // success) and we mark the run as partial so the caller can retry.
+        const stdout = Buffer.concat(outChunks).toString('utf8').trim()
+        const hasToolActivity = session.events().some(e => e.type === 'tool_call')
+        if (stdout.length === 0 && !hasToolActivity) {
+          session.append('run_complete', { status: 'partial', ts: new Date().toISOString() })
+          return {
+            status: 'partial',
+            summary: 'agent exited cleanly with no output or tool activity',
+            artifacts: [],
+          }
+        }
         session.markComplete(stdout)
         session.append('run_complete', { status: 'success', ts: new Date().toISOString() })
         return {
