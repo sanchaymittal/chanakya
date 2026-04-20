@@ -8,12 +8,13 @@ import {
 import type { AgentName } from '../../src/agents/catalog'
 
 describe('AGENT_CATALOG', () => {
-  it('contains exactly three entries: gemini, claude-code, and antigravity', () => {
-    expect(AGENT_CATALOG).toHaveLength(3)
+  it('contains exactly four entries: gemini, claude-code, antigravity, and opencode', () => {
+    expect(AGENT_CATALOG).toHaveLength(4)
     const names = AGENT_CATALOG.map((e) => e.name)
     expect(names).toContain('gemini')
     expect(names).toContain('claude-code')
     expect(names).toContain('antigravity')
+    expect(names).toContain('opencode')
   })
 
   it('gemini entry has expected shape', () => {
@@ -51,6 +52,19 @@ describe('AGENT_CATALOG', () => {
     expect(typeof entry.listModels).toBe('string')
   })
 
+  it('opencode entry has expected shape', () => {
+    const entry = AGENT_CATALOG.find((e) => e.name === 'opencode')!
+    expect(entry.cli).toBe('opencode')
+    expect(entry.defaultModel).toBe('opencode-default')
+    expect(entry.models.length).toBeGreaterThanOrEqual(1)
+    expect(entry.models.map((m) => m.id)).toContain('opencode-default')
+    // expect(entry.models.map((m) => m.id)).toContain('gpt-3.5-turbo') // Not present in catalog.ts
+
+    expect(entry.checkAvailable).toBe('which opencode')
+    expect(entry.checkQuota).toBeNull()
+    expect(typeof entry.listModels).toBe('string')
+  })
+
   it('every model entry has id and description strings', () => {
     for (const agent of AGENT_CATALOG) {
       for (const model of agent.models) {
@@ -82,6 +96,12 @@ describe('getAgent', () => {
     expect(entry!.name).toBe('antigravity')
   })
 
+  it('returns the opencode entry for name "opencode"', () => {
+    const entry = getAgent('opencode')
+    expect(entry).toBeDefined()
+    expect(entry!.name).toBe('opencode')
+  })
+
   it('returns undefined for unknown name (via type cast)', () => {
     const entry = getAgent('unknown' as AgentName)
     expect(entry).toBeUndefined()
@@ -101,20 +121,25 @@ describe('getDefaultModel', () => {
     expect(getDefaultModel('antigravity')).toBe('antigravity-claude-sonnet-4-6')
   })
 
+  it('returns opencode-default for opencode', () => {
+    expect(getDefaultModel('opencode')).toBe('opencode-default')
+  })
+
   it('returns undefined for unknown name (via type cast)', () => {
     expect(getDefaultModel('unknown' as AgentName)).toBeUndefined()
   })
 })
 
 describe('listAgents', () => {
-  it('returns an array containing gemini, claude-code, and antigravity', () => {
+  it('returns an array containing gemini, claude-code, antigravity, and opencode', () => {
     const agents = listAgents()
     expect(agents).toContain('gemini')
     expect(agents).toContain('claude-code')
     expect(agents).toContain('antigravity')
+    expect(agents).toContain('opencode')
   })
 
-  it('returns exactly 3 agents', () => {
-    expect(listAgents()).toHaveLength(3)
+  it('returns exactly 4 agents', () => {
+    expect(listAgents()).toHaveLength(4)
   })
 })
