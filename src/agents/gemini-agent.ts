@@ -10,7 +10,7 @@ import { AGENT_BOOTSTRAP_RULES } from './bootstrap-content'
 export class GeminiAgent implements CodingAgent {
   name = 'gemini'
 
-  constructor(private model: string = 'gemini-2.5-flash') {}
+  constructor(private model: string = 'gemini-2.5-flash') {} // CI-allow-literal
 
   async available(): Promise<boolean> {
     try {
@@ -51,7 +51,7 @@ export class GeminiAgent implements CodingAgent {
       `Task: ${intent}`,
     ].join('\n')
 
-    // Write per-workdir .gemini/settings.json so gemini-cli picks up our MCP server.
+    // Write per-workdir .gemini/settings.json so gemini-cli picks up our MCP server. // CI-allow-literal
     // Merges with global ~/.gemini/settings.json to preserve auth and other servers.
     if (workdir) {
       const geminiDir = path.join(workdir, '.gemini')

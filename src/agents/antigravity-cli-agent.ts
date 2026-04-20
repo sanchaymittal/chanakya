@@ -18,7 +18,7 @@ const AGENT_BOOTSTRAP_RULES = [
 export class AntigravityCliAgent implements CodingAgent {
   name = 'antigravity'
 
-  constructor(private model: string = 'antigravity-claude-sonnet-4-6') {}
+  constructor(private model: string = 'antigravity-claude-sonnet-4-6') {} // CI-allow-literal
 
   async available(): Promise<boolean> {
     try {
