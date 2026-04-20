@@ -1,6 +1,5 @@
 import { execSync, spawn } from 'child_process'
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
 import type { ChildProcess } from 'child_process'
 import type { CodingAgent } from './index'
@@ -9,7 +8,6 @@ import { AGENT_BOOTSTRAP_RULES } from './bootstrap-content'
 
 export class ClaudeAgent implements CodingAgent {
   name = 'claude-code'
-  private _mempalaceConfig: unknown = null
 
   constructor(private model: string = 'claude-sonnet-4-6') {}
 
@@ -24,18 +22,9 @@ export class ClaudeAgent implements CodingAgent {
   }
 
   async bootstrap(sandboxRoot: string): Promise<void> {
-    const globalPath = path.join(os.homedir(), '.gemini', 'settings.json')
-    let globalSettings: Record<string, unknown> = {}
-    try {
-      globalSettings = JSON.parse(fs.readFileSync(globalPath, 'utf8')) as Record<string, unknown>
-    } catch { /* no global settings */ }
-
-    const globalMcpServers = (globalSettings.mcpServers as Record<string, unknown>) ?? {}
-    if (!globalMcpServers['mempalace']) {
-      throw new Error('mempalace MCP not configured in ~/.gemini/settings.json — cannot bootstrap agent')
-    }
-
-    this._mempalaceConfig = globalMcpServers['mempalace']
+    // Write CLAUDE.md to sandbox root so claude-code picks up chanakya harness rules.
+    // Claude manages mempalace via its own plugin system (~/.claude/settings.json) —
+    // no MCP injection needed here.
     fs.writeFileSync(path.join(sandboxRoot, 'CLAUDE.md'), AGENT_BOOTSTRAP_RULES)
   }
 
@@ -49,21 +38,21 @@ export class ClaudeAgent implements CodingAgent {
       `Task: ${intent}`,
     ].join('\n')
 
-    const mcpServers: Record<string, unknown> = {
-      chanakya: {
-        command: 'npx',
-        args: ['-y', 'mcp-remote', `${mcpUrl}/mcp`, '--allow-http', '--transport', 'http-only'],
+    const mcpConfig = JSON.stringify({
+      mcpServers: {
+        chanakya: {
+          command: 'npx',
+          args: ['-y', 'mcp-remote', `${mcpUrl}/mcp`, '--allow-http', '--transport', 'http-only'],
+        },
       },
-    }
-    if (this._mempalaceConfig) {
-      mcpServers['mempalace'] = this._mempalaceConfig
-    }
+    })
 
-    const mcpConfig = JSON.stringify({ mcpServers })
-
+    // --verbose is required when using --output-format stream-json with --print (-p).
+    // Without it, claude CLI 2.1+ exits immediately with an error.
     return spawn('claude', [
       '--model', this.model,
       '--output-format', 'stream-json',
+      '--verbose',
       '--mcp-config', mcpConfig,
       '--dangerously-skip-permissions',
       '-p', prompt,
