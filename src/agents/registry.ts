@@ -189,16 +189,14 @@ async function loadDropIns(): Promise<AgentConfig[]> {
 }
 
 export async function loadRegistry(): Promise<Registry> {
-  const modelsPath = MODELS_JSON_PATH()
+  const seedPath = path.join(process.cwd(), 'config/default-registry.json')
   let base: Registry
   try {
-    const raw = await fs.readFile(modelsPath, 'utf-8')
+    const raw = await fs.readFile(seedPath, 'utf-8')
     base = JSON.parse(raw) as Registry
   } catch (err: any) {
     if (err?.code !== 'ENOENT') throw err
     base = buildDefaults()
-    await fs.mkdir(path.dirname(modelsPath), { recursive: true })
-    await fs.writeFile(modelsPath, JSON.stringify(base, null, 2), 'utf-8')
   }
 
   const dropIns = await loadDropIns()
