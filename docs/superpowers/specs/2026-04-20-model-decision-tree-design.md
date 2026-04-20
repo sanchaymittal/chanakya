@@ -1,8 +1,20 @@
 # Phase 34: Model Decision Tree
 
-Status: design
+Status: design (rev 2)
 Date: 2026-04-20
 Extends: Phase 32 (model registry + `listModels`)
+
+## Design principle: agnostic to agents, models, providers
+
+Chanakya is a harness, not a product tied to a fixed agent/model set. The decision tree must satisfy:
+
+- **New agent (e.g. opencode, codex, cursor-cli, a yet-unnamed CLI) plugs in via config drop-in**, no code change.
+- **New model works with zero code edits** — user drops it into registry config; if bench provider knows the ID (or an alias the user supplies), bench scoring kicks in; if not, decision falls back to effort alone gracefully.
+- **New bench provider (OpenRouter, ArtificialAnalysis, local JSON file) swaps via config**, no changes to scorers or selectModel.
+- **No hardcoded model-ID → alias table** in code. Aliases live in config, with auto-resolve hints provided by discovery commands.
+- **No hardcoded intent → bench-category table** in code. `BenchProvider.listCategories()` populates what's available; user maps intents → categories in config.
+
+This principle overrides cleaner-looking design choices that would embed model lists in code.
 
 ## Problem
 
@@ -40,7 +52,7 @@ GET /stats/v1/scores?model_id=<id>
   → { scores: [{ model_id, benchmark_id, category, score, normalized_score, max_score, verified, scored_at }] }
 ```
 
-**Critical:** ZeroEval model IDs (`claude-opus-4-6`, `claude-3-5-haiku-20241022`) ≠ our registry IDs (`claude-haiku-4-5-20251001`, `antigravity-claude-opus-4-6-thinking`). **Alias map required.**
+**Critical:** provider model IDs (e.g. ZeroEval's `claude-opus-4-6`, `claude-3-5-haiku-20241022`) ≠ our registry IDs (e.g. `claude-haiku-4-5-20251001`, `antigravity-claude-opus-4-6-thinking`). **Alias resolution required — config-driven, never hardcoded.**
 
 **Normalization:** use `normalized_score` when present; else `score / max_score`. Scores outside [0,1] (e.g. Vending-Bench-2 returns 8017) get dropped unless `normalized_score` available.
 
@@ -128,9 +140,39 @@ interface RegistryModelEntry {
   id: string
   effort: Effort
   intents: Intent[]
-  benchAlias?: string   // maps to llm-stats / ZeroEval canonical id
+  benchAlias?: string   // optional, user-supplied; maps to provider's canonical id
 }
 ```
+
+**No hardcoded alias table in code.** `buildDefaults()` in `registry.ts` does NOT populate `benchAlias` for any built-in model. Aliases come from:
+
+1. `~/.chanakya/aliases.json` — user file, highest priority: `{ "<our-id>": "<provider-id>" }`
+2. Auto-resolve (at fetch time, not at compile time): exact match → strip vendor/date suffix heuristics → fuzzy token match → no alias → null bench
+3. `chanakya bench resolve` CLI — one-shot helper: fetches provider's model list, prints suggested aliases for registry entries that don't resolve exactly, writes to `aliases.json` on user confirmation (or `--auto` flag for unattended)
+
+### Agent drop-in mechanism
+
+`catalog.ts` becomes an **optional seed**, not the authoritative source. Final registry built from:
+
+1. Built-in `AGENT_CATALOG` (fallback, so a fresh install works out-of-box)
+2. `~/.chanakya/agents.d/*.json` — one file per agent, shape = `AgentConfig` from `registry.ts`. Each file contributes an agent entry; duplicates by `name` override earlier sources.
+3. `~/.chanakya/models.json` — still canonical for the merged result, user's edits win.
+
+New agent example (no code needed):
+```
+~/.chanakya/agents.d/opencode.json
+{
+  "name": "opencode",
+  "cli": "opencode",
+  "checkAvailable": "opencode --version",
+  "quotaCheckCmd": null,
+  "models": [
+    { "id": "opencode-large", "effort": "high", "intents": ["coding"], "benchAlias": "gpt-5" }
+  ]
+}
+```
+
+On next `loadRegistry()`, opencode shows up in `listModels` / `selectModel` / `chanakya list` without any recompilation.
 
 Storage:
 ```
@@ -191,10 +233,10 @@ else:
 ```
 
 **Expert router** (`router-expert.ts`):
-- Runs `chanakya run --agent gemini --model gemini-3.1-flash-lite-preview`
+- Runs `chanakya run` with agent/model taken from `config.expertRouter.{agent, model}` — no hardcoded model string in code.
 - Prompt in `skills/model-router.md`: given task intent, effort, top-5 candidates with bench data, return `{agent, model, reason}` JSON.
-- Cost: ~zero (Flash-lite free tier); called rarely (only on ties).
-- Guard: cannot pick a model outside the top-5; cannot mutate registry.
+- Fallback chain: if configured expert is unavailable (cli missing, quota exhausted), try `config.expertRouter.fallbacks[]`; if all fail, return top-1.
+- Guard: cannot pick a model outside the top-5 candidates passed in; cannot mutate registry.
 
 ## Extensibility
 
@@ -210,8 +252,15 @@ No changes to `select.ts`.
 No changes to `select.ts` or cache layer.
 
 **New intent:**
-1. Add to `Intent` type + `config.json` → `intents.<name>.benchCategories`.
-2. Tag models in registry.
+1. Add to `config.json` → `intents.<name>.benchCategories` (values come from `chanakya bench categories`, which calls `BenchProvider.listCategories()`).
+2. Tag models in registry (or drop-in file).
+
+`Intent` type becomes `string` (or an open union) at the boundary — `RegistryModelEntry.intents: string[]`. Validation is a warning, not a type error, so user-defined intents don't require a code change.
+
+**New agent/CLI type:**
+1. Drop `~/.chanakya/agents.d/<name>.json` conforming to `AgentConfig`.
+2. If the CLI has a quota-probe command, add `quotaCheckCmd` + `quotaErrorPattern` in the file. If not, set `quotaCheckCmd: null` and quota is assumed OK (hard-filter becomes availability-only for that agent).
+3. No rebuild. `loadRegistry()` picks it up on next invocation.
 
 ## CLI surface
 
@@ -219,6 +268,8 @@ No changes to `select.ts` or cache layer.
 chanakya bench fetch              # pull fresh benches for all registered models
 chanakya bench show <model>       # print bench row from cache
 chanakya bench clear              # delete cache
+chanakya bench categories         # list bench categories exposed by the configured provider
+chanakya bench resolve [--auto]   # show proposed aliases for unresolved registry IDs; --auto writes them
 
 chanakya select --intent coding --effort medium         # prints pick + reason
 chanakya select --intent coding --effort medium --json  # machine-readable
@@ -236,28 +287,33 @@ return { agent: decision.agent, model: decision.model }
 
 Existing `--agent` and `--model` flags still override — selectModel is only called when both are unset.
 
-## ID alias policy
+## ID alias resolution (no hardcoded table)
 
-Defaults shipped for each registry entry in `buildDefaults()`:
+`buildDefaults()` ships `benchAlias: undefined` for every built-in entry. No model name appears in the scoring/bench code paths.
 
-| Registry id                                 | benchAlias                        |
-|---------------------------------------------|-----------------------------------|
-| `claude-haiku-4-5-20251001`                 | `claude-haiku-4-5`                |
-| `claude-sonnet-4-6`                         | `claude-sonnet-4-6`               |
-| `claude-opus-4-5`                           | `claude-opus-4-5`                 |
-| `claude-opus-4-6`                           | `claude-opus-4-6`                 |
-| `claude-opus-4-7`                           | `claude-opus-4-7` (may 404; null) |
-| `gemini-3.1-flash-lite-preview`             | `gemini-3.1-flash-lite-preview`   |
-| `gemini-3-flash-preview`                    | `gemini-3-flash-preview`          |
-| `gemini-3.1-pro-preview`                    | `gemini-3.1-pro-preview`          |
-| `antigravity-claude-sonnet-4-6`             | `claude-sonnet-4-6` (underlying)  |
-| `antigravity-claude-opus-4-6-thinking`      | `claude-opus-4-6`                 |
-| `antigravity-gemini-3.1-pro-high`           | `gemini-3.1-pro-preview`          |
-| `antigravity-gemini-3.1-pro-low`            | `gemini-3.1-pro-preview`          |
-| `antigravity-gemini-3-flash`                | `gemini-3-flash-preview`          |
-| `antigravity-gpt-oss-120b`                  | `gpt-oss-120b` (if exists; else null) |
+**Resolution at fetch time** (`src/bench/resolve.ts`), in priority order:
 
-Aliases 404 on the API → bench cache stores `null`; `BenchScorer` returns null for that model; selection falls back to effort alone.
+1. **Explicit user alias** — `~/.chanakya/aliases.json`:
+   ```json
+   { "claude-haiku-4-5-20251001": "claude-haiku-4-5", "antigravity-claude-opus-4-6-thinking": "claude-opus-4-6" }
+   ```
+   Highest priority. Can override any auto-resolution. Survives upgrades.
+
+2. **Exact match** — `entry.id` is a valid provider ID. Try first; if `GET /models/:id` returns 200, cache the identity mapping.
+
+3. **Heuristic strip** — remove common suffixes/prefixes and re-try: strip trailing date (`-20251001`), strip known wrapper prefixes parsed from `AgentConfig.name` (e.g. `antigravity-`), strip variant suffixes (`-thinking`, `-high`, `-low`). Each strip → re-probe provider. First 200-response wins.
+
+4. **Fuzzy token match** — split on `-`, Jaccard-similarity against provider's model list. Report only as a *suggestion* via `chanakya bench resolve`; never auto-apply without user or `--auto`.
+
+5. **Null** — `BenchScorer` returns null for this entry. Decision falls back to effort alone. No error.
+
+The `chanakya bench resolve` command walks the unresolved set, runs the heuristic + fuzzy passes, prints a proposed diff, and writes to `aliases.json` on confirmation (or `--auto` for unattended). Because this file is user-editable config, wrong guesses are recoverable by editing the file, not the source.
+
+Wrapper agents (antigravity, or any future harness that front-ends an upstream model) can declare a "passthrough" relationship in their drop-in:
+```json
+{ "name": "antigravity", "aliasStrategy": "strip-prefix:antigravity-" }
+```
+`aliasStrategy` values: `"identity"` | `"strip-prefix:<p>"` | `"strip-suffix:<s>"` | `"explicit"` (no auto-resolve, user must supply). The scorer never reads this — `resolve.ts` consumes it during alias discovery. Adding a new wrapper is one JSON field, not a code change.
 
 ## Testing
 
@@ -290,29 +346,35 @@ Expert router:
 
 - **ZeroEval model-ID drift.** Our registry carries pre-release IDs (`claude-opus-4-7`) that may not exist on llm-stats yet. Mitigation: null alias + graceful degradation to effort-only scoring.
 - **Score comparability across benchmarks.** Averaging normalized scores assumes benchmarks are calibrated to similar difficulty. Not strictly true. Mitigation: treat composite as ordering signal, not absolute skill metric.
-- **Expert recursion.** Router agent must not call `selectModel()` itself. Mitigation: router-expert.ts passes hardcoded `agent+model` into `chanakya run`, bypassing selection path.
+- **Expert recursion.** Router agent must not call `selectModel()` itself. Mitigation: router-expert.ts passes an explicit `{agent, model}` from `config.expertRouter` into `chanakya run`, bypassing selection path. The "explicit" pair comes from config, not code.
+
+- **Agnostic principle regression.** Code reviewers may be tempted to "optimize" by embedding known-good aliases back into code. Mitigation: test asserts that `src/agents/**/*.ts` and `src/bench/**/*.ts` contain **no string literals matching known provider model IDs** (grep-based guard in CI). Alias knowledge belongs in config, not code.
 - **API key leak.** `config.json` contains API key. Mitigation: prefer `$CHANAKYA_LLM_STATS_KEY` env substitution; document `.chanakya/` is gitignored; warn if key literal committed.
 
 ## Acceptance criteria
 
-1. `chanakya bench fetch` populates `~/.chanakya/bench-cache.json` from real ZeroEval API using the configured key.
+1. `chanakya bench fetch` populates `~/.chanakya/bench-cache.json` from the configured provider using the configured key.
 2. `chanakya select --intent coding --effort medium --json` returns a valid `{agent, model, score, reason, candidates}` payload in under 500 ms on a warm cache.
 3. `BenchProvider` interface has exactly one impl (`ZeroevalProvider`) and one passing integration test using a recorded fixture.
-4. Adding a `CostScorer` (out of scope for this phase, but used as the extensibility proof) requires only a new file + one line in `scorers/registry.ts` + one config key. No edits to `select.ts`.
-5. All existing Phase-32 tests for `listModels` still pass unchanged.
-6. Harness `selectAgent()` falls back to the decision tree when `--agent` and `--model` are not passed; both flags still win when passed.
+4. Adding a `CostScorer` (not shipped this phase, used as the extensibility proof) requires only a new file + one line in `scorers/registry.ts` + one config key. No edits to `select.ts`.
+5. **Dropping `~/.chanakya/agents.d/opencode.json` with one model entry makes `chanakya list` and `chanakya select` see that agent — without rebuild, without code edit.** Covered by integration test with a synthetic drop-in.
+6. All existing Phase-32 tests for `listModels` still pass unchanged.
+7. Harness `selectAgent()` falls back to the decision tree when `--agent` and `--model` are not passed; both flags still win when passed.
+8. CI guard: `rg -n '"claude-|"gemini-|"gpt-' src/agents/ src/bench/` returns no matches (provider model IDs must not appear as string literals in code). Test-fixtures directory excluded.
 
 ## Implementation plan
 
 Follow-up: invoke `superpowers:writing-plans` once this spec is approved. Rough task breakdown:
 
-1. `BenchProvider` interface + `ZeroevalProvider` + fixture
+1. `BenchProvider` interface (incl. `listCategories()`) + `ZeroevalProvider` + recorded fixture
 2. Bench cache with TTL
-3. `ParamScorer` interface + 4 built-in scorers + registry
-4. `selectModel` composite + tiebreak + fallback
-5. `RegistryModelEntry.benchAlias` + defaults map
-6. `chanakya bench` CLI
-7. `chanakya select` CLI
-8. Expert router skill + subprocess spawn
-9. Wire into existing `selectAgent()` harness
-10. Integration + e2e tests; update `skills/spawn-agent.md` to mention selectModel
+3. `resolve.ts` — alias resolution pipeline (user file → exact → heuristic → fuzzy → null). No hardcoded names.
+4. `RegistryModelEntry.benchAlias?: string` field + drop-in merge from `~/.chanakya/agents.d/*.json`
+5. `ParamScorer` interface + 4 built-in scorers + scorer registry
+6. `selectModel` composite + tiebreak + expert fallback (expert agent/model read from config)
+7. `chanakya bench` CLI — `fetch | show | clear | categories | resolve [--auto]`
+8. `chanakya select` CLI
+9. Expert router skill + subprocess spawn; guard against recursion (explicit agent/model injected)
+10. Wire into existing `selectAgent()` harness; respect `--agent`/`--model` overrides
+11. CI guard test (no hardcoded provider IDs); integration test for agent drop-in; e2e test against live API (opt-in)
+12. Update `skills/spawn-agent.md` to mention `selectModel`
