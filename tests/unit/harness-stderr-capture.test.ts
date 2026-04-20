@@ -192,4 +192,5 @@ describe('Harness stderr capture to disk', () => {
     // Existing behavior: in-memory errChunks are still summarised in the failure message.
     expect(result.summary).toContain(stderrMsg)
   })
+
 })
