@@ -79,7 +79,7 @@ WAL mode enabled for concurrent read/write safety.
 
 ## Agent backends
 
-Both agents implement the `CodingAgent` interface:
+Both agents implement the `CodingAgent` interface. For details on how to integrate new CLI tools as Chanakya sub-agents, refer to the [Adding an Agent](./adding-an-agent.md) documentation.
 
 ```typescript
 interface CodingAgent {
