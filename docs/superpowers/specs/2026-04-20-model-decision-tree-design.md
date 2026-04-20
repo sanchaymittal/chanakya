@@ -1,38 +1,76 @@
 # Phase 34: Model Decision Tree
 
-Status: design (rev 2)
+Status: design (rev 4)
 Date: 2026-04-20
 Extends: Phase 32 (model registry + `listModels`)
 
-## Design principle: agnostic to agents, models, providers
+## Design principles
 
-Chanakya is a harness, not a product tied to a fixed agent/model set. The decision tree must satisfy:
+### Principle 1: agnostic to agents, models, providers
 
-- **New agent (e.g. opencode, codex, cursor-cli, a yet-unnamed CLI) plugs in via config drop-in**, no code change.
-- **New model works with zero code edits** — user drops it into registry config; if bench provider knows the ID (or an alias the user supplies), bench scoring kicks in; if not, decision falls back to effort alone gracefully.
-- **New bench provider (OpenRouter, ArtificialAnalysis, local JSON file) swaps via config**, no changes to scorers or selectModel.
+Chanakya is a harness-independent orchestration layer, not a product tied to any particular coding CLI. The decision tree must satisfy:
+
+- **New coding agent (e.g. opencode, codex, cursor-cli, a yet-unnamed CLI) plugs in via config drop-in**, no code change.
+- **New model works with zero code edits** — user drops it into registry config; if a bench provider knows the ID (or an alias the user supplies), bench scoring kicks in; if not, decision falls back gracefully.
+- **New bench provider (llm-stats/ZeroEval, OpenRouter, ArtificialAnalysis, local JSON) swaps via config**, no changes to scorers or `selectModel`.
 - **No hardcoded model-ID → alias table** in code. Aliases live in config, with auto-resolve hints provided by discovery commands.
 - **No hardcoded intent → bench-category table** in code. `BenchProvider.listCategories()` populates what's available; user maps intents → categories in config.
+- **No illustrative model IDs in the source tree**, not even as examples. Tests use synthetic fixtures; docs use placeholders (`<your-agent>`, `<your-cheap-model>`).
 
-This principle overrides cleaner-looking design choices that would embed model lists in code.
+### Principle 2: symmetric roles — harness, subagent, expert
+
+Chanakya treats coding agents as interchangeable players in three roles; **any agent can play any role**, and the role assignment is config-driven.
+
+| Role | What it does |
+|------|--------------|
+| **harness** | Runs the user's session; invokes `chanakya run` to dispatch subagents. Not a Chanakya concept directly — it's just whichever coding CLI the user launched. Chanakya's side effect: subprocess-spawn other agents. |
+| **subagent** | Spawned by `chanakya run --agent X --model Y` to execute a unit of work. |
+| **expert** | A special-purpose subagent spawned by `selectModel()` to decide which `{agent, model}` to use for the next actual work task. Mechanically identical to a normal subagent; its sole job is to return a routing decision as JSON. |
+
+Symmetry example:
+- User in claude-code session (harness role) runs `chanakya run` → chanakya calls `selectModel()` → `selectModel` spawns expert subagent (configured as `gemini-cli` with a cheap model) → expert returns `{agent: "antigravity-cli", model: "..."}` → chanakya spawns the chosen `antigravity-cli` as the actual work subagent.
+- Tomorrow, roles rotate: user in gemini-cli session → expert is claude-code → work subagent is opencode. Code paths unchanged.
+
+The "expert" has no privileged implementation. It is a normal `chanakya run` invocation with a specific system prompt (`skills/model-router.md`) and a recursion guard.
+
+### Principle 3: decision navigated by multiple human-tunable parameters
+
+The decision tree consumes **navigation parameters**, all user-configurable, extensible by adding a `ParamScorer`:
+
+- `effort` — how hard the task is (user hint; `low` → `max`)
+- `intent` — what kind of task (`coding`, `reasoning`, `reviewing`, text, image, user-defined…)
+- `benchmarks` — objective scores from a pluggable `BenchProvider`
+- `priority` — user preference weights: "prefer cheap", "prefer local", "prefer org X", "never use Y", custom rules
+- `constraints` — hard requirements (context window ≥ N, modality includes `image`, etc.)
+
+Priority is a **first-class scorer**, shipped in this phase, not deferred. Users express preferences declaratively in config; the tree respects them.
+
+These three principles override cleaner-looking design choices that would embed agent/model/provider names in code, or pick a "default" coding agent over another.
 
 ## Problem
 
 Phase 32 gave us `listModels({intent, effort})` that filters + sorts by quota and effort distance. But:
 
-- **Effort tiers are subjective labels** baked into `buildDefaults()` (e.g. `'gemini-3.1-pro-preview': 'high'`). No ground truth.
-- **No benchmark data.** The system cannot say "Opus beats Haiku on SWE-Bench" — it only knows "Opus is tier `max`."
-- **Selection is not modular.** Adding a new criterion (cost, latency, context window) requires editing sort logic in `list.ts`.
-- **No autonomous selection.** Callers still hardcode agent+model. We need `selectModel(ctx)` that a harness can call.
+- **Effort tiers are subjective labels** baked into `buildDefaults()` with hardcoded model IDs. No ground truth; violates agent/model agnosticism.
+- **No benchmark data.** The system cannot say "model A beats model B on a given coding benchmark" — it only knows declared tier.
+- **No human-configured priority.** Users can't express "prefer cheap" or "never use provider X" without editing code.
+- **Selection is not modular.** Adding a new criterion requires editing sort logic.
+- **No autonomous selection.** Callers still hardcode agent+model. We need `selectModel(ctx)` that any harness agent can call.
+- **Implicit role binding.** Today's flow assumes a fixed agent as harness. Chanakya must support any coding CLI in any role (harness / subagent / expert), with role assignment by config.
 
 ## Goal
 
-A **decision tree** that picks the best `{agent, model}` for a task, autonomously, using:
+A **decision tree** that picks the best `{agent, model}` pair for a task — autonomously, agent-agnostically, expert-driven — navigated by:
 
-1. Benchmark data from an external source (llm-stats / ZeroEval API), modularly pluggable.
-2. `intent` and `effort` inputs from the caller.
-3. Extensible criteria — adding `cost` or `latency` later is additive, not surgical.
-4. **Harness-first determinism**; when the tree is ambiguous (tie or missing data), spawn a cheap expert sub-agent to decide. No human in the loop.
+1. `effort` — user hint (tier)
+2. `intent` — user label (string, open; not a fixed enum)
+3. `benchmarks` — objective scores from any pluggable `BenchProvider`
+4. `priority` — user-configured preference rules (prefer-cheap, prefer-local, prefer-org-X, blocklists, custom predicates)
+5. `constraints` — hard requirements (modality, context window, etc.)
+
+The tree is **navigated by a spawned expert subagent** (any configured coding CLI + cheap model) that reads the deterministic scoring as input and returns the final pick. Decision cache amortizes the cost across repeat contexts. Humans are involved only on **blockers** — config missing, nothing available, scoring signal absent — never as approval gates.
+
+Adding a new parameter (e.g. `latency`) is additive: one new `ParamScorer` file, one line in the scorer registry, one config key. No edits to `selectModel`.
 
 ## API Shape Confirmed
 
@@ -92,6 +130,7 @@ src/agents/scorers/
   quota.ts                 # hard filter (weight=∞)
   effort.ts                # effort-distance → [0,1]
   bench.ts                 # intent-weighted bench composite → [0,1]
+  priority.ts              # user-configured preference rules → [0,1] (can emit negative via blocklist)
   registry.ts              # scorers[] registration order
 
 src/agents/select.ts       # selectModel(ctx) → Decision (expert-primary w/ cache)
@@ -118,7 +157,8 @@ Config (new, user-editable — values below are illustrative; chanakya ships an 
   "cacheTtlDays": 7,
   "scorers": {
     "effort":   { "weight": 1.0 },
-    "bench":    { "weight": 2.0 }
+    "bench":    { "weight": 2.0 },
+    "priority": { "weight": 1.5 }
   },
   "intents": {
     "coding":    { "benchCategories": ["coding", "agents"] },
@@ -129,20 +169,30 @@ Config (new, user-editable — values below are illustrative; chanakya ships an 
   },
   "expertRouter": {
     "enabled": true,
-    "agent": "gemini",
-    "model": "gemini-3.1-flash-lite-preview",
+    "agent": "<any-configured-agent>",
+    "model": "<any-cheap-model-exposed-by-that-agent>",
     "temperature": 0,
     "timeoutMs": 15000,
     "fallbacks": [
-      { "agent": "claude-code", "model": "claude-haiku-4-5-20251001" }
+      { "agent": "<second-choice-agent>", "model": "<second-choice-model>" }
     ]
   },
   "decisionCache": {
     "enabled": true,
     "ttlHours": 24
+  },
+  "priority": {
+    "rules": [
+      { "name": "prefer-cheap",   "match": { "maxInputPricePerM": 2000000 }, "boost": 0.2 },
+      { "name": "prefer-local",   "match": { "open_weight": true },          "boost": 0.3 },
+      { "name": "blocklist",      "match": { "agent": "<agent-you-dont-want>" }, "boost": -9999 },
+      { "name": "long-context",   "match": { "minContextWindow": 200000 },   "boost": 0.1 }
+    ]
   }
 }
 ```
+
+`PriorityScorer` reads match-predicate data from two sources: (a) the registry entry (agent name, model id) and (b) the bench-cache entry's enriched provider metadata (`input_price_per_m`, `output_price_per_m`, `open_weight`, `context_window`, `modalities`). If a match predicate references data not present in either source, the rule is skipped with a warning (not a failure).
 
 Registry extension (`RegistryModelEntry`):
 ```ts
@@ -168,21 +218,22 @@ interface RegistryModelEntry {
 2. `~/.chanakya/agents.d/*.json` — one file per agent, shape = `AgentConfig` from `registry.ts`. Each file contributes an agent entry; duplicates by `name` override earlier sources.
 3. `~/.chanakya/models.json` — still canonical for the merged result, user's edits win.
 
-New agent example (no code needed):
+New agent example (no code needed — agent name + CLI command are user-supplied, not shipped):
 ```
-~/.chanakya/agents.d/opencode.json
+~/.chanakya/agents.d/<your-agent>.json
 {
-  "name": "opencode",
-  "cli": "opencode",
-  "checkAvailable": "opencode --version",
+  "name": "<your-agent>",
+  "cli": "<the-cli-command-to-invoke-it>",
+  "checkAvailable": "<command that exits 0 iff the CLI is installed>",
   "quotaCheckCmd": null,
+  "aliasStrategy": "identity",
   "models": [
-    { "id": "opencode-large", "effort": "high", "intents": ["coding"], "benchAlias": "gpt-5" }
+    { "id": "<model-id-this-CLI-exposes>", "effort": "high", "intents": ["coding"] }
   ]
 }
 ```
 
-On next `loadRegistry()`, opencode shows up in `listModels` / `selectModel` / `chanakya list` without any recompilation.
+On next `loadRegistry()`, that agent shows up in `listModels` / `selectModel` / `chanakya list` without recompilation. The agent can then be assigned any role — harness, subagent, or expert — via config.
 
 Storage:
 ```
@@ -215,6 +266,7 @@ Each scorer is pure: `(model, ctx) → score ∈ [0,1] | null`.
 - `QuotaScorer`: `quotaOk ? 1 : 0`. **Weight = +Infinity**.
 - `EffortScorer`: `1 - |indexOf(model.effort) - indexOf(ctx.effort)| / 4` (5 tiers → max distance 4).
 - `BenchScorer`: mean of `bench.categoryScores[cat]` for `cat in ctx.intentBenchCategories`; returns `null` if no bench data for any category.
+- `PriorityScorer`: sum of matching `config.priority.rules[].boost` where `rule.match` predicate is true for the model. Predicates: `{agent, org, modelIdGlob, maxInputPricePerM, maxOutputPricePerM, open_weight, minContextWindow, modality}`. Result clamped to `[0,1]` before weighted sum — EXCEPT when any rule emits a large negative boost (effective blocklist), in which case the model is dropped before ranking. Returns `null` (neutral) if no rules match.
 
 Composite:
 ```
@@ -416,7 +468,9 @@ Expert router:
 5. **Dropping `~/.chanakya/agents.d/opencode.json` with one model entry makes `chanakya list` and `chanakya select` see that agent — without rebuild, without code edit.** Covered by integration test with a synthetic drop-in.
 6. All existing Phase-32 tests for `listModels` still pass unchanged.
 7. Harness `selectAgent()` falls back to the decision tree when `--agent` and `--model` are not passed; both flags still win when passed.
-8. CI guard: `rg -n '"claude-|"gemini-|"gpt-' src/agents/ src/bench/` returns no matches (provider model IDs must not appear as string literals in code). Test-fixtures directory excluded.
+8. CI guard: `rg -n '"claude-|"gemini-|"gpt-|"antigravity-|"opencode-|"codex-|"cursor-' src/agents/ src/bench/` returns no matches. Provider/agent model IDs and agent CLI names must not appear as string literals in source code. Test-fixtures and `skills/` docs are excluded.
+12. **Role symmetry test**: integration test configures three synthetic agents (mock CLIs) and cycles them through the three roles — each agent serves as harness, subagent, and expert in different test runs. All runs succeed with identical decision-tree behavior.
+13. **Priority scorer** works: a test configures `priority.rules` with a `maxInputPricePerM` match and asserts that cheaper-qualifying models rank above identical-bench competitors. A blocklist rule (`boost: -9999`) removes the matched model from candidates entirely.
 9. **Expert is primary**: with warm caches and configured expert, a first-time context calls the expert; a repeat identical context hits decision-cache and never calls expert. Verified by test counting expert spawns across 5 identical `selectModel` calls: exactly 1.
 10. **Blocker surfacing**: each blocker condition in §Blockers has a test that exercises the degenerate state and asserts the exact exit-code + stderr message. No interactive prompt paths exist.
 11. **Degraded determinism**: when expert + all fallbacks are unreachable (simulated by making their CLIs fail), `chanakya select` still returns a decision with `source: "deterministic-fallback"` and exits 0; a warning is logged.
@@ -429,7 +483,7 @@ Follow-up: invoke `superpowers:writing-plans` once this spec is approved. Rough 
 2. Bench cache with TTL
 3. `resolve.ts` — alias resolution pipeline (user file → exact → heuristic → fuzzy → null). No hardcoded names.
 4. `RegistryModelEntry.benchAlias?: string` field + drop-in merge from `~/.chanakya/agents.d/*.json`
-5. `ParamScorer` interface + 4 built-in scorers + scorer registry
+5. `ParamScorer` interface + 5 built-in scorers (availability, quota, effort, bench, priority) + scorer registry
 6. **Expert router** (`router-expert.ts`) + `skills/model-router.md` prompt + subprocess spawn + recursion-guard env var + fallback chain
 7. **Decision cache** (`decision-cache.ts`) — context-hash keyed, TTL 24h, invalidated on registry/bench changes
 8. **Blockers** (`blockers.ts`) — detection + message formatter; non-zero exit per condition
