@@ -76,6 +76,7 @@ Agents run in isolated git worktrees. 13 sandboxed MCP tools per run. Token usag
 | `chanakya status [run-id]` | List runs or inspect one |
 | `chanakya tokens <run-id>` | Token breakdown per run |
 | `chanakya replay <run-id>` | Raw event log for a run |
+| `chanakya observe` | Ship events to Phoenix as OTel spans |
 | `chanakya serve --stdio` | Start as MCP server |
 
 ---
@@ -93,11 +94,25 @@ See [AGENTS.md](./AGENTS.md) for harness conventions.
 
 ---
 
+## Observability
+
+Ship any run to [Arize Phoenix](https://arize.com/phoenix) for tracing, eval, and cost analysis:
+
+```bash
+cd ops/phoenix && docker compose up -d
+chanakya observe
+```
+
+See [docs/observability.md](./docs/observability.md) for full setup and cost tracking details.
+
+---
+
 ## Docs
 
 - [CLI Reference](./docs/cli.md)
 - [Architecture](./docs/architecture.md)
 - [MCP Server](./docs/mcp-server.md)
+- [Observability](./docs/observability.md)
 
 ---
 

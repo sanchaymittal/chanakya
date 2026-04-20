@@ -1,0 +1,11 @@
+{"runId":"test-run-001","type":"run:created","payload":{"runId":"test-run-001","intent":"List 3 files in the current directory"},"ts":"2026-04-20T10:00:00.000Z"}
+{"runId":"test-run-001","type":"state:planning","payload":{"state":"planning"},"ts":"2026-04-20T10:00:00.100Z"}
+{"runId":"test-run-001","type":"state:executing","payload":{"state":"executing"},"ts":"2026-04-20T10:00:01.000Z"}
+{"runId":"test-run-001","taskId":"task-aaa-111","type":"agent_started","payload":{"agent":"gemini","mcpUrl":"http://127.0.0.1:12345","ts":"2026-04-20T10:00:01.500Z"},"ts":"2026-04-20T10:00:01.500Z"}
+{"runId":"test-run-001","taskId":"task-aaa-111","type":"tool_call","payload":{"tool":"read_file","input":{"path":"."},"ts":"2026-04-20T10:00:05.000Z"},"ts":"2026-04-20T10:00:05.000Z"}
+{"runId":"test-run-001","taskId":"task-aaa-111","type":"tool_result","payload":{"tool":"read_file","output":"file1.txt\nfile2.ts\nfile3.md","ts":"2026-04-20T10:00:05.200Z"},"ts":"2026-04-20T10:00:05.200Z"}
+{"runId":"test-run-001","taskId":"task-aaa-111","type":"tool_call","payload":{"tool":"task_complete","input":{"summary":"file1.txt, file2.ts, file3.md"},"ts":"2026-04-20T10:00:06.000Z"},"ts":"2026-04-20T10:00:06.000Z"}
+{"runId":"test-run-001","taskId":"task-aaa-111","type":"task_complete","payload":{"taskId":"task-aaa-111","summary":"file1.txt, file2.ts, file3.md"},"ts":"2026-04-20T10:00:06.010Z"}
+{"runId":"test-run-001","taskId":"task-aaa-111","type":"tool_result","payload":{"tool":"task_complete","output":"ok","ts":"2026-04-20T10:00:06.020Z"},"ts":"2026-04-20T10:00:06.020Z"}
+{"runId":"test-run-001","type":"state:completed","payload":{"state":"completed"},"ts":"2026-04-20T10:00:07.000Z"}
+{"runId":"test-run-001","taskId":"task-aaa-111","type":"run_complete","payload":{"status":"success","ts":"2026-04-20T10:00:07.100Z"},"ts":"2026-04-20T10:00:07.100Z"}

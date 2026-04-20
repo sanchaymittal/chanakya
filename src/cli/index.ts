@@ -9,6 +9,7 @@ import { tokensCommand } from './commands/tokens'
 import { usageCommand } from './commands/usage'
 import { listModelsCommand } from './commands/list-models'
 import { agentCommand } from './commands/agent'
+import { observeCommand } from './commands/observe'
 
 const program = new Command()
 
@@ -72,6 +73,17 @@ program
 
 program.addCommand(usageCommand())
 program.addCommand(agentCommand())
+
+program
+  .command('observe')
+  .description('Tail events.jsonl files and ship to Phoenix as OTel spans')
+  .option('--endpoint <url>', 'OTLP HTTP endpoint', process.env.PHOENIX_OTLP_ENDPOINT)
+  .option('--events-dir <path>', 'Directory containing *.jsonl run event files')
+  .option('--since <runId>', 'Resume from a specific runId (skip older files by mtime)')
+  .option('--quiet', 'Suppress progress logging to stderr', false)
+  .action(async (opts: { endpoint?: string; eventsDir?: string; since?: string; quiet?: boolean }) => {
+    await observeCommand(opts)
+  })
 
 program
   .command('list')
