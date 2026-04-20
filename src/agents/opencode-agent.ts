@@ -10,7 +10,7 @@ import { AGENT_BOOTSTRAP_RULES } from './bootstrap-content'
 export class OpencodeAgent implements CodingAgent {
   name = 'opencode'
 
-  constructor(private model: string = 'opencode-default-model') {} // TODO: determine default model for opencode
+  constructor(private model: string = 'opencode/claude-sonnet-4-6') {}
 
   async available(): Promise<boolean> {
     try {
