@@ -133,7 +133,17 @@ function _makeAgent(name: AgentName, model?: string): CodingAgent {
 }
 
 export async function selectAgent(type: string, model?: string): Promise<CodingAgent> {
-  if (type === 'auto') {
+  let agentName: AgentName
+  let modelName: string | undefined = model
+
+  if (type === 'auto' && !model) {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { selectModel } = require('./select')
+    // TODO: Pass actual context/options
+    const decision = await selectModel({}, { benchProvider: { fetch: async () => ({}) }, config: {} })
+    agentName = decision.agent as AgentName
+    modelName = decision.model
+  } else if (type === 'auto') {
     for (const entry of AGENT_CATALOG) {
       const agent = _makeAgent(entry.name, model)
       if (await agent.available()) return agent
@@ -141,16 +151,18 @@ export async function selectAgent(type: string, model?: string): Promise<CodingA
     throw new Error(
       `No coding agent available. Install: ${AGENT_CATALOG.map(e => e.checkAvailable).join(' / ')}`
     )
+  } else {
+    agentName = type as AgentName
   }
 
-  const entry = AGENT_CATALOG.find(e => e.name === type)
+  const entry = AGENT_CATALOG.find(e => e.name === agentName)
   if (!entry) {
     throw new Error(
       `Unknown agent type "${type}". Available: ${AGENT_CATALOG.map(e => e.name).join(', ')}`
     )
   }
 
-  const agent = _makeAgent(entry.name, model)
+  const agent = _makeAgent(agentName, modelName)
   if (await agent.available()) return agent
   throw new Error(
     `Agent "${type}" not available. Check: ${entry.checkAvailable}`
