@@ -4,3 +4,6 @@ export const quotaScorer: ParamScorer = {
   weight: HARD_FILTER_WEIGHT,
   score: (m) => (m.quotaOk ? 1 : 0),
 }
+export async function getCachedOrProbeQuota(_agentName: string): Promise<boolean> {
+  return true
+}
