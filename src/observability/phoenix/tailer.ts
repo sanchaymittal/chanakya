@@ -11,9 +11,11 @@
 
 import fs from 'fs'
 import path from 'path'
-import type { ChanakayaEvent } from './eventToSpan'
+import type { ChanakayaEvent, TokenCounts } from './eventToSpan'
 import { buildRunSpan } from './eventToSpan'
 import { exportSpanTree, flushProvider } from './exporter'
+import { readGeminiRunTokens } from '../../adapters/gemini-adapter'
+import { listClaudeSessions } from '../../adapters/claude-adapter'
 
 const DEFAULT_EVENTS_DIR = path.resolve('.chanakya/events')
 
@@ -47,12 +49,93 @@ function runIdFromFile(file: string): string {
   return path.basename(file, '.jsonl')
 }
 
-function processFile(file: string, opts: TailerOptions): void {
+/**
+ * Extract token counts from Gemini + Claude adapters for a given run.
+ * Returns undefined if no tokens are available (best-effort, never throws).
+ */
+async function resolveTokens(
+  runId: string,
+  events: ChanakayaEvent[]
+): Promise<{ tokens?: TokenCounts; modelName?: string }> {
+  // Try Gemini adapter first
+  try {
+    const gemini = await readGeminiRunTokens(runId)
+    if (gemini && (gemini.inputTokens > 0 || gemini.outputTokens > 0)) {
+      return {
+        tokens: {
+          promptTokens: gemini.inputTokens,
+          completionTokens: gemini.outputTokens,
+          totalTokens: gemini.inputTokens + gemini.outputTokens,
+        },
+        modelName: gemini.model !== 'unknown' ? gemini.model : undefined,
+      }
+    }
+  } catch {
+    // Gemini adapter unavailable — fall through
+  }
+
+  // Try Claude adapter: find run start/end from events
+  const sorted = [...events].sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime())
+  const first = sorted[0]
+  const last = sorted[sorted.length - 1]
+  if (!first || !last) return {}
+
+  try {
+    const runStart = new Date(first.ts)
+    const runEnd = new Date(last.ts)
+    // Add 30s buffer on each side to catch harness sessions that overlap
+    runStart.setSeconds(runStart.getSeconds() - 30)
+    runEnd.setSeconds(runEnd.getSeconds() + 30)
+
+    const claudeSessions = await listClaudeSessions(process.cwd(), runStart, runEnd)
+    if (claudeSessions.length > 0) {
+      const totalIn = claudeSessions.reduce((s, c) => s + c.inputTokens, 0)
+      const totalOut = claudeSessions.reduce((s, c) => s + c.outputTokens, 0)
+      if (totalIn > 0 || totalOut > 0) {
+        const allModels = claudeSessions.flatMap(c => c.models)
+        const modelName = allModels[0] ?? undefined
+        return {
+          tokens: {
+            promptTokens: totalIn,
+            completionTokens: totalOut,
+            totalTokens: totalIn + totalOut,
+          },
+          modelName,
+        }
+      }
+    }
+  } catch {
+    // Claude adapter unavailable
+  }
+
+  return {}
+}
+
+// Cache to avoid re-scanning adapters on every fs.watch event
+const tokenCache = new Map<string, { tokens?: TokenCounts; modelName?: string; cachedAt: number }>()
+const TOKEN_CACHE_TTL_MS = 10_000
+
+async function resolveTokensCached(
+  runId: string,
+  events: ChanakayaEvent[]
+): Promise<{ tokens?: TokenCounts; modelName?: string }> {
+  const cached = tokenCache.get(runId)
+  if (cached && Date.now() - cached.cachedAt < TOKEN_CACHE_TTL_MS) {
+    return { tokens: cached.tokens, modelName: cached.modelName }
+  }
+  const result = await resolveTokens(runId, events)
+  tokenCache.set(runId, { ...result, cachedAt: Date.now() })
+  return result
+}
+
+async function processFile(file: string, opts: TailerOptions): Promise<void> {
   const runId = runIdFromFile(file)
   const events = readEvents(file)
   if (events.length === 0) return
 
-  const span = buildRunSpan(runId, events)
+  const { tokens, modelName } = await resolveTokensCached(runId, events)
+
+  const span = buildRunSpan(runId, events, tokens, modelName)
   exportSpanTree(span)
 
   const spanCount = 1 + span.children.reduce(
@@ -61,7 +144,8 @@ function processFile(file: string, opts: TailerOptions): void {
   )
 
   if (opts.verbose !== false) {
-    process.stderr.write(`[phoenix] shipped ${spanCount} spans from run ${runId.slice(0, 8)}\n`)
+    const tokenInfo = tokens ? ` (tokens: ${tokens.totalTokens})` : ''
+    process.stderr.write(`[phoenix] shipped ${spanCount} spans from run ${runId.slice(0, 8)}${tokenInfo}\n`)
   }
 }
 
@@ -97,6 +181,7 @@ export async function startTailer(opts: TailerOptions = {}): Promise<() => Promi
 
   // Initial pass: process all existing files
   const files = getFiles()
+  const initialProcessing: Promise<void>[] = []
   for (const file of files) {
     if (sinceTime !== undefined) {
       try {
@@ -106,8 +191,9 @@ export async function startTailer(opts: TailerOptions = {}): Promise<() => Promi
         continue
       }
     }
-    processFile(file, opts)
+    initialProcessing.push(processFile(file, opts))
   }
+  await Promise.all(initialProcessing)
 
   // Watch for changes
   let watcher: fs.FSWatcher | undefined
@@ -127,7 +213,9 @@ export async function startTailer(opts: TailerOptions = {}): Promise<() => Promi
       } catch {
         return
       }
-      processFile(file, opts)
+      processFile(file, opts).catch(err => {
+        process.stderr.write(`[phoenix] error processing ${filename}: ${err}\n`)
+      })
     })
   }
 

@@ -106,6 +106,11 @@ export function buildRunSpan(
   if (summary) rootAttributes['output.value'] = summary
   if (modelName) rootAttributes['llm.model_name'] = modelName
 
+  // Attach agent name as user.id on root span if available from agent_started events
+  const agentStartedEvent = sorted.find(e => e.type === 'agent_started')
+  const agentName = agentStartedEvent?.payload?.agent as string | undefined
+  if (agentName) rootAttributes['user.id'] = agentName
+
   if (tokens) {
     rootAttributes['llm.token_count.prompt'] = tokens.promptTokens
     rootAttributes['llm.token_count.completion'] = tokens.completionTokens
