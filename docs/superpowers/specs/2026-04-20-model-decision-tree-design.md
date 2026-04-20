@@ -94,8 +94,10 @@ src/agents/scorers/
   bench.ts                 # intent-weighted bench composite → [0,1]
   registry.ts              # scorers[] registration order
 
-src/agents/select.ts       # selectModel(ctx) → Decision
-src/agents/router-expert.ts # spawn cheap agent on tie/missing
+src/agents/select.ts       # selectModel(ctx) → Decision (expert-primary w/ cache)
+src/agents/router-expert.ts # spawn expert; fallback chain; recursion guard
+src/agents/decision-cache.ts # load/save ~/.chanakya/decision-cache.json (context-hash keyed)
+src/agents/blockers.ts     # blocker detection + exit-message formatter
 
 src/cli/commands/
   bench.ts                 # chanakya bench fetch|show|clear
@@ -104,7 +106,7 @@ src/cli/commands/
 skills/model-router.md     # expert-agent prompt
 ```
 
-Config (new, user-editable):
+Config (new, user-editable — values below are illustrative; chanakya ships an empty config + first-run prompts the user to fill it. No provider IDs ship in source.):
 ```
 ~/.chanakya/config.json
 {
@@ -129,7 +131,15 @@ Config (new, user-editable):
     "enabled": true,
     "agent": "gemini",
     "model": "gemini-3.1-flash-lite-preview",
-    "tieThreshold": 0.03
+    "temperature": 0,
+    "timeoutMs": 15000,
+    "fallbacks": [
+      { "agent": "claude-code", "model": "claude-haiku-4-5-20251001" }
+    ]
+  },
+  "decisionCache": {
+    "enabled": true,
+    "ttlHours": 24
   }
 }
 ```
@@ -219,24 +229,62 @@ Null scores drop the scorer from denominator (avoids penalizing models with miss
 
 Descending by `finalScore`. Stable tiebreak by `(availability, quota, effortDistance, registry idx)`.
 
-### 4. Decide
+### 4. Decide — expert-primary
+
+**Principle:** experts make the call. The deterministic scoring above is an *input* to the expert, not a competing path. The harness only picks by itself when the expert is unreachable. Humans are involved only on true blockers (see §Blockers).
 
 ```
-top2Gap = ranked[0].score - ranked[1].score
-if top2Gap >= config.expertRouter.tieThreshold:
-  return ranked[0]              # deterministic
-else if !config.expertRouter.enabled:
-  return ranked[0]              # fallback to top-1
+key = hash(intent, effort, constraintsJSON, availableAgentSet, benchCacheVersion)
+
+if decisionCache[key] fresh (TTL 24h):
+    return cached
+
+expert = spawnExpert(top-5 scored candidates, ctx, config.expertRouter)
+if expert returns valid decision:
+    decisionCache[key] = decision
+    return decision
+
+# Expert unreachable — degraded deterministic mode
+if config.expertRouter.fallbacks has more to try:
+    retry with next fallback expert
 else:
-  expert = spawnExpert(top 5, ctx)
-  return expert.decision
+    warn("expert unreachable, using deterministic top-1")
+    return ranked[0]            # last-resort
 ```
+
+**Decision cache** (`~/.chanakya/decision-cache.json`):
+- Key = stable hash of `(intent, effort, sorted JSON constraints, sorted list of currently-available agents+models, bench-cache fetchedAt)`
+- TTL default 24 h, configurable
+- Invalidated automatically when: a new agent appears in registry, bench cache refreshes, or `chanakya decisions clear` runs
+- Enables: first call on a given context pays expert cost; every repeat call is free
 
 **Expert router** (`router-expert.ts`):
 - Runs `chanakya run` with agent/model taken from `config.expertRouter.{agent, model}` — no hardcoded model string in code.
-- Prompt in `skills/model-router.md`: given task intent, effort, top-5 candidates with bench data, return `{agent, model, reason}` JSON.
-- Fallback chain: if configured expert is unavailable (cli missing, quota exhausted), try `config.expertRouter.fallbacks[]`; if all fail, return top-1.
-- Guard: cannot pick a model outside the top-5 candidates passed in; cannot mutate registry.
+- Prompt in `skills/model-router.md`: given task intent, effort, the top-5 scored candidates (with bench breakdown + effort score + availability/quota flags), return `{agent, model, reason}` JSON.
+- Temperature 0 (determinism) where the runtime supports it.
+- Fallback chain: if primary expert unavailable (cli missing, quota exhausted, timeout), try `config.expertRouter.fallbacks[]` in order; each is `{agent, model}` pair pulled from config.
+- Guard: cannot pick a model outside the top-5; cannot mutate registry; cannot spawn another `selectModel` call (recursion guard — env var set on the subprocess).
+
+**What the expert actually does:**
+- Re-reads bench data for the 5 candidates, weighs against the *declared* task context (intent may be richer than a label — e.g. "coding" + constraint `{longContext: true}` may pivot the pick)
+- Can override the deterministic top-1 with reasoning ("top-1 wins on average but candidate-3 has 2× score on the relevant benchmark `nl2repo` which matches this repo-level task")
+- Must produce a machine-parseable `{agent, model, reason}` payload; `reason` is logged to audit trail
+
+## Blockers (only condition that involves a human)
+
+Chanakya exits non-zero with a specific message, telling the user exactly what to fix. No interactive prompt.
+
+| Condition | Exit message |
+|-----------|--------------|
+| `~/.chanakya/config.json` missing and no env defaults | `blocker: no config; run 'chanakya config init'` |
+| `benchProvider.apiKey` unset and env fallback empty | `blocker: bench provider API key missing; set $CHANAKYA_LLM_STATS_KEY or config.benchProvider.apiKey` |
+| Zero agents available (all `checkAvailable` cmds fail) | `blocker: no coding-agent CLI found; install one of {agents-list} or add '~/.chanakya/agents.d/<your>.json'` |
+| Zero agents pass quota | `blocker: all agents quota-exhausted; wait ${soonest-recovery} or add another agent` |
+| Expert unreachable **and** deterministic set is empty (no model passed the hard filters) | `blocker: no model satisfied availability+quota; check agents.d/ entries` |
+| Bench provider unreachable **and** bench cache empty **and** no user aliases **and** no entries with effort labels | `blocker: no scoring signal available; run 'chanakya bench fetch' or set aliases.json` |
+| Ambiguous `--intent` value (not found in `config.json.intents.*`) | `blocker: intent '<x>' not configured; add to config.intents or use one of {list}` |
+
+Everything else is a degraded-mode warning, not a blocker. Chanakya proceeds with the best available signal and logs the degradation.
 
 ## Extensibility
 
@@ -271,9 +319,13 @@ chanakya bench clear              # delete cache
 chanakya bench categories         # list bench categories exposed by the configured provider
 chanakya bench resolve [--auto]   # show proposed aliases for unresolved registry IDs; --auto writes them
 
-chanakya select --intent coding --effort medium         # prints pick + reason
-chanakya select --intent coding --effort medium --json  # machine-readable
-chanakya select --intent coding --effort medium --dry-run   # skip expert spawn
+chanakya select --intent coding --effort medium              # expert picks; prints {agent, model, reason}
+chanakya select --intent coding --effort medium --json        # machine-readable
+chanakya select --intent coding --effort medium --no-expert   # degraded mode: deterministic only, bypass expert
+chanakya select --intent coding --effort medium --refresh     # force expert re-decide, skip decision-cache
+
+chanakya decisions list              # show cached decisions + age + keys
+chanakya decisions clear [--key K]   # invalidate one or all cached decisions
 ```
 
 ## Harness integration
@@ -346,7 +398,11 @@ Expert router:
 
 - **ZeroEval model-ID drift.** Our registry carries pre-release IDs (`claude-opus-4-7`) that may not exist on llm-stats yet. Mitigation: null alias + graceful degradation to effort-only scoring.
 - **Score comparability across benchmarks.** Averaging normalized scores assumes benchmarks are calibrated to similar difficulty. Not strictly true. Mitigation: treat composite as ordering signal, not absolute skill metric.
-- **Expert recursion.** Router agent must not call `selectModel()` itself. Mitigation: router-expert.ts passes an explicit `{agent, model}` from `config.expertRouter` into `chanakya run`, bypassing selection path. The "explicit" pair comes from config, not code.
+- **Expert recursion.** Router agent must not call `selectModel()` itself — would cause infinite spawn. Mitigation: router-expert.ts passes an explicit `{agent, model}` from `config.expertRouter` into `chanakya run`, plus an env var `CHANAKYA_EXPERT_ROUTER=1` which `selectModel()` checks on entry; if set, it returns the ranked[0] deterministic pick without consulting the expert. Config values, not code literals.
+
+- **Expert cost on cold contexts.** Every new (intent, effort, agent-set) combo spawns an expert on first call. Mitigation: decision-cache with 24h TTL + aggressive key design (invalidated only when the model set, bench-version, or registry changes). Most users hit ≤20 unique combos; the 21st+ call is free. Plus warm-start option (`chanakya decisions warm` precomputes common combos in background).
+
+- **Expert nondeterminism.** Two `selectModel()` calls with same inputs could get different picks if expert runs with temperature > 0 or different bench cache. Mitigation: `config.expertRouter.temperature = 0` default; decision-cache invalidation is explicit (only on registry/bench changes), so identical contexts return identical cached decisions.
 
 - **Agnostic principle regression.** Code reviewers may be tempted to "optimize" by embedding known-good aliases back into code. Mitigation: test asserts that `src/agents/**/*.ts` and `src/bench/**/*.ts` contain **no string literals matching known provider model IDs** (grep-based guard in CI). Alias knowledge belongs in config, not code.
 - **API key leak.** `config.json` contains API key. Mitigation: prefer `$CHANAKYA_LLM_STATS_KEY` env substitution; document `.chanakya/` is gitignored; warn if key literal committed.
@@ -354,13 +410,16 @@ Expert router:
 ## Acceptance criteria
 
 1. `chanakya bench fetch` populates `~/.chanakya/bench-cache.json` from the configured provider using the configured key.
-2. `chanakya select --intent coding --effort medium --json` returns a valid `{agent, model, score, reason, candidates}` payload in under 500 ms on a warm cache.
+2. `chanakya select --intent coding --effort medium --json` returns a valid `{agent, model, reason, candidates, source}` payload where `source ∈ {"expert", "expert-cache", "deterministic-fallback"}`. Warm decision-cache hit returns in under 100 ms; cold miss under 15 s (expert timeout).
 3. `BenchProvider` interface has exactly one impl (`ZeroevalProvider`) and one passing integration test using a recorded fixture.
 4. Adding a `CostScorer` (not shipped this phase, used as the extensibility proof) requires only a new file + one line in `scorers/registry.ts` + one config key. No edits to `select.ts`.
 5. **Dropping `~/.chanakya/agents.d/opencode.json` with one model entry makes `chanakya list` and `chanakya select` see that agent — without rebuild, without code edit.** Covered by integration test with a synthetic drop-in.
 6. All existing Phase-32 tests for `listModels` still pass unchanged.
 7. Harness `selectAgent()` falls back to the decision tree when `--agent` and `--model` are not passed; both flags still win when passed.
 8. CI guard: `rg -n '"claude-|"gemini-|"gpt-' src/agents/ src/bench/` returns no matches (provider model IDs must not appear as string literals in code). Test-fixtures directory excluded.
+9. **Expert is primary**: with warm caches and configured expert, a first-time context calls the expert; a repeat identical context hits decision-cache and never calls expert. Verified by test counting expert spawns across 5 identical `selectModel` calls: exactly 1.
+10. **Blocker surfacing**: each blocker condition in §Blockers has a test that exercises the degenerate state and asserts the exact exit-code + stderr message. No interactive prompt paths exist.
+11. **Degraded determinism**: when expert + all fallbacks are unreachable (simulated by making their CLIs fail), `chanakya select` still returns a decision with `source: "deterministic-fallback"` and exits 0; a warning is logged.
 
 ## Implementation plan
 
@@ -371,10 +430,13 @@ Follow-up: invoke `superpowers:writing-plans` once this spec is approved. Rough 
 3. `resolve.ts` — alias resolution pipeline (user file → exact → heuristic → fuzzy → null). No hardcoded names.
 4. `RegistryModelEntry.benchAlias?: string` field + drop-in merge from `~/.chanakya/agents.d/*.json`
 5. `ParamScorer` interface + 4 built-in scorers + scorer registry
-6. `selectModel` composite + tiebreak + expert fallback (expert agent/model read from config)
-7. `chanakya bench` CLI — `fetch | show | clear | categories | resolve [--auto]`
-8. `chanakya select` CLI
-9. Expert router skill + subprocess spawn; guard against recursion (explicit agent/model injected)
-10. Wire into existing `selectAgent()` harness; respect `--agent`/`--model` overrides
-11. CI guard test (no hardcoded provider IDs); integration test for agent drop-in; e2e test against live API (opt-in)
-12. Update `skills/spawn-agent.md` to mention `selectModel`
+6. **Expert router** (`router-expert.ts`) + `skills/model-router.md` prompt + subprocess spawn + recursion-guard env var + fallback chain
+7. **Decision cache** (`decision-cache.ts`) — context-hash keyed, TTL 24h, invalidated on registry/bench changes
+8. **Blockers** (`blockers.ts`) — detection + message formatter; non-zero exit per condition
+9. `selectModel()` — expert-primary flow with degraded deterministic fallback
+10. `chanakya bench` CLI — `fetch | show | clear | categories | resolve [--auto]`
+11. `chanakya select` CLI — `--json | --refresh | --no-expert`
+12. `chanakya decisions` CLI — `list | clear`
+13. Wire into existing `selectAgent()` harness; respect `--agent`/`--model` overrides
+14. CI guard test (no hardcoded provider IDs); integration test for agent drop-in; test counting expert spawns across identical calls (must be 1); tests for each blocker condition
+15. E2E test against live API (opt-in); update `skills/spawn-agent.md` to mention `selectModel`
