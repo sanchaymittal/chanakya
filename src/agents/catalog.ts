@@ -2,8 +2,9 @@ import type { CodingAgent } from './index'
 import { GeminiAgent } from './gemini-agent'
 import { ClaudeAgent } from './claude-agent'
 import { AntigravityCliAgent } from './antigravity-cli-agent'
+import { OpencodeAgent } from './opencode-agent'
 
-export type AgentName = 'gemini' | 'claude-code' | 'antigravity'
+export type AgentName = 'gemini' | 'claude-code' | 'antigravity' | 'opencode'
 
 export interface ModelEntry {
   id: string
@@ -63,6 +64,17 @@ export const AGENT_CATALOG: AgentEntry[] = [
     checkQuota:     null,
     listModels:     'ag models',
   },
+  {
+    name: 'opencode',
+    cli: 'opencode',
+    defaultModel: 'opencode-default', // TODO: Determine default model
+    models: [
+      { id: 'opencode-default', description: 'Opencode default model' },
+    ],
+    checkAvailable: 'which opencode',
+    checkQuota:     null, // Assuming no quota concept for opencode initially
+    listModels:     'opencode models list', // Assuming a similar command for opencode
+  },
 ]
 
 export function getAgent(name: AgentName): AgentEntry | undefined {
@@ -82,6 +94,7 @@ function _makeAgent(name: AgentName, model?: string): CodingAgent {
     case 'gemini': return new GeminiAgent(model)
     case 'claude-code': return new ClaudeAgent(model)
     case 'antigravity': return new AntigravityCliAgent(model)
+    case 'opencode': return new OpencodeAgent(model)
   }
 }
 
