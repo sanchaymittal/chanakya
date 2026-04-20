@@ -11,6 +11,9 @@ import { usageCommand } from './commands/usage'
 import { listModelsCommand } from './commands/list-models'
 import { agentCommand } from './commands/agent'
 import { observeCommand } from './commands/observe'
+import { registerBench } from './commands/bench'
+import { registerSelect } from './commands/select'
+import { registerDecisions } from './commands/decisions'
 
 const program = new Command()
 
@@ -18,6 +21,10 @@ program
   .name('chanakya')
   .description('Managed agent orchestration framework')
   .version('1.0.0')
+
+registerBench(program)
+registerSelect(program)
+registerDecisions(program)
 
 program
   .command('run <intent>')
