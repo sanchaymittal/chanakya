@@ -15,7 +15,12 @@ export interface AgentEntry {
   name: AgentName
   cli: string
   defaultModel: string
-  models: ModelEntry[]
+  /**
+   * Static model list for this agent. When undefined, the registry pulls the
+   * list dynamically via `listModels` and caches the result under
+   * `~/.chanakya/cache/<name>-models.json` (24h TTL, stale-on-failure).
+   */
+  models?: ModelEntry[]
   checkAvailable: string
   checkQuota: string | null  // null = no quota concept (e.g. Claude Code)
   listModels: string
@@ -68,46 +73,11 @@ export const AGENT_CATALOG: AgentEntry[] = [
     name: 'opencode',
     cli: 'opencode',
     defaultModel: 'opencode/claude-sonnet-4-6',
-    models: [
-      { id: 'opencode/claude-3-5-haiku', description: 'Anthropic Claude: Fast, low cost (Haiku).' },
-      { id: 'opencode/claude-haiku-4-5', description: 'Anthropic Claude: Fast, low cost (Haiku 4-5).' },
-      { id: 'opencode/claude-opus-4-1', description: 'Anthropic Claude: Most capable (Opus 4-1).' },
-      { id: 'opencode/claude-opus-4-5', description: 'Anthropic Claude: Most capable (Opus 4-5).' },
-      { id: 'opencode/claude-opus-4-6', description: 'Anthropic Claude: Most capable (Opus 4-6).' },
-      { id: 'opencode/claude-opus-4-7', description: 'Anthropic Claude: Most capable (Opus 4-7).' },
-      { id: 'opencode/claude-sonnet-4', description: 'Anthropic Claude: Balanced (Sonnet 4).' },
-      { id: 'opencode/claude-sonnet-4-5', description: 'Anthropic Claude: Balanced (Sonnet 4-5).' },
-      { id: 'opencode/claude-sonnet-4-6', description: 'Anthropic Claude: Balanced, default (Sonnet 4-6).' },
-      { id: 'opencode/gpt-5', description: 'OpenAI GPT: GPT-5.' },
-      { id: 'opencode/gpt-5-codex', description: 'OpenAI GPT: GPT-5 Codex.' },
-      { id: 'opencode/gpt-5-nano', description: 'OpenAI GPT: GPT-5 Nano.' },
-      { id: 'opencode/gpt-5.1', description: 'OpenAI GPT: GPT-5.1.' },
-      { id: 'opencode/gpt-5.1-codex', description: 'OpenAI GPT: GPT-5.1 Codex.' },
-      { id: 'opencode/gpt-5.1-codex-max', description: 'OpenAI GPT: GPT-5.1 Codex Max.' },
-      { id: 'opencode/gpt-5.1-codex-mini', description: 'OpenAI GPT: GPT-5.1 Codex Mini.' },
-      { id: 'opencode/gpt-5.2', description: 'OpenAI GPT: GPT-5.2.' },
-      { id: 'opencode/gpt-5.2-codex', description: 'OpenAI GPT: GPT-5.2 Codex.' },
-      { id: 'opencode/gpt-5.3-codex', description: 'OpenAI GPT: GPT-5.3 Codex.' },
-      { id: 'opencode/gpt-5.3-codex-spark', description: 'OpenAI GPT: GPT-5.3 Codex Spark.' },
-      { id: 'opencode/gpt-5.4', description: 'OpenAI GPT: GPT-5.4.' },
-      { id: 'opencode/gpt-5.4-mini', description: 'OpenAI GPT: GPT-5.4 Mini.' },
-      { id: 'opencode/gpt-5.4-nano', description: 'OpenAI GPT: GPT-5.4 Nano.' },
-      { id: 'opencode/gpt-5.4-pro', description: 'OpenAI GPT: GPT-5.4 Pro.' },
-      { id: 'opencode/gemini-3-flash', description: 'Google Gemini: Gemini 3 Flash.' },
-      { id: 'opencode/gemini-3.1-pro', description: 'Google Gemini: Gemini 3.1 Pro.' },
-      { id: 'opencode/glm-5', description: 'Zhipu GLM: GLM-5.' },
-      { id: 'opencode/glm-5.1', description: 'Zhipu GLM: GLM-5.1.' },
-      { id: 'opencode/kimi-k2.5', description: 'Kimi: Kimi K2.5.' },
-      { id: 'opencode/minimax-m2.5', description: 'Minimax: Minimax M2.5.' },
-      { id: 'opencode/minimax-m2.5-free', description: 'Minimax: Minimax M2.5 (free).' },
-      { id: 'opencode/nemotron-3-super-free', description: 'Nvidia Nemotron: Nemotron 3 (super free).' },
-      { id: 'opencode/qwen3.5-plus', description: 'Qwen: Qwen 3.5 Plus.' },
-      { id: 'opencode/qwen3.6-plus', description: 'Qwen: Qwen 3.6 Plus.' },
-      { id: 'opencode/big-pickle', description: 'Opencode: Big Pickle model.' },
-    ],
+    // models pulled dynamically via `opencode models` and cached 24h.
+    // See src/agents/models-cache.ts.
     checkAvailable: 'which opencode',
-    checkQuota:     null, // Assuming no quota concept for opencode initially
-    listModels:     'opencode models', // Assuming a similar command for opencode
+    checkQuota:     null,
+    listModels:     'opencode models',
   },
 ]
 

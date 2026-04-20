@@ -2,6 +2,7 @@ import * as fs from 'fs/promises'
 import * as path from 'path'
 import * as os from 'os'
 import { AGENT_CATALOG } from './catalog'
+import { getModelsForAgent } from './models-cache'
 import type { AliasStrategy } from '../bench/resolve'
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -41,7 +42,7 @@ const AGENTS_D_PATH = () => path.join(chanakyaHome(), 'agents.d')
 
 export const EFFORT_ORDER: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
-function buildDefaults(): Registry {
+async function buildDefaults(): Promise<Registry> {
   const effortMap: Record<string, Effort> = {
     'gemini-3.1-flash-lite-preview': 'low',
     'gemini-3-flash-preview': 'medium',
@@ -155,21 +156,25 @@ function buildDefaults(): Registry {
     'opencode/qwen3.6-plus': ['coding', 'text'],
   }
 
-  return {
-    agents: AGENT_CATALOG.map((entry) => ({
+  const agents: AgentConfig[] = []
+  for (const entry of AGENT_CATALOG) {
+    // Static list when provided; dynamic cached fetch when entry.models is undefined.
+    const sourceModels = entry.models ?? (await getModelsForAgent(entry.name))
+    agents.push({
       name: entry.name,
       cli: entry.cli,
       checkAvailable: entry.name === 'antigravity' ? 'ag chat --help' : entry.checkAvailable,
       quotaCheckCmd: entry.checkQuota,
       quotaErrorPattern: entry.checkQuota ? 'quota|TerminalQuotaError|RESOURCE_EXHAUSTED' : undefined,
       quotaCheckTTLHours: entry.checkQuota ? 6 : undefined,
-      models: entry.models.map((m) => ({
+      models: sourceModels.map((m) => ({
         id: m.id,
         effort: effortMap[m.id] ?? 'medium',
         intents: intentMap[m.id] ?? ['coding'],
       })),
-    })),
+    })
   }
+  return { agents }
 }
 
 async function loadDropIns(): Promise<AgentConfig[]> {
@@ -196,7 +201,7 @@ export async function loadRegistry(): Promise<Registry> {
     base = JSON.parse(raw) as Registry
   } catch (err: any) {
     if (err?.code !== 'ENOENT') throw err
-    base = buildDefaults()
+    base = await buildDefaults()
   }
 
   const dropIns = await loadDropIns()
