@@ -1,6 +1,5 @@
 import { execSync, spawn } from 'child_process'
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
 import type { ChildProcess } from 'child_process'
 import type { CodingAgent } from './index'
@@ -14,33 +13,20 @@ export class OpencodeAgent implements CodingAgent {
 
   async available(): Promise<boolean> {
     try {
-      // TODO: Determine how to check for opencode availability.
-      // For now, assume it's always available or check for a specific binary/env var.
       execSync('which opencode', { stdio: 'pipe' })
       return true
-    } catch (error) {
-      console.error('Opencode agent not available:', error)
+    } catch {
       return false
     }
   }
 
   async bootstrap(sandboxRoot: string): Promise<void> {
-    // Read global settings to find mempalace config
-    const globalPath = path.join(os.homedir(), '.gemini', 'settings.json')
-    let globalSettings: Record<string, unknown> = {}
-    try {
-      globalSettings = JSON.parse(fs.readFileSync(globalPath, 'utf8')) as Record<string, unknown>
-    } catch { /* no global settings — mempalace check will fail below */ }
-
-    const globalMcpServers = (globalSettings.mcpServers as Record<string, unknown>) ?? {}
-    if (!globalMcpServers['mempalace']) {
-      throw new Error('mempalace MCP not configured in ~/.gemini/settings.json — cannot bootstrap agent')
-    }
-
-    // Write GEMINI.md to sandbox root
-    fs.writeFileSync(path.join(sandboxRoot, 'GEMINI.md'), AGENT_BOOTSTRAP_RULES)
-    // Note: .gemini/settings.json (with chanakya + mempalace merged) is written in start()
-    // because start() already merges global settings including the mempalace entry.
+    // Write AGENTS.md so opencode picks up chanakya harness rules via instructions config.
+    // opencode supports a project-local `opencode.json` with an `instructions` array
+    // that lists additional instruction files. We write AGENTS.md and point to it from
+    // opencode.json. Bootstrap does not know the mcpUrl yet — start() writes the final
+    // opencode.json that includes both MCP server config and the instruction reference.
+    fs.writeFileSync(path.join(sandboxRoot, 'AGENTS.md'), AGENT_BOOTSTRAP_RULES)
   }
 
   async start(sessionId: string, mcpUrl: string, intent: string, workdir?: string): Promise<ChildProcess> {
@@ -53,36 +39,49 @@ export class OpencodeAgent implements CodingAgent {
       `Task: ${intent}`,
     ].join('\n')
 
-    // Write per-workdir .gemini/settings.json so gemini-cli picks up our MCP server. // CI-allow-literal
-    // Merges with global ~/.gemini/settings.json to preserve auth and other servers.
+    // Write per-workdir opencode.json so opencode picks up our MCP server and rules.
+    // opencode supports project-local config at <workdir>/opencode.json.
+    // MCP server type "remote" connects to an HTTP Streamable MCP endpoint.
     if (workdir) {
-      const geminiDir = path.join(workdir, '.gemini')
-      fs.mkdirSync(geminiDir, { recursive: true })
-
-      const globalPath = path.join(os.homedir(), '.gemini', 'settings.json')
-      let global: Record<string, unknown> = {}
-      try { global = JSON.parse(fs.readFileSync(globalPath, 'utf8')) } catch { /* no global settings */ }
-
-      const settings = {
-        ...global,
-        mcpServers: {
-          ...((global.mcpServers as Record<string, unknown>) ?? {}),
+      const config = {
+        $schema: 'https://opencode.ai/config.json',
+        instructions: ['AGENTS.md'],
+        mcp: {
           chanakya: {
-            // httpUrl = Gemini's native Streamable HTTP transport (no mcp-remote needed)
-            httpUrl: `${mcpUrl}/mcp`,
-            trust: true,
+            type: 'remote',
+            url: `${mcpUrl}/mcp`,
+            enabled: true,
           },
         },
       }
-      fs.writeFileSync(path.join(geminiDir, 'settings.json'), JSON.stringify(settings, null, 2))
+      fs.writeFileSync(path.join(workdir, 'opencode.json'), JSON.stringify(config, null, 2))
     }
 
-    // TODO: Determine the actual command to run for opencode.
-    // Assuming 'opencode' is the CLI command similar to 'gemini' or 'claude'.
-    return spawn('opencode', ['-m', this.model, '-p', prompt, '--yolo'], { // --yolo skips user confirmation for tool calls and dangerous commands.
+    // opencode run --model <model> --dir <workdir> --format json --dangerously-skip-permissions <prompt>
+    // --format json emits structured JSON events on stdout (mirrors Gemini's JSON mode).
+    // isOneShot() returns true because we cannot verify that opencode reliably calls
+    // task_complete via MCP — treating process exit as success is the safer default.
+    const args = [
+      'run',
+      '--model', this.model,
+      '--format', 'json',
+      '--dangerously-skip-permissions',
+      prompt,
+    ]
+    if (workdir) {
+      args.splice(1, 0, '--dir', workdir)
+    }
+
+    return spawn('opencode', args, {
       cwd: workdir,
       stdio: AGENT_STDIO_CONFIG,
       env: { ...process.env },
     })
+  }
+
+  isOneShot(): boolean {
+    // opencode run exits after completing the task; we cannot verify it reliably
+    // calls task_complete via MCP, so treat process exit as success (one-shot).
+    return true
   }
 }
