@@ -13,6 +13,7 @@ export default defineConfig({
       '**/node_modules/**',
       '**/.worktrees/**',
       '**/.chanakya/**',
+      '**/.claude/**',
       '**/dist/**',
       '**/spawn-claude.test.ts',
       '**/spawn-via-stdio.test.ts',
