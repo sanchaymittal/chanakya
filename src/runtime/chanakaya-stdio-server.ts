@@ -7,7 +7,7 @@ import { Session } from './session'
 import { Harness } from './harness'
 import { ToolRegistry } from './tool-registry'
 import { selectAgent } from '../agents/catalog'
-import { createRun } from '../memory/sqlite'
+import { createRun, createThread, updateThreadStatus } from '../memory/sqlite'
 
 
 const PR_URL_PATTERN = /^https?:\/\//
@@ -53,6 +53,7 @@ export class ChanakayaStdioServer {
       case 'spawn_agents_parallel': return this._spawnAgentsParallel(input)
       case 'spawn_reviewer': return this._spawnReviewer(input)
       case 'get_run_status': return this._getRunStatus(input)
+      case 'get_thread_events': return this._getThreadEvents(input)
 
       default: return JSON.stringify({ error: `unknown tool: ${name}` })
     }
@@ -96,8 +97,8 @@ export class ChanakayaStdioServer {
   }
 
   private async _spawnAgent(input: Record<string, unknown>): Promise<string> {
-    const { runId, name, intent, agent: agentType = 'auto', model } = input as {
-      runId: string; name: string; intent: string; agent?: string; model?: string
+    const { runId, parentThreadId, name, intent, agent: agentType = 'auto', model } = input as {
+      runId: string; parentThreadId?: string; name: string; intent: string; agent?: string; model?: string
     }
 
     // Explicit validation for required fields
@@ -117,26 +118,32 @@ export class ChanakayaStdioServer {
     const record: TaskRecord = { taskId, name, status: 'running' }
     run.tasks.set(taskId, record)
 
+    createThread(taskId, runId, parentThreadId ?? null, String(agentType))
+    updateThreadStatus(taskId, 'running')
+
     try {
       const result = await this._runOneTask(runId, taskId, name, intent, String(agentType), run.baseBranch, model)
       Object.assign(record, { status: result.status, prUrl: result.prUrl, diff: result.diff, summary: result.summary, artifacts: result.artifacts, error: result.error })
+      updateThreadStatus(taskId, result.status === 'success' ? 'completed' : 'failed')
       return JSON.stringify(result)
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)
       record.status = 'failure'
       record.error = error
+      updateThreadStatus(taskId, 'failed')
       return JSON.stringify({ taskId, status: 'failure', diff: '', summary: '', artifacts: [], error })
     }
   }
 
   private async _spawnAgentsParallel(input: Record<string, unknown>): Promise<string> {
-    const { runId, tasks } = input as {
+    const { runId, parentThreadId, tasks } = input as {
       runId: string
+      parentThreadId?: string
       tasks: Array<{ name: string; intent: string; agent?: string }>
     }
     const results = await Promise.all(
       tasks.map(t =>
-        this._spawnAgent({ runId, name: t.name, intent: t.intent, agent: t.agent ?? 'auto' })
+        this._spawnAgent({ runId, parentThreadId, name: t.name, intent: t.intent, agent: t.agent ?? 'auto' })
           .then(r => JSON.parse(r) as SpawnAgentResult)
       )
     )
@@ -144,8 +151,8 @@ export class ChanakayaStdioServer {
   }
 
   private async _spawnReviewer(input: Record<string, unknown>): Promise<string> {
-    const { runId, prUrl, criteria = '' } = input as {
-      runId: string; prUrl: string; criteria?: string
+    const { runId, parentThreadId, prUrl, criteria = '' } = input as {
+      runId: string; parentThreadId?: string; prUrl: string; criteria?: string
     }
 
     if (!PR_URL_PATTERN.test(String(prUrl))) {
@@ -168,9 +175,13 @@ export class ChanakayaStdioServer {
     const record: TaskRecord = { taskId, name: `review-${taskId.slice(0, 8)}`, status: 'running' }
     run.tasks.set(taskId, record)
 
+    createThread(taskId, runId, parentThreadId ?? null, 'auto')
+    updateThreadStatus(taskId, 'running')
+
     try {
       const result = await this._runOneTask(runId, taskId, record.name, reviewIntent, 'auto', run.baseBranch)
       record.status = result.status
+      updateThreadStatus(taskId, result.status === 'success' ? 'completed' : 'failed')
       let approved = false
       let comments: string[] = []
       try {
@@ -183,6 +194,7 @@ export class ChanakayaStdioServer {
       return JSON.stringify({ status: result.status, taskId, approved, comments, prUrl })
     } catch (err) {
       record.status = 'failure'
+      updateThreadStatus(taskId, 'failed')
       return JSON.stringify({ status: 'failure', taskId, approved: false, comments: [String(err)], prUrl })
     }
   }
@@ -201,6 +213,14 @@ export class ChanakayaStdioServer {
       error: t.error,
     }))
     return JSON.stringify({ status: 'success', tasks })
+  }
+
+  private _getThreadEvents(input: Record<string, unknown>): string {
+    const { threadId } = input as { threadId: string }
+    if (!threadId) return JSON.stringify({ error: 'threadId is required' })
+    const { getThreadEvents } = require('../memory/sqlite')
+    const events = getThreadEvents(threadId)
+    return JSON.stringify({ status: 'success', events })
   }
 
   // New method for spawn_improvement_run
@@ -251,10 +271,11 @@ export class ChanakayaStdioServer {
 
 const TOOL_DEFINITIONS = [
   { name: 'start_run', description: 'Create a coordination context. Returns runId for all subsequent calls.', inputSchema: { type: 'object', properties: { intent: { type: 'string' }, baseBranch: { type: 'string' } }, required: ['intent'] } },
-  { name: 'spawn_agent', description: 'Spawn one sub-agent. Blocks until complete. Pushes branch and creates PR on success.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string', enum: ['gemini', 'claude-code', 'antigravity', 'auto'] }, model: { type: 'string', description: 'Optional model override (e.g. gemini-2.5-pro, claude-opus-4-6)' } }, required: ['runId', 'name', 'intent'] } },
-  { name: 'spawn_agents_parallel', description: 'Spawn N agents concurrently. Each creates its own PR.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, tasks: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string' } }, required: ['name', 'intent'] } } }, required: ['runId', 'tasks'] } },
-  { name: 'spawn_reviewer', description: 'Spawn a reviewer agent for a PR. Returns approval decision and comments.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, prUrl: { type: 'string' }, criteria: { type: 'string' } }, required: ['runId', 'prUrl'] } },
+  { name: 'spawn_agent', description: 'Spawn one sub-agent. Blocks until complete. Pushes branch and creates PR on success.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, parentThreadId: { type: 'string' }, name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string', enum: ['gemini', 'claude-code', 'antigravity', 'auto'] }, model: { type: 'string', description: 'Optional model override (e.g. gemini-2.5-pro, claude-opus-4-6)' } }, required: ['runId', 'name', 'intent'] } },
+  { name: 'spawn_agents_parallel', description: 'Spawn N agents concurrently. Each creates its own PR.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, parentThreadId: { type: 'string' }, tasks: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string' } }, required: ['name', 'intent'] } } }, required: ['runId', 'tasks'] } },
+  { name: 'spawn_reviewer', description: 'Spawn a reviewer agent for a PR. Returns approval decision and comments.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, parentThreadId: { type: 'string' }, prUrl: { type: 'string' }, criteria: { type: 'string' } }, required: ['runId', 'prUrl'] } },
   { name: 'get_run_status', description: 'Get current status of all tasks in a run.', inputSchema: { type: 'object', properties: { runId: { type: 'string' } }, required: ['runId'] } },
+  { name: 'get_thread_events', description: 'Get events for a specific thread.', inputSchema: { type: 'object', properties: { threadId: { type: 'string' } }, required: ['threadId'] } },
 
 ]
 

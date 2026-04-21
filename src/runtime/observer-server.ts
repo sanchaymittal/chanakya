@@ -14,7 +14,7 @@ export class ObserverServer {
 
   constructor(
     private readonly runId: string,
-    private readonly getState: () => { status: RunState; tasks: TaskNode[] }
+    private readonly getState: () => { status: RunState; tasks: TaskNode[]; threads: any[] }
   ) {}
 
   start(): Promise<void> {
@@ -38,6 +38,7 @@ export class ObserverServer {
               dependsOn: t.dependsOn,
               ...(t.summary !== undefined ? { summary: t.summary } : {}),
             })),
+            threads: state.threads,
           })
           res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end(body)

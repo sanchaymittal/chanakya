@@ -15,6 +15,11 @@ function getDb(): Database.Database {
     _db = new Database(dbPath)
     _db.pragma('journal_mode = WAL')
     initSchema(_db)
+    // Migration: add thread_id to events if not exists
+    const info = _db.prepare("PRAGMA table_info(events)").all() as any[]
+    if (!info.some(col => col.name === 'thread_id')) {
+      _db.exec("ALTER TABLE events ADD COLUMN thread_id TEXT")
+    }
   }
   return _db
 }
@@ -42,11 +47,25 @@ function initSchema(db: Database.Database): void {
     CREATE TABLE IF NOT EXISTS events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       run_id TEXT NOT NULL,
+      thread_id TEXT,
       type TEXT NOT NULL,
       payload TEXT NOT NULL,
       ts TEXT NOT NULL,
       FOREIGN KEY (run_id) REFERENCES runs(id)
     );
+
+    CREATE TABLE IF NOT EXISTS threads (
+      id TEXT PRIMARY KEY,
+      run_id TEXT NOT NULL,
+      parent_id TEXT,
+      agent_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (run_id) REFERENCES runs(id),
+      FOREIGN KEY (parent_id) REFERENCES threads(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_threads_run_id ON threads(run_id);
 
     CREATE TABLE IF NOT EXISTS dag_tasks (
       task_id        TEXT    PRIMARY KEY,
@@ -143,16 +162,37 @@ export function getRunTasks(runId: string): TaskRow[] {
   return getDb().prepare('SELECT * FROM tasks WHERE run_id = ? ORDER BY created_at').all(runId) as TaskRow[]
 }
 
-export function appendEvent(runId: string, type: string, payload: unknown): void {
+export function appendEvent(runId: string, type: string, payload: unknown, threadId?: string): void {
   getDb()
-    .prepare('INSERT INTO events (run_id, type, payload, ts) VALUES (?, ?, ?, ?)')
-    .run(runId, type, JSON.stringify(payload), new Date().toISOString())
+    .prepare('INSERT INTO events (run_id, thread_id, type, payload, ts) VALUES (?, ?, ?, ?, ?)')
+    .run(runId, threadId ?? null, type, JSON.stringify(payload), new Date().toISOString())
 }
 
-export function getRunEvents(runId: string, limit = 100): Array<{ id: number; run_id: string; type: string; payload: string; ts: string }> {
+export function createThread(id: string, runId: string, parentId: string | null, agentName: string): void {
+  const now = new Date().toISOString()
+  getDb()
+    .prepare('INSERT INTO threads (id, run_id, parent_id, agent_name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(id, runId, parentId, agentName, 'active', now, now)
+}
+
+export function updateThreadStatus(id: string, status: string): void {
+  getDb()
+    .prepare('UPDATE threads SET status = ?, updated_at = ? WHERE id = ?')
+    .run(status, new Date().toISOString(), id)
+}
+
+export function getRunThreads(runId: string): any[] {
+  return getDb().prepare('SELECT * FROM threads WHERE run_id = ? ORDER BY created_at').all(runId)
+}
+
+export function getThreadEvents(threadId: string): any[] {
+  return getDb().prepare('SELECT * FROM events WHERE thread_id = ? ORDER BY ts').all(threadId)
+}
+
+export function getRunEvents(runId: string, limit = 100): Array<{ id: number; run_id: string; thread_id: string | null; type: string; payload: string; ts: string }> {
   return getDb()
     .prepare('SELECT * FROM events WHERE run_id = ? ORDER BY ts DESC LIMIT ?')
-    .all(runId, limit) as Array<{ id: number; run_id: string; type: string; payload: string; ts: string }>
+    .all(runId, limit) as Array<{ id: number; run_id: string; thread_id: string | null; type: string; payload: string; ts: string }>
 }
 
 export function closeDb(): void {

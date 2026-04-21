@@ -27,6 +27,7 @@ vi.mock('../../src/agents/gemini-agent', () => ({
     this.name = 'gemini'
     this.available = vi.fn().mockResolvedValue(true)
     this.start = vi.fn().mockResolvedValue(undefined)
+    this.bootstrap = vi.fn().mockResolvedValue(undefined)
   }),
 }))
 
@@ -35,16 +36,32 @@ vi.mock('../../src/agents/claude-agent', () => ({
     this.name = 'claude-code'
     this.available = vi.fn().mockResolvedValue(false)
     this.start = vi.fn().mockResolvedValue(undefined)
+    this.bootstrap = vi.fn().mockResolvedValue(undefined)
   }),
 }))
 
 vi.mock('../../src/memory/sqlite', () => ({
   createRun: vi.fn(),
+  createThread: vi.fn(),
+  updateThreadStatus: vi.fn(),
+  getRunThreads: vi.fn().mockReturnValue([]),
+  getThreadEvents: vi.fn().mockReturnValue([]),
+}))
+
+vi.mock('../../src/agents/catalog', () => ({
+  selectAgent: vi.fn().mockImplementation(async (agentType, model) => {
+    const { GeminiAgent } = await import('../../src/agents/gemini-agent')
+    const { ClaudeAgent } = await import('../../src/agents/claude-agent')
+    if (agentType === 'claude-code') return new (ClaudeAgent as any)(model)
+    return new (GeminiAgent as any)(model)
+  }),
+  listAgents: vi.fn().mockReturnValue(['gemini', 'claude-code', 'antigravity', 'opencode']),
 }))
 
 vi.mock('../../src/runtime/session', () => ({
   Session: vi.fn().mockImplementation(function() {
     this.sessionId = 'mock-session'
+    this.threadId = 'mock-thread'
     this.isComplete = vi.fn().mockReturnValue(false)
     this.isFailed = vi.fn().mockReturnValue(false)
     this.markComplete = vi.fn()
@@ -68,7 +85,7 @@ describe('ChanakayaStdioServer', () => {
     MockHarness.mockImplementation(function() {
       this.run = vi.fn().mockResolvedValue({
         status: 'success',
-        diff: 'diff --git a/test.txt...',
+        diff: 'diff --git b/test.txt...',
         summary: 'wrote test.txt',
         artifacts: [],
       })
