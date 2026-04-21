@@ -12,6 +12,12 @@ import { Session } from '../../src/runtime/session'
 
 afterAll(() => closeDb())
 
+/** Create a minimal ctx with a real Session so threadId is available */
+function makeCtx(runId: string, taskId?: string) {
+  const session = new Session(runId, taskId ?? uuidv4())
+  return { sandboxRoot: '/tmp', session }
+}
+
 describe('register_task', () => {
   it('registers a task with no deps — returns taskId and name', async () => {
     const runId = uuidv4()
@@ -21,7 +27,7 @@ describe('register_task', () => {
     const tool = makeRegisterTask(bus, graph, runId)
 
     const result = JSON.parse(
-      await tool({ spec: { name: 'my-task', intent: 'do something' }, dependsOn: [] }, {})
+      await tool({ spec: { name: 'my-task', intent: 'do something' }, dependsOn: [] }, makeCtx(runId))
     )
     expect(result.taskId).toBeDefined()
     expect(result.name).toBe('my-task')
@@ -35,7 +41,7 @@ describe('register_task', () => {
     const tool = makeRegisterTask(bus, graph, runId)
 
     const { taskId } = JSON.parse(
-      await tool({ spec: { name: 'ready-task', intent: 'go' }, dependsOn: [] }, {})
+      await tool({ spec: { name: 'ready-task', intent: 'go' }, dependsOn: [] }, makeCtx(runId))
     )
     expect(graph.get(taskId)?.status).toBe('ready')
   })
@@ -48,10 +54,10 @@ describe('register_task', () => {
     const tool = makeRegisterTask(bus, graph, runId)
 
     const { taskId: aId } = JSON.parse(
-      await tool({ spec: { name: 'dep-a', intent: 'first' }, dependsOn: [] }, {})
+      await tool({ spec: { name: 'dep-a', intent: 'first' }, dependsOn: [] }, makeCtx(runId))
     )
     const { taskId: bId } = JSON.parse(
-      await tool({ spec: { name: 'dep-b', intent: 'second' }, dependsOn: ['dep-a'] }, {})
+      await tool({ spec: { name: 'dep-b', intent: 'second' }, dependsOn: ['dep-a'] }, makeCtx(runId))
     )
     expect(graph.get(aId)?.status).toBe('ready')
     expect(graph.get(bId)?.status).toBe('blocked')
@@ -65,7 +71,7 @@ describe('register_task', () => {
     const tool = makeRegisterTask(bus, graph, runId)
 
     const result = JSON.parse(
-      await tool({ spec: { name: 'orphan', intent: 'x' }, dependsOn: ['nonexistent'] }, {})
+      await tool({ spec: { name: 'orphan', intent: 'x' }, dependsOn: ['nonexistent'] }, makeCtx(runId))
     )
     expect(result.error).toContain('unknown task name')
   })
@@ -77,9 +83,9 @@ describe('register_task', () => {
     const graph = new TaskGraph()
     const tool = makeRegisterTask(bus, graph, runId)
 
-    await tool({ spec: { name: 'dup', intent: 'first' }, dependsOn: [] }, {})
+    await tool({ spec: { name: 'dup', intent: 'first' }, dependsOn: [] }, makeCtx(runId))
     const result = JSON.parse(
-      await tool({ spec: { name: 'dup', intent: 'second' }, dependsOn: [] }, {})
+      await tool({ spec: { name: 'dup', intent: 'second' }, dependsOn: [] }, makeCtx(runId))
     )
     expect(result.error).toContain('duplicate task name')
   })
@@ -94,7 +100,7 @@ describe('register_task', () => {
     bus.on('task:registered', () => events.push('task:registered'))
     bus.on('task:ready', () => events.push('task:ready'))
 
-    await tool({ spec: { name: 'bus-task', intent: 'x' }, dependsOn: [] }, {})
+    await tool({ spec: { name: 'bus-task', intent: 'x' }, dependsOn: [] }, makeCtx(runId))
     expect(events).toContain('task:registered')
     expect(events).toContain('task:ready')
   })
@@ -107,10 +113,10 @@ describe('register_task', () => {
     const tool = makeRegisterTask(bus, graph, runId)
 
     const { taskId: parentId } = JSON.parse(
-      await tool({ spec: { name: 'parent', intent: 'p' }, dependsOn: [] }, {})
+      await tool({ spec: { name: 'parent', intent: 'p' }, dependsOn: [] }, makeCtx(runId))
     )
     const { taskId: childId } = JSON.parse(
-      await tool({ spec: { name: 'child', intent: 'c' }, dependsOn: ['parent'] }, {})
+      await tool({ spec: { name: 'child', intent: 'c' }, dependsOn: ['parent'] }, makeCtx(runId))
     )
     const childNode = graph.get(childId)
     expect(childNode?.dependsOn).toContain(parentId)
@@ -125,7 +131,7 @@ describe('register_task', () => {
     const { getDagTaskById } = await import('../../src/memory/sqlite')
 
     const { taskId } = JSON.parse(
-      await tool({ spec: { name: 'persisted', intent: 'save me' }, dependsOn: [] }, {})
+      await tool({ spec: { name: 'persisted', intent: 'save me' }, dependsOn: [] }, makeCtx(runId))
     )
     const row = getDagTaskById(taskId)
     expect(row).toBeDefined()
@@ -162,7 +168,7 @@ describe('get_task_status', () => {
     const bus2 = new RunBus(runId2)
     const graph2 = new TaskGraph()
     const reg = makeRegisterTask(bus2, graph2, runId2)
-    const { taskId } = JSON.parse(await reg({ spec: { name: 'status-test', intent: 'x' }, dependsOn: [] }, {}))
+    const { taskId } = JSON.parse(await reg({ spec: { name: 'status-test', intent: 'x' }, dependsOn: [] }, makeCtx(runId2)))
 
     const getStatus = makeGetTaskStatus(runId2)
     const result = JSON.parse(await getStatus({ nameOrId: 'status-test' }, {}))
@@ -185,7 +191,7 @@ describe('get_task_result', () => {
     const bus3 = new RunBus(runId3)
     const graph3 = new TaskGraph()
     const reg = makeRegisterTask(bus3, graph3, runId3)
-    await reg({ spec: { name: 'result-test', intent: 'x' }, dependsOn: [] }, {})
+    await reg({ spec: { name: 'result-test', intent: 'x' }, dependsOn: [] }, makeCtx(runId3))
 
     const getResult = makeGetTaskResult(runId3)
     const result = JSON.parse(await getResult({ nameOrId: 'result-test' }, {}))
@@ -198,7 +204,7 @@ describe('get_task_result', () => {
     const bus4 = new RunBus(runId4)
     const graph4 = new TaskGraph()
     const reg = makeRegisterTask(bus4, graph4, runId4)
-    const { taskId } = JSON.parse(await reg({ spec: { name: 'done-task', intent: 'x' }, dependsOn: [] }, {}))
+    const { taskId } = JSON.parse(await reg({ spec: { name: 'done-task', intent: 'x' }, dependsOn: [] }, makeCtx(runId4)))
 
     const { updateDagTaskStatus: upd } = await import('../../src/memory/sqlite')
     upd(taskId, 'completed', { diff: '+ foo', summary: 'done!' })
@@ -218,8 +224,8 @@ describe('get_run_graph', () => {
     const bus5 = new RunBus(runId5)
     const graph5 = new TaskGraph()
     const reg = makeRegisterTask(bus5, graph5, runId5)
-    await reg({ spec: { name: 'graph-a', intent: 'x' }, dependsOn: [] }, {})
-    await reg({ spec: { name: 'graph-b', intent: 'y' }, dependsOn: [] }, {})
+    await reg({ spec: { name: 'graph-a', intent: 'x' }, dependsOn: [] }, makeCtx(runId5))
+    await reg({ spec: { name: 'graph-b', intent: 'y' }, dependsOn: [] }, makeCtx(runId5))
 
     const getGraph = makeGetRunGraph(runId5)
     const result = JSON.parse(await getGraph({}, {}))
