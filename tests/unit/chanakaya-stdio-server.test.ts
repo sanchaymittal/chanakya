@@ -59,6 +59,17 @@ vi.mock('../../src/runtime/tool-registry', () => ({
   },
 }))
 
+vi.mock('../../src/agents/catalog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/agents/catalog')>()
+  return {
+    ...actual,
+    selectAgent: vi.fn().mockImplementation(async () => {
+      const { GeminiAgent } = await import('../../src/agents/gemini-agent')
+      return new GeminiAgent()
+    }),
+  }
+})
+
 
 describe('ChanakayaStdioServer', () => {
   let server: ChanakayaStdioServer
