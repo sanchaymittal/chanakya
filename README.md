@@ -113,6 +113,7 @@ See [docs/observability.md](./docs/observability.md) for full setup and cost tra
 - [Architecture](./docs/architecture.md)
 - [MCP Server](./docs/mcp-server.md)
 - [Observability](./docs/observability.md)
+- [Adding an Agent](./docs/adding-an-agent.md)
 
 ---
 

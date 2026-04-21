@@ -1,0 +1,136 @@
+import { loadRegistry } from './registry'
+import type { AgentConfig } from './registry'
+import { SCORERS } from './scorers/registry'
+import type { EnrichedModel, ParamScorer, PriorityRule, SelectionCtx } from './scorers/types'
+import { HARD_FILTER_WEIGHT } from './scorers/types'
+import { askExpert } from './router-expert'
+import { hashContext, putDecision, getFreshDecision, type Decision } from './decision-cache'
+import { BlockerError } from './blockers'
+import { getBenches } from '../bench'
+import type { BenchProvider } from '../bench/types'
+import { exec } from 'node:child_process'
+import { loadQuotaCache, getCachedOrProbeQuota } from './quota'
+
+export interface SelectOptions {
+  agents?: AgentConfig[]
+  benchProvider: BenchProvider
+  config: any
+  expertRunner?: any
+}
+
+function runCheck(cmd: string): Promise<boolean> {
+  return new Promise(r => exec(cmd, err => r(!err)))
+}
+
+function scoreModel(m: EnrichedModel, ctx: SelectionCtx, weights: Record<string, number>): number | null {
+  let num = 0, den = 0, hardPass = true
+  for (const s of SCORERS) {
+    const v = s.score(m, ctx)
+    if (v === null) continue
+    if (s.weight === HARD_FILTER_WEIGHT) {
+      if (v < 1) { hardPass = false; break }
+      continue
+    }
+    const w = weights[s.name] ?? s.weight
+    num += v * w
+    den += w
+  }
+  if (!hardPass) return null
+  return den > 0 ? num / den : null
+}
+
+export async function selectModel(
+  input: { intent?: string; effort?: any; constraints?: Record<string, unknown> },
+  opts: SelectOptions,
+): Promise<Decision> {
+  const { benchProvider, config } = opts
+  const agents = opts.agents ?? (await loadRegistry()).agents
+
+  const intents: Record<string, { benchCategories: string[] }> = config.intents ?? {}
+  if (input.intent && !intents[input.intent]) {
+    throw new BlockerError('unknown-intent', { intent: input.intent, known: Object.keys(intents) })
+  }
+
+  const availability = new Map<string, boolean>()
+  for (const a of agents) availability.set(a.name, await runCheck(a.checkAvailable))
+  if (![...availability.values()].some(Boolean)) {
+    throw new BlockerError('no-agents-available', { configured: agents.length })
+  }
+
+  const quotaCache = await loadQuotaCache()
+  const quota = new Map<string, boolean>()
+  for (const a of agents) {
+    const exhausted = await getCachedOrProbeQuota(a, quotaCache)
+    quota.set(a.name, !exhausted)
+  }
+
+  const allModels: EnrichedModel[] = []
+  for (const a of agents) {
+    for (const m of a.models) {
+      allModels.push({
+        agent: a.name, id: m.id, effort: m.effort, intents: m.intents, benchAlias: (m as any).benchAlias,
+        available: availability.get(a.name) ?? false, quotaOk: quota.get(a.name) ?? false,
+        bench: null,
+      })
+    }
+  }
+
+  if (!allModels.some(m => m.available && m.quotaOk)) {
+    throw new BlockerError('all-quota-exhausted', {})
+  }
+
+  const aliases = [...new Set(allModels.map(m => m.benchAlias ?? m.id))]
+  const cache = await getBenches(benchProvider, aliases, (config.cacheTtlDays ?? 7) * 24)
+  for (const m of allModels) m.bench = cache[m.benchAlias ?? m.id] ?? null
+
+  const ctx: SelectionCtx = {
+    intent: input.intent, effort: input.effort, constraints: input.constraints,
+    intentBenchCategories: input.intent ? (intents[input.intent]?.benchCategories ?? []) : [],
+    priorityRules: (config.priority?.rules ?? []) as PriorityRule[],
+  }
+
+  const weights = {
+    effort: config.scorers?.effort?.weight ?? 1,
+    bench: config.scorers?.bench?.weight ?? 2,
+    priority: config.scorers?.priority?.weight ?? 1.5,
+  }
+
+  const scored = allModels
+    .map(m => ({ m, s: scoreModel(m, ctx, weights) }))
+    .filter(x => x.s !== null)
+    .sort((a, b) => (b.s! - a.s!))
+  if (scored.length === 0) {
+    throw new BlockerError('expert-and-deterministic-both-fail', {})
+  }
+
+  const cacheKey = hashContext({
+    intent: input.intent, effort: input.effort,
+    constraints: input.constraints ?? {},
+    agents: agents.map(a => `${a.name}:${a.models.map(m => m.id).sort().join(',')}`).sort(),
+    benchVersions: Object.entries(cache).map(([k, v]) => `${k}@${v.fetchedAt}`).sort(),
+  })
+  const ttl = config.decisionCache?.ttlHours ?? 24
+  if (config.decisionCache?.enabled !== false) {
+    const cached = await getFreshDecision(cacheKey, ttl)
+    if (cached) return cached
+  }
+
+  const topN = scored.slice(0, 5).map(x => x.m)
+  if (config.expertRouter?.enabled !== false) {
+    const d = await askExpert({
+      expert: config.expertRouter, candidates: topN, task: input, runner: opts.expertRunner,
+    })
+    if (d) {
+      await putDecision(cacheKey, d)
+      return d
+    }
+  }
+
+  const top1 = scored[0].m
+  const fallback: Decision = {
+    agent: top1.agent, model: top1.id,
+    reason: 'deterministic-fallback (expert unreachable)',
+    source: 'deterministic-fallback',
+  }
+  return fallback
+}

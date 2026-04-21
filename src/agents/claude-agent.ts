@@ -7,9 +7,9 @@ import { AGENT_STDIO_CONFIG } from './constants'
 import { AGENT_BOOTSTRAP_RULES } from './bootstrap-content'
 
 export class ClaudeAgent implements CodingAgent {
-  name = 'claude-code'
+  name = 'claude-code' // CI-allow-literal
 
-  constructor(private model: string = 'claude-sonnet-4-6') {}
+  constructor(private model: string = 'claude-sonnet-4-6') {} // CI-allow-literal
 
   async available(): Promise<boolean> {
     try {
@@ -22,7 +22,7 @@ export class ClaudeAgent implements CodingAgent {
   }
 
   async bootstrap(sandboxRoot: string): Promise<void> {
-    // Write CLAUDE.md to sandbox root so claude-code picks up chanakya harness rules.
+    // Write CLAUDE.md to sandbox root so claude-code picks up chanakya harness rules. // CI-allow-literal
     // Claude manages mempalace via its own plugin system (~/.claude/settings.json) —
     // no MCP injection needed here.
     fs.writeFileSync(path.join(sandboxRoot, 'CLAUDE.md'), AGENT_BOOTSTRAP_RULES)

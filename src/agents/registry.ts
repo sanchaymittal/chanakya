@@ -2,14 +2,16 @@ import * as fs from 'fs/promises'
 import * as path from 'path'
 import * as os from 'os'
 import { AGENT_CATALOG } from './catalog'
+import { getModelsForAgent } from './models-cache'
+import type { AliasStrategy } from '../bench/resolve'
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
-export type Intent = 'coding' | 'reasoning' | 'reviewing' | 'text' | 'image'
 
 export interface RegistryModelEntry {
   id: string
   effort: Effort
-  intents: Intent[]
+  intents: string[]
+  benchAlias?: string
 }
 
 export interface AgentConfig {
@@ -19,6 +21,7 @@ export interface AgentConfig {
   quotaCheckCmd: string | null
   quotaErrorPattern?: string
   quotaCheckTTLHours?: number
+  aliasStrategy?: AliasStrategy
   authConfig?: {
     envVar: string
     envValue: string
@@ -30,11 +33,16 @@ export interface Registry {
   agents: AgentConfig[]
 }
 
-const MODELS_JSON_PATH = path.join(os.homedir(), '.chanakya', 'models.json')
+function chanakyaHome(): string {
+  return process.env.CHANAKYA_HOME ?? path.join(os.homedir(), '.chanakya')
+}
+
+const MODELS_JSON_PATH = () => path.join(chanakyaHome(), 'models.json')
+const AGENTS_D_PATH = () => path.join(chanakyaHome(), 'agents.d')
 
 export const EFFORT_ORDER: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
-function buildDefaults(): Registry {
+async function buildDefaults(): Promise<Registry> {
   const effortMap: Record<string, Effort> = {
     'gemini-3.1-flash-lite-preview': 'low',
     'gemini-3-flash-preview': 'medium',
@@ -50,8 +58,48 @@ function buildDefaults(): Registry {
     'antigravity-gemini-3.1-pro-low': 'medium',
     'antigravity-gemini-3-flash': 'medium',
     'antigravity-gpt-oss-120b': 'high',
+    'anthropic/claude-sonnet-4-5': 'medium',
+    'anthropic/claude-haiku-4-5': 'low',
+    'anthropic/claude-opus-4-1': 'high',
+    'openai/gpt-5': 'high',
+    'google/gemini-3-pro': 'high',
+    'opencode/big-pickle': 'medium',
+    'opencode/claude-3-5-haiku': 'low',
+    'opencode/claude-haiku-4-5': 'low',
+    'opencode/claude-opus-4-1': 'high',
+    'opencode/claude-opus-4-5': 'xhigh',
+    'opencode/claude-opus-4-6': 'xhigh',
+    'opencode/claude-opus-4-7': 'max',
+    'opencode/claude-sonnet-4': 'medium',
+    'opencode/claude-sonnet-4-5': 'medium',
+    'opencode/claude-sonnet-4-6': 'medium',
+    'opencode/gemini-3-flash': 'low',
+    'opencode/gemini-3.1-pro': 'high',
+    'opencode/glm-5': 'medium',
+    'opencode/glm-5.1': 'medium',
+    'opencode/gpt-5': 'high',
+    'opencode/gpt-5-codex': 'high',
+    'opencode/gpt-5-nano': 'low',
+    'opencode/gpt-5.1': 'high',
+    'opencode/gpt-5.1-codex': 'high',
+    'opencode/gpt-5.1-codex-max': 'max',
+    'opencode/gpt-5.1-codex-mini': 'medium',
+    'opencode/gpt-5.2': 'xhigh',
+    'opencode/gpt-5.2-codex': 'xhigh',
+    'opencode/gpt-5.3-codex': 'max',
+    'opencode/gpt-5.3-codex-spark': 'max',
+    'opencode/gpt-5.4': 'max',
+    'opencode/gpt-5.4-mini': 'medium',
+    'opencode/gpt-5.4-nano': 'low',
+    'opencode/gpt-5.4-pro': 'max',
+    'opencode/kimi-k2.5': 'medium',
+    'opencode/minimax-m2.5': 'medium',
+    'opencode/minimax-m2.5-free': 'low',
+    'opencode/nemotron-3-super-free': 'low',
+    'opencode/qwen3.5-plus': 'medium',
+    'opencode/qwen3.6-plus': 'medium',
   }
-  const intentMap: Record<string, Intent[]> = {
+  const intentMap: Record<string, string[]> = {
     'gemini-3.1-flash-lite-preview': ['coding'],
     'gemini-3-flash-preview': ['coding', 'reviewing'],
     'gemini-3.1-pro-preview': ['coding', 'reasoning', 'reviewing'],
@@ -66,34 +114,99 @@ function buildDefaults(): Registry {
     'antigravity-gemini-3.1-pro-low': ['coding', 'reasoning'],
     'antigravity-gemini-3-flash': ['coding'],
     'antigravity-gpt-oss-120b': ['coding', 'text'],
+    'anthropic/claude-sonnet-4-5': ['coding', 'reviewing', 'reasoning', 'text'],
+    'anthropic/claude-haiku-4-5': ['coding', 'reviewing', 'text'],
+    'anthropic/claude-opus-4-1': ['coding', 'reviewing', 'reasoning', 'text'],
+    'openai/gpt-5': ['coding', 'reviewing', 'reasoning', 'text'],
+    'google/gemini-3-pro': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/big-pickle': ['coding'],
+    'opencode/claude-3-5-haiku': ['coding', 'reviewing', 'text'],
+    'opencode/claude-haiku-4-5': ['coding', 'reviewing', 'text'],
+    'opencode/claude-opus-4-1': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/claude-opus-4-5': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/claude-opus-4-6': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/claude-opus-4-7': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/claude-sonnet-4': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/claude-sonnet-4-5': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/claude-sonnet-4-6': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gemini-3-flash': ['coding'],
+    'opencode/gemini-3.1-pro': ['coding', 'reviewing', 'reasoning'],
+    'opencode/glm-5': ['coding', 'text'],
+    'opencode/glm-5.1': ['coding', 'text'],
+    'opencode/gpt-5': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gpt-5-codex': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gpt-5-nano': ['coding', 'text'],
+    'opencode/gpt-5.1': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gpt-5.1-codex': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gpt-5.1-codex-max': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gpt-5.1-codex-mini': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gpt-5.2': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gpt-5.2-codex': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gpt-5.3-codex': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gpt-5.3-codex-spark': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gpt-5.4': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gpt-5.4-mini': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gpt-5.4-nano': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/gpt-5.4-pro': ['coding', 'reviewing', 'reasoning', 'text'],
+    'opencode/kimi-k2.5': ['coding', 'text'],
+    'opencode/minimax-m2.5': ['coding', 'text'],
+    'opencode/minimax-m2.5-free': ['coding', 'text'],
+    'opencode/nemotron-3-super-free': ['coding', 'text'],
+    'opencode/qwen3.5-plus': ['coding', 'text'],
+    'opencode/qwen3.6-plus': ['coding', 'text'],
   }
 
-  return {
-    agents: AGENT_CATALOG.map((entry) => ({
+  const agents: AgentConfig[] = []
+  for (const entry of AGENT_CATALOG) {
+    // Static list when provided; dynamic cached fetch when entry.models is undefined.
+    const sourceModels = entry.models ?? (await getModelsForAgent(entry.name))
+    agents.push({
       name: entry.name,
       cli: entry.cli,
       checkAvailable: entry.name === 'antigravity' ? 'ag chat --help' : entry.checkAvailable,
       quotaCheckCmd: entry.checkQuota,
       quotaErrorPattern: entry.checkQuota ? 'quota|TerminalQuotaError|RESOURCE_EXHAUSTED' : undefined,
       quotaCheckTTLHours: entry.checkQuota ? 6 : undefined,
-      models: entry.models.map((m) => ({
+      models: sourceModels.map((m) => ({
         id: m.id,
         effort: effortMap[m.id] ?? 'medium',
         intents: intentMap[m.id] ?? ['coding'],
       })),
-    })),
+    })
+  }
+  return { agents }
+}
+
+async function loadDropIns(): Promise<AgentConfig[]> {
+  const dir = AGENTS_D_PATH()
+  try {
+    const names = await fs.readdir(dir)
+    const out: AgentConfig[] = []
+    for (const n of names.filter(n => n.endsWith('.json'))) {
+      const raw = await fs.readFile(path.join(dir, n), 'utf-8')
+      out.push(JSON.parse(raw) as AgentConfig)
+    }
+    return out
+  } catch (err: any) {
+    if (err?.code === 'ENOENT') return []
+    throw err
   }
 }
 
 export async function loadRegistry(): Promise<Registry> {
+  const seedPath = path.join(process.cwd(), 'config/default-registry.json')
+  let base: Registry
   try {
-    const raw = await fs.readFile(MODELS_JSON_PATH, 'utf-8')
-    return JSON.parse(raw) as Registry
+    const raw = await fs.readFile(seedPath, 'utf-8')
+    base = JSON.parse(raw) as Registry
   } catch (err: any) {
     if (err?.code !== 'ENOENT') throw err
-    const defaults = buildDefaults()
-    await fs.mkdir(path.dirname(MODELS_JSON_PATH), { recursive: true })
-    await fs.writeFile(MODELS_JSON_PATH, JSON.stringify(defaults, null, 2), 'utf-8')
-    return defaults
+    base = await buildDefaults()
   }
+  if (!base.agents.length) base = await buildDefaults()
+
+  const dropIns = await loadDropIns()
+  const byName = new Map(base.agents.map(a => [a.name, a]))
+  for (const d of dropIns) byName.set(d.name, d)  // drop-in wins
+  return { agents: [...byName.values()] }
 }
