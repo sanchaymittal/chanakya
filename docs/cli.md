@@ -8,7 +8,7 @@ Execute a single intent. Spawns one agent in an isolated worktree.
 chanakya run "add pagination to GET /api/posts"
 chanakya run "fix the null pointer in UserService.getById" --skip-review
 chanakya run "migrate auth tokens to httpOnly cookies" --agent gemini
-chanakya run "refactor payment module" --agent claude-code --model claude-opus-4-6
+chanakya run "refactor payment module" --agent antigravity
 ```
 
 **Options:**
@@ -16,8 +16,19 @@ chanakya run "refactor payment module" --agent claude-code --model claude-opus-4
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
 | `--skip-review` | bool | false | Skip review phase after execution |
-| `--agent` | string | auto | Agent: `gemini`, `claude-code`, `auto` |
+| `--agent` | string | auto | Agent: `gemini`, `antigravity`, `opencode`, `auto`. `claude-code` is currently unsupported — see below. |
 | `--model` | string | — | Override model for selected agent |
+
+### `--agent claude-code` — unsupported
+
+Passing `--agent claude-code` exits with an error. The adapter code is preserved but the run path is broken in Claude CLI 2.1.x: Claude silently marks chanakya's `StreamableHTTPServerTransport` MCP server as `status:"failed"` and never issues any JSON-RPC request to it. The run emits only an `agent_started` event and terminates in ~9 seconds with a `partial` status (0/1 tasks).
+
+- Reproduced with `mcp-remote` bridge transport (adapter default) and with Claude's native `{"type":"http","url":"..."}` config, including with `--strict-mcp-config`.
+- A standalone MCP server (curl-verified responding correctly) received zero requests from Claude in a 15-second probe.
+- Claude `--debug mcp` writes nothing to stderr, so the harness can't surface the error.
+- Reference failure run: `aafcba11-605e-4592-95d8-6c2e2480f498` (events file contains only the initial `agent_started` line).
+
+Until the upstream CLI ships a fix — or chanakya's MCP server gains an SSE fallback — use `--agent gemini`, `--agent antigravity`, or `--agent opencode`.
 
 **Output:**
 - Run ID (use for `status`, `tokens`, `replay`)
