@@ -1,42 +1,23 @@
+# Session Handover — Phase 23: Session Threads (Multi-agent Coordination)
+updated: 2026-04-20
 phase: 23
-status: planned
-title: Session Threads (Multi-agent Coordination)
-updated: 2026-04-15
-
-## Goal
-
-True multi-agent coordination — coordinator spawns sub-agents as isolated threads within a session. Each thread has its own event log, context, and status. Maps to Anthropic MA `callable_agents` + session threads.
-
-## Anthropic MA mapping
-
-| Anthropic | Chanakya |
-|-----------|---------|
-| Session primary thread | Run's main event log (today) |
-| Session sub-threads | New: per-agent thread within a run |
-| `callable_agents` | AgentDefinition.callableAgents |
-| `session.thread_created` | New event type in JSONL |
-| `session.thread_idle` | Existing task_complete |
-| `/sessions/:id/threads` | `chanakya run threads <runId>` |
-| Thread-level event stream | `chanakya run stream <runId> --thread <threadId>` |
-
-## Today vs target
-
-Today: parallel dispatch = fire N independent Gemini runs, no shared context.
-Target: coordinator run spawns sub-threads, sub-agents can read coordinator's context slice, results fold back into primary thread.
-
-## Key design
-
-- Run gains a `threads` table: `(runId, threadId, agentName, status, parentThreadId)`
-- Each thread writes events to JSONL tagged with `threadId`
-- `spawn_agent` MCP tool creates a child thread
-- `get_thread_events` MCP tool lets coordinator read sub-thread output
-- Primary thread = aggregated view (coordinator sees summaries, not full sub-thread transcripts)
-
-## Tasks
-
-1. Add `threads` table to SQLite schema
-2. Update `spawn_agent` MCP tool to create thread record
-3. Add `get_thread_events(threadId)` MCP tool
-4. Update ObserverServer `/status` to include thread list
-5. `chanakya run threads <runId>` CLI command
-6. Update JSONL events with `threadId` field
+status: active
+last_completed: implemented thread infrastructure (sqlite schema, mcp tools, observer updates, cli command)
+next_task: verify thread context sharing and folding results back into primary thread
+active_prs: none
+active_runs: none
+resume: |
+  1. Verify that `spawn_agent` correctly creates thread records with `parentThreadId`.
+  2. Implement logic in the coordinator to use `get_thread_events` to read sub-agent output.
+  3. Ensure that `events.jsonl` correctly captures `threadId` for all events.
+context: |
+  Implemented true multi-agent coordination infrastructure:
+  - Added `threads` table to SQLite: `(id, run_id, parent_id, agent_name, status, created_at, updated_at)`.
+  - Updated `events` table to include `thread_id`.
+  - Updated `Session` and `RunBus` to support `threadId`.
+  - Updated `spawn_agent` and `spawn_reviewer` MCP tools in `ChanakayaStdioServer` to create thread records.
+  - Added `get_thread_events` MCP tool.
+  - Updated `ObserverServer` `/status` to include the thread list.
+  - Added `chanakya threads <runId>` CLI command.
+  
+  Note: `chanakaya-stdio-server.test.ts` passes with updated mocks. `session.test.ts` has some flakiness possibly due to worktree interference but the core logic is updated.

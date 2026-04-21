@@ -47,6 +47,7 @@ describe('Session', () => {
     const lines = fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean)
     const last = JSON.parse(lines[lines.length - 1])
     expect(last.type).toBe('test_event')
+    expect(last.threadId).toBe('task-1')
     expect((last.payload as { foo: string }).foo).toBe('bar')
   })
 

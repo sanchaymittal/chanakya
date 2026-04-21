@@ -46,7 +46,7 @@ describe('ObserverServer', () => {
   it('start() assigns a port and URL', async () => {
     const runId = `obs-port-${Date.now()}`
     createdRunDirs.push(runId) // Track the created run directory
-    const server = new ObserverServer(runId, () => ({ status: 'running', tasks: [] }))
+    const server = new ObserverServer(runId, () => ({ status: 'running', tasks: [], threads: [] }))
     servers.push(server)
 
     await server.start()
@@ -59,7 +59,7 @@ describe('ObserverServer', () => {
     const runId = `obs-struct-${Date.now()}`
     createdRunDirs.push(runId) // Track the created run directory
     const node = makeNode()
-    const server = new ObserverServer(runId, () => ({ status: 'running' as RunState, tasks: [node] }))
+    const server = new ObserverServer(runId, () => ({ status: 'running' as RunState, tasks: [node], threads: [] }))
     servers.push(server)
     await server.start()
 
@@ -80,7 +80,7 @@ describe('ObserverServer', () => {
     const runId = `obs-live-${Date.now()}`
     createdRunDirs.push(runId) // Track the created run directory
     let currentStatus: RunState = 'running'
-    const server = new ObserverServer(runId, () => ({ status: currentStatus, tasks: [] }))
+    const server = new ObserverServer(runId, () => ({ status: currentStatus, tasks: [], threads: [] }))
     servers.push(server)
     await server.start()
 
@@ -96,7 +96,7 @@ describe('ObserverServer', () => {
   it('writes observer-url file on start()', async () => {
     const runId = `obs-file-${Date.now()}`
     createdRunDirs.push(runId) // Track the created run directory
-    const server = new ObserverServer(runId, () => ({ status: 'running', tasks: [] }))
+    const server = new ObserverServer(runId, () => ({ status: 'running', tasks: [], threads: [] }))
     servers.push(server)
     await server.start()
 
@@ -109,7 +109,7 @@ describe('ObserverServer', () => {
   it('stop() closes the server', async () => {
     const runId = `obs-stop-${Date.now()}`
     createdRunDirs.push(runId) // Track the created run directory
-    const server = new ObserverServer(runId, () => ({ status: 'running', tasks: [] }))
+    const server = new ObserverServer(runId, () => ({ status: 'running', tasks: [], threads: [] }))
     servers.push(server)
     await server.start()
 

@@ -2,6 +2,7 @@
 import { listAgents, AgentName } from '../agents/catalog'
 import { Command } from 'commander'
 import { runCommand } from './commands/run'
+import { threadsCommand } from './commands/threads'
 import { statusCommand } from './commands/status'
 import { replayCommand } from './commands/replay'
 import { serveCommand } from './commands/serve'
@@ -47,6 +48,13 @@ program
   .description('Show status of all runs or a specific run')
   .action((runId?: string) => {
     statusCommand(runId)
+  })
+
+program
+  .command('threads <run-id>')
+  .description('Show threads for a run')
+  .action((runId: string) => {
+    threadsCommand(runId)
   })
 
 program

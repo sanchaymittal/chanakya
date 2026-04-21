@@ -5,6 +5,7 @@ const EVENTS_DIR = path.resolve('.chanakya/events')
 
 export interface SessionEvent {
   runId: string
+  threadId: string
   taskId: string
   type: string
   payload: unknown
@@ -13,6 +14,7 @@ export interface SessionEvent {
 
 export class Session {
   readonly sessionId: string
+  readonly threadId: string
 
   private _complete = false
   private _summary = ''
@@ -23,6 +25,7 @@ export class Session {
     readonly runId: string,
     readonly taskId: string
   ) {
+    this.threadId = taskId
     this.sessionId = `${runId}:${taskId}`
   }
 
@@ -31,6 +34,7 @@ export class Session {
       fs.mkdirSync(EVENTS_DIR, { recursive: true })
       const event: SessionEvent = {
         runId: this.runId,
+        threadId: this.threadId,
         taskId: this.taskId,
         type,
         payload,

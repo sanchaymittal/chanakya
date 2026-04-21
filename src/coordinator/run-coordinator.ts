@@ -1,7 +1,7 @@
 // src/coordinator/run-coordinator.ts
 import { v4 as uuidv4 } from 'uuid'
 import { execFileSync } from 'child_process'
-import { createRun } from '../memory/sqlite'
+import { createRun, createThread, updateThreadStatus, getRunThreads, insertDagTask, updateDagTaskStatus, getDagTasksByRun } from '../memory/sqlite'
 import { Sandbox } from '../runtime/sandbox'
 import { Session } from '../runtime/session'
 import { ToolRegistry } from '../runtime/tool-registry'
@@ -10,11 +10,6 @@ import { RunBus } from '../runtime/run-bus'
 import { TaskGraph } from '../runtime/task-graph'
 import { ObserverServer } from '../runtime/observer-server'
 import { selectAgent } from '../agents/catalog'
-import {
-  insertDagTask,
-  updateDagTaskStatus,
-  getDagTasksByRun,
-} from '../memory/sqlite'
 import type { WorkOutput } from '../types/artifacts'
 import type { TaskNode, ContextPacket, RunState } from '../types/task'
 import type { AgentName } from '../agents/catalog'
@@ -56,6 +51,7 @@ export class RunCoordinator {
     this._observer = new ObserverServer(this._runId, () => ({
       status: this._runState,
       tasks: this._graph.allNodes(),
+      threads: getRunThreads(this._runId),
     }))
     await this._observer.start()
 
@@ -64,6 +60,7 @@ export class RunCoordinator {
     // Register root task directly (no tool call — coordinator owns root)
     const rootTaskId = uuidv4()
     const rootSpec = { name: 'root', intent: opts.intent }
+    createThread(rootTaskId, this._runId, null, 'coordinator')
     this._graph.add(rootTaskId, rootSpec, [])
     insertDagTask(this._graph.get(rootTaskId)!, this._runId)
     this._graph.transition(rootTaskId, 'ready')
@@ -160,6 +157,7 @@ export class RunCoordinator {
 
     this._graph.transition(task.taskId, 'running')
     updateDagTaskStatus(task.taskId, 'running')
+    updateThreadStatus(task.taskId, 'running')
     this._bus.emitTask('task:running', task.taskId)
 
     const harness = new Harness()
@@ -207,6 +205,7 @@ export class RunCoordinator {
       diff: task.diff,
       summary: task.summary,
     })
+    updateThreadStatus(taskId, 'completed')
 
     // Unblock newly-ready tasks
     for (const t of this._graph.allNodes()) {
@@ -233,6 +232,7 @@ export class RunCoordinator {
 
     this._graph.transition(taskId, 'failed')
     updateDagTaskStatus(taskId, 'failed', { failureReason: reason })
+    updateThreadStatus(taskId, 'failed')
 
     // Cascade failure to all dependents
     for (const dependent of this._graph.dependentsOf(taskId)) {
