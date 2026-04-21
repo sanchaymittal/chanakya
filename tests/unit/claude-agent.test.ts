@@ -2,7 +2,6 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { execSync } from 'child_process'
 import { ClaudeAgent } from '../../src/agents/claude-agent'
 
 vi.mock('child_process', async (importOriginal) => {
@@ -28,20 +27,20 @@ describe('ClaudeAgent', () => {
   })
 
   describe('available()', () => {
-    it('returns true when `which claude` exits cleanly', async () => {
-      const cp = await import('child_process')
-      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('/usr/local/bin/claude'))
-
+    // Regression guard: claude-code sub-agent is currently unsupported because Claude CLI 2.1.x
+    // silently fails to connect to chanakya's StreamableHTTPServerTransport MCP server. Until the
+    // upstream CLI ships a fix, `available()` must return false regardless of whether the `claude`
+    // binary is on PATH, so the `auto` agent selector never routes a run here.
+    // See docs/cli.md "--agent claude-code — unsupported" and failure run aafcba11-605e-4592-95d8-6c2e2480f498.
+    it('returns false unconditionally (unsupported sub-agent path)', async () => {
       const agent = new ClaudeAgent()
       const result = await agent.available()
-      expect(result).toBe(true)
+      expect(result).toBe(false)
     })
 
-    it('returns false when `which claude` throws (claude not installed)', async () => {
+    it('returns false even when `which claude` would succeed (binary present)', async () => {
       const cp = await import('child_process')
-      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => {
-        throw new Error('command not found: claude')
-      })
+      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('/usr/local/bin/claude'))
 
       const agent = new ClaudeAgent()
       const result = await agent.available()

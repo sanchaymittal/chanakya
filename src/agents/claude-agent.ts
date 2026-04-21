@@ -12,13 +12,14 @@ export class ClaudeAgent implements CodingAgent {
   constructor(private model: string = 'claude-sonnet-4-6') {} // CI-allow-literal
 
   async available(): Promise<boolean> {
-    try {
-      execSync('which claude', { stdio: 'pipe' })
-      return true
-    } catch (error) {
-      console.error('Claude agent not available:', error)
-      return false
-    }
+    // Temporarily returns false: the claude-code sub-agent path is broken in Claude CLI 2.1.x. // CI-allow-literal
+    // Claude silently marks chanakya's StreamableHTTPServerTransport MCP server as status:"failed",
+    // no tool calls fire, and the run exits within ~9s with only an agent_started event.
+    // Reproduced via isolated probe: native http config + --strict-mcp-config + curl-verified MCP server
+    // resulted in zero MCP requests from Claude. See docs/cli.md for full diagnosis.
+    // Returning false here keeps the `auto` agent selector from picking claude-code until the
+    // upstream CLI ships a fix (or chanakya's MCP server adds an SSE fallback path).
+    return false
   }
 
   async bootstrap(sandboxRoot: string): Promise<void> {
