@@ -93,15 +93,15 @@ const CONTEXT: ContextPacket = {
 // ---------------------------------------------------------------------------
 
 describe('Harness one-shot success guard', () => {
-  it('returns partial when one-shot agent exits cleanly with empty stdout and no tool activity', async () => {
+  it('returns failure when one-shot agent exits cleanly with empty stdout and no tool activity', async () => {
     const harness = new Harness()
     const session = makeSessionWithEvents([]) // no tool_call events
     const agent = makeOneShotAgent('') // empty stdout
 
     const result = await harness.run(agent, makeToolSet(), session, makeSandbox(), CONTEXT, 5000)
 
-    expect(result.status).toBe('partial')
-    expect(result.summary).toBe('agent exited cleanly with no output or tool activity')
+    expect(result.status).toBe('failure')
+    expect(result.summary).toBe('one-shot agent exited without output or tool activity — no evidence of work')
   })
 
   it('returns success when one-shot agent exits with non-empty stdout', async () => {
@@ -132,14 +132,14 @@ describe('Harness one-shot success guard', () => {
     expect(result.status).toBe('success')
   })
 
-  it('partial result has explicit summary text for caller diagnostics', async () => {
+  it('failure result has explicit summary text for caller diagnostics', async () => {
     const harness = new Harness()
     const session = makeSessionWithEvents([])
     const agent = makeOneShotAgent('') // whitespace-only is also empty
 
     const result = await harness.run(agent, makeToolSet(), session, makeSandbox(), CONTEXT, 5000)
 
-    expect(result.status).toBe('partial')
-    expect(result.summary).toMatch(/no output or tool activity/)
+    expect(result.status).toBe('failure')
+    expect(result.summary).toMatch(/no evidence of work/)
   })
 })
