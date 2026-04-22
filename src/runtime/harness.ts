@@ -129,10 +129,10 @@ export class Harness {
         const stdout = Buffer.concat(outChunks).toString('utf8').trim()
         const hasToolActivity = session.events().some(e => e.type === 'tool_call')
         if (stdout.length === 0 && !hasToolActivity) {
-          session.append('run_complete', { status: 'partial', ts: new Date().toISOString() })
+          session.append('run_complete', { status: 'failure', ts: new Date().toISOString() })
           return {
-            status: 'partial',
-            summary: 'agent exited cleanly with no output or tool activity',
+            status: 'failure',
+            summary: 'one-shot agent exited without output or tool activity — no evidence of work',
             artifacts: [],
           }
         }
