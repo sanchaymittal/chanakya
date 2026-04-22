@@ -125,7 +125,7 @@ export class Harness {
         // task_complete via MCP. Require at least one signal of real activity before marking
         // success: non-empty stdout OR at least one tool_call event recorded in the session.
         // If neither is present the agent exited immediately without doing any work (false
-        // success) and we mark the run as partial so the caller can retry.
+        // success) and we mark the run as failure — empty stdout + no tool activity means no work was done.
         const stdout = Buffer.concat(outChunks).toString('utf8').trim()
         const hasToolActivity = session.events().some(e => e.type === 'tool_call')
         if (stdout.length === 0 && !hasToolActivity) {
