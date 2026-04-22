@@ -49,11 +49,14 @@ function makeFakeSandbox(): Sandbox {
 function makeTestSession(): Session {
   return {
     sessionId: 'test-session-id',
+    runId: 'test-run-id',
+    taskId: 'test-task-id',
     append: vi.fn(),
     isComplete: vi.fn(() => false),
     isFailed: vi.fn(() => false),
     failureReason: '',
     completionSummary: '',
+    events: vi.fn(() => []),
   } as unknown as Session
 }
 

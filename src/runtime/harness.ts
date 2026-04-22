@@ -56,17 +56,15 @@ export class Harness {
       throw err
     }
 
+    // Always create the stderr.log file so tooling can rely on its presence,
+    // even when the agent writes nothing to stderr.
+    const runDir = path.resolve('.chanakya/runs', session.runId)
+    fs.mkdirSync(runDir, { recursive: true })
+    const stderrStream = fs.createWriteStream(path.join(runDir, 'stderr.log'), { flags: 'a' })
+
     const errChunks: Buffer[] = []
-    let stderrStream: import('fs').WriteStream | null = null
     proc.stderr?.on('data', (chunk: Buffer) => {
       errChunks.push(chunk)
-      // Lazily open a WriteStream on the first stderr chunk so every byte is
-      // persisted to disk even when the agent crashes before _waitForSignal.
-      if (stderrStream === null) {
-        const runDir = path.resolve('.chanakya/runs', session.runId)
-        fs.mkdirSync(runDir, { recursive: true })
-        stderrStream = fs.createWriteStream(path.join(runDir, 'stderr.log'), { flags: 'a' })
-      }
       stderrStream.write(chunk)
     })
 
@@ -77,12 +75,10 @@ export class Harness {
 
     const { reason } = await this._waitForSignal(session, proc, timeoutMs)
 
-    // Flush and close the stderr log stream (if any stderr was written).
-    if (stderrStream !== null) {
-      await new Promise<void>((resolve) => {
-        stderrStream!.end(resolve)
-      })
-    }
+    // Flush and close the stderr log stream.
+    await new Promise<void>((resolve) => {
+      stderrStream.end(resolve)
+    })
 
     // Capture and store token usage (best-effort — never throws)
     // Note: Gemini CLI in agent mode does not emit token stats; parseGeminiTokens returns zeros.
@@ -111,6 +107,19 @@ export class Harness {
     try { proc.kill('SIGTERM') } catch { /* already gone */ }
 
     if (reason === 'timeout' && !session.isComplete()) {
+      if (agent.isOneShot?.()) {
+        // For one-shot agents that hang past the timeout, check whether any real
+        // work was observed. If no tool_call events fired, nothing was done.
+        const hasToolActivity = session.events().some(e => e.type === 'tool_call')
+        if (!hasToolActivity) {
+          session.append('run_complete', { status: 'failure', ts: new Date().toISOString() })
+          return {
+            status: 'failure',
+            summary: `Agent timed out with no tool activity — no work was done`,
+            artifacts: [],
+          }
+        }
+      }
       const stderr = truncateWithEllipsis(Buffer.concat(errChunks).toString('utf8'), 500)
       return {
         status: 'failure',

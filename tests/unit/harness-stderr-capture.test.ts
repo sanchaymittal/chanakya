@@ -125,7 +125,7 @@ describe('Harness stderr capture to disk', () => {
     expect(logContents).toBe(expectedStderr)
   })
 
-  it('does not create stderr.log when agent writes nothing to stderr', async () => {
+  it('creates an empty stderr.log when agent writes nothing to stderr', async () => {
     const runId = 'test-run-no-stderr-02'
     const taskId = 'test-task-02'
 
@@ -162,8 +162,10 @@ describe('Harness stderr capture to disk', () => {
     )
 
     const stderrLogPath = path.join(tmpDir, '.chanakya', 'runs', runId, 'stderr.log')
-    // No stderr → file should not be created at all.
-    expect(fs.existsSync(stderrLogPath)).toBe(false)
+    // stderr.log is always created so tooling can rely on its presence.
+    expect(fs.existsSync(stderrLogPath), `stderr.log not found at ${stderrLogPath}`).toBe(true)
+    // When no stderr was produced, the file should be empty.
+    expect(fs.readFileSync(stderrLogPath, 'utf8')).toBe('')
   })
 
   it('includes stderr text in the failure summary', async () => {
