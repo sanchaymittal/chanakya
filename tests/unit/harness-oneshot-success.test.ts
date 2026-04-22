@@ -2,6 +2,7 @@
  * Tests for the one-shot adapter success/partial branch in harness.ts.
  * One-shot agents (e.g. antigravity) never call task_complete via MCP.
  * Harness must require non-empty stdout OR a tool_call event before marking success.
+ * Also covers the timeout-with-no-tool-activity path (Task B).
  */
 import { describe, it, expect } from 'vitest'
 import { Harness } from '../../src/runtime/harness'
@@ -19,6 +20,26 @@ import * as os from 'os'
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * One-shot agent whose process never exits (simulates a hang).
+ * Used to exercise the timeout code path.
+ */
+function makeHangingOneShotAgent(): CodingAgent {
+  return {
+    name: 'hanging-oneshot',
+    available: async () => true,
+    isOneShot: () => true,
+    bootstrap: async () => {},
+    start: async () => {
+      const proc = new EventEmitter() as any
+      proc.stderr = new EventEmitter()
+      proc.stdout = new EventEmitter()
+      proc.kill = () => {} // swallow SIGTERM; process never exits on its own
+      return proc
+    },
+  }
+}
 
 function makeOneShotAgent(stdout: string, exitCode = 0): CodingAgent {
   return {
@@ -141,5 +162,45 @@ describe('Harness one-shot success guard', () => {
 
     expect(result.status).toBe('failure')
     expect(result.summary).toMatch(/no evidence of work/)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Timeout path: one-shot agent with no tool activity
+// ---------------------------------------------------------------------------
+
+describe('Harness one-shot timeout guard', () => {
+  it('returns failure with "no tool activity" summary when one-shot agent hangs past timeout with no tool_call events', async () => {
+    const harness = new Harness()
+    // No tool_call events in session — agent started but did nothing observable.
+    const session = makeSessionWithEvents([])
+    const agent = makeHangingOneShotAgent()
+
+    // Short timeout so the test runs quickly.
+    const result = await harness.run(agent, makeToolSet(), session, makeSandbox(), CONTEXT, 300)
+
+    expect(result.status).toBe('failure')
+    expect(result.summary).toMatch(/no tool activity/)
+    expect(result.summary).toMatch(/no work was done/)
+  })
+
+  it('falls through to generic timeout summary when one-shot agent hangs but had partial tool activity', async () => {
+    const toolCallEvent: SessionEvent = {
+      runId: 'test-oneshot',
+      taskId: 'task-1',
+      type: 'tool_call',
+      payload: { tool: 'read_file', input: { path: '/tmp/foo' } },
+      ts: new Date().toISOString(),
+    }
+    const harness = new Harness()
+    // Session has a tool_call event — partial work was observed.
+    const session = makeSessionWithEvents([toolCallEvent])
+    const agent = makeHangingOneShotAgent()
+
+    const result = await harness.run(agent, makeToolSet(), session, makeSandbox(), CONTEXT, 300)
+
+    // Partial activity → fall through to generic timeout failure, not the "no tool activity" variant.
+    expect(result.status).toBe('failure')
+    expect(result.summary).toMatch(/timed out after/)
   })
 })
