@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SCORERS } from '../../src/agents/scorers/registry';
+import { SCORERS } from '../../../src/agents/scorers/registry';
 
 describe('scorers registry', () => {
   it('has 5 scorers in correct order', () => {
@@ -7,7 +7,7 @@ describe('scorers registry', () => {
     expect(SCORERS[0].name).toBe('availability');
     expect(SCORERS[1].name).toBe('quota');
     expect(SCORERS[2].name).toBe('effort');
-    expect(SCORERS[3].name).toBe('bench');
+    expect(SCORERS[3].name).toBe('benchScorer');
     expect(SCORERS[4].name).toBe('priority');
   });
 });
