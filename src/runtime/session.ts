@@ -2,7 +2,9 @@ import fs from 'fs'
 import path from 'path'
 import { appendEvent } from '../memory/sqlite'
 
-const EVENTS_DIR = path.resolve('.chanakya/events')
+function eventsDir(): string {
+  return process.env.CHANAKYA_EVENTS_DIR ?? path.resolve('.chanakya/events')
+}
 
 export interface SessionEvent {
   runId: string
@@ -40,7 +42,8 @@ export class Session {
         console.error(`SQLite appendEvent failed for session ${this.sessionId}:`, sqliteError)
       }
 
-      fs.mkdirSync(EVENTS_DIR, { recursive: true })
+      const dir = eventsDir()
+      fs.mkdirSync(dir, { recursive: true })
       const event: SessionEvent = {
         runId: this.runId,
         threadId: this.threadId,
@@ -49,7 +52,7 @@ export class Session {
         payload,
         ts: new Date().toISOString(),
       }
-      const file = path.join(EVENTS_DIR, `${this.runId}.jsonl`)
+      const file = path.join(dir, `${this.runId}.jsonl`)
       fs.appendFileSync(file, JSON.stringify(event) + '\n', 'utf8')
     } catch (error) {
       console.error(`Error appending event to session ${this.sessionId}:`, error)
@@ -70,6 +73,15 @@ export class Session {
   }
 
   isComplete(): boolean {
+    if (this._complete) return true
+    // Check JSONL file for task_complete events written by a subprocess (e.g. stdio MCP server)
+    const evs = this.events()
+    const completed = evs.find(e => e.taskId === this.taskId && e.type === 'task_complete')
+    if (completed) {
+      const payload = completed.payload as { summary?: string } | undefined
+      this._complete = true
+      this._summary = payload?.summary ?? ''
+    }
     return this._complete
   }
 
@@ -86,7 +98,7 @@ export class Session {
   }
 
   events(): SessionEvent[] {
-    const file = path.join(EVENTS_DIR, `${this.runId}.jsonl`)
+    const file = path.join(eventsDir(), `${this.runId}.jsonl`)
     try {
       if (!fs.existsSync(file)) return []
       return fs
