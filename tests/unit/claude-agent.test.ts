@@ -17,30 +17,28 @@ describe('ClaudeAgent', () => {
   describe('constructor', () => {
     it('defaults to claude-sonnet-4-6 model', () => {
       const agent = new ClaudeAgent()
-      expect(agent.name).toBe('claude-code')
+      expect(agent.name).toBe('claude-code') // CI-allow-literal
     })
 
     it('accepts a custom model', () => {
       const agent = new ClaudeAgent('claude-opus-4-6')
-      expect(agent.name).toBe('claude-code')
+      expect(agent.name).toBe('claude-code') // CI-allow-literal
     })
   })
 
   describe('available()', () => {
-    // Regression guard: claude-code sub-agent is currently unsupported because Claude CLI 2.1.x
-    // silently fails to connect to chanakya's StreamableHTTPServerTransport MCP server. Until the
-    // upstream CLI ships a fix, `available()` must return false regardless of whether the `claude`
-    // binary is on PATH, so the `auto` agent selector never routes a run here.
-    // See docs/cli.md "--agent claude-code — unsupported" and failure run aafcba11-605e-4592-95d8-6c2e2480f498.
-    it('returns false unconditionally (unsupported sub-agent path)', async () => {
+    it('returns true when claude binary is on PATH', async () => {
+      const cp = await import('child_process')
+      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('2.1.118 (Claude Code)'))
+
       const agent = new ClaudeAgent()
       const result = await agent.available()
-      expect(result).toBe(false)
+      expect(result).toBe(true)
     })
 
-    it('returns false even when `which claude` would succeed (binary present)', async () => {
+    it('returns false when claude binary is not found', async () => {
       const cp = await import('child_process')
-      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('/usr/local/bin/claude'))
+      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => { throw new Error('command not found') })
 
       const agent = new ClaudeAgent()
       const result = await agent.available()
@@ -65,7 +63,7 @@ describe('ClaudeAgent', () => {
       }
     })
 
-    it('does NOT require ~/.gemini/settings.json — resolves without it', async () => {
+    it('does NOT require ~/.gemini/settings.json -- resolves without it', async () => {
       // Previously bootstrap() threw if ~/.gemini/settings.json had no mempalace.
       // Claude manages mempalace via its own plugin system; no gemini config needed.
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chanakya-claude-test-'))
@@ -95,7 +93,7 @@ describe('ClaudeAgent', () => {
       const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
 
       const agent = new ClaudeAgent()
-      await agent.start('sess-1', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
+      await agent.start('run1:task1', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
 
       const [, args] = spawnSpy.mock.calls[0]
       expect(args).toContain('--verbose')
@@ -106,7 +104,7 @@ describe('ClaudeAgent', () => {
       const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
 
       const agent = new ClaudeAgent()
-      await agent.start('sess-2', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
+      await agent.start('run2:task2', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
 
       const [, args] = spawnSpy.mock.calls[0]
       expect(args).toContain('--output-format')
@@ -118,7 +116,7 @@ describe('ClaudeAgent', () => {
       const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
 
       const agent = new ClaudeAgent()
-      await agent.start('sess-3', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
+      await agent.start('run3:task3', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
 
       const [cmd, args, opts] = spawnSpy.mock.calls[0]
       expect(cmd).toBe('claude')
@@ -127,21 +125,25 @@ describe('ClaudeAgent', () => {
       expect(opts?.cwd).toBe('/tmp/workdir')
     })
 
-    it('passes the mcpUrl to chanakya server in --mcp-config', async () => {
+    it('uses stdio MCP config (node subagent-mcp-stdio.js) -- not an HTTP URL', async () => {
       const cp = await import('child_process')
       const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
 
       const agent = new ClaudeAgent()
-      await agent.start('sess-4', 'http://127.0.0.1:9876', 'do work', '/tmp/workdir')
+      await agent.start('run4:task4', 'http://127.0.0.1:9876', 'do work', '/tmp/workdir')
 
       const [, args] = spawnSpy.mock.calls[0]
       const mcpConfigIdx = args.indexOf('--mcp-config')
       expect(mcpConfigIdx).toBeGreaterThan(-1)
       const mcpConfig = JSON.parse(args[mcpConfigIdx + 1]) as { mcpServers: Record<string, unknown> }
-      expect(mcpConfig.mcpServers['chanakya']).toBeDefined()
-      // mcpUrl must appear in the chanakya server args
-      const chanakyaArgs = (mcpConfig.mcpServers['chanakya'] as { args: string[] }).args
-      expect(chanakyaArgs.join(' ')).toContain('9876')
+      const chanakya = mcpConfig.mcpServers['chanakya'] as { command: string; args: string[]; env: Record<string, string> }
+      expect(chanakya).toBeDefined()
+      // Must use node + stdio server -- not mcp-remote or HTTP
+      expect(chanakya.command).toBe('node')
+      expect(chanakya.args[0]).toContain('subagent-mcp-stdio')
+      // Must pass context via env vars
+      expect(chanakya.env['CHANAKYA_RUN_ID']).toBe('run4')
+      expect(chanakya.env['CHANAKYA_TASK_ID']).toBe('task4')
     })
 
     it('does NOT inject mempalace into --mcp-config (Claude handles it via plugin system)', async () => {
@@ -149,7 +151,7 @@ describe('ClaudeAgent', () => {
       const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
 
       const agent = new ClaudeAgent()
-      await agent.start('sess-5', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
+      await agent.start('run5:task5', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
 
       const [, args] = spawnSpy.mock.calls[0]
       const mcpConfigIdx = args.indexOf('--mcp-config')
@@ -162,7 +164,7 @@ describe('ClaudeAgent', () => {
       const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
 
       const agent = new ClaudeAgent('claude-opus-4-6')
-      await agent.start('sess-6', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
+      await agent.start('run6:task6', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
 
       const [, args] = spawnSpy.mock.calls[0]
       expect(args).toContain('claude-opus-4-6')
