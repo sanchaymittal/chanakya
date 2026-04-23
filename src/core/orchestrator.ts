@@ -47,12 +47,18 @@ export async function run(intent: string, opts: OrchestratorOptions = {}): Promi
     advance('start_execution')
 
     const coordinator = new RunCoordinator()
-    await coordinator.execute({
+    const coordResult = await coordinator.execute({
+      runId,
       intent,
       agent: opts.agent,
       model: opts.model,
       baseBranch: opts.baseBranch,
     })
+
+    if (coordResult.finalStatus === 'failure') {
+      try { advance('fail') } catch { /* already terminal */ }
+      return { runId, finalState: state, status: 'failure', summary: intent }
+    }
 
     // executing → reviewing → approved → merged → learning → completed
     advance('start_review')
@@ -64,7 +70,7 @@ export async function run(intent: string, opts: OrchestratorOptions = {}): Promi
     return {
       runId,
       finalState: state,
-      status: 'success',
+      status: coordResult.finalStatus,
       summary: intent,
     }
   } catch (err) {
