@@ -19,16 +19,13 @@ chanakya run "refactor payment module" --agent antigravity
 | `--agent` | string | auto | Agent: `gemini`, `antigravity`, `opencode`, `auto`. `claude-code` is currently unsupported — see below. |
 | `--model` | string | — | Override model for selected agent |
 
-### `--agent claude-code` — unsupported
+### `--agent claude-code` — stdio MCP transport
 
-Passing `--agent claude-code` exits with an error. The adapter code is preserved but the run path is broken in Claude CLI 2.1.x: Claude silently marks chanakya's `StreamableHTTPServerTransport` MCP server as `status:"failed"` and never issues any JSON-RPC request to it. The run emits only an `agent_started` event and terminates in ~9 seconds with a `partial` status (0/1 tasks).
+`chanakya run --agent claude-code` uses Claude CLI as a sub-agent via a stdio MCP transport.
 
-- Reproduced with `mcp-remote` bridge transport (adapter default) and with Claude's native `{"type":"http","url":"..."}` config, including with `--strict-mcp-config`.
-- A standalone MCP server (curl-verified responding correctly) received zero requests from Claude in a 15-second probe.
-- Claude `--debug mcp` writes nothing to stderr, so the harness can't surface the error.
-- Reference failure run: `aafcba11-605e-4592-95d8-6c2e2480f498` (events file contains only the initial `agent_started` line).
+**How it works:** The harness spawns `subagent-mcp-stdio.js` as a child process. Claude CLI connects to this process via stdio (not HTTP), so the StreamableHTTPServerTransport silently-fails issue in Claude CLI 2.1.x is bypassed entirely. Context (runId, taskId, sandboxRoot) is passed via `CHANAKYA_*` environment variables.
 
-Until the upstream CLI ships a fix — or chanakya's MCP server gains an SSE fallback — use `--agent gemini`, `--agent antigravity`, or `--agent opencode`.
+**Requirements:** `claude` must be on PATH (`claude --version` returns successfully). `available()` returns `false` if the binary is missing.
 
 **Output:**
 - Run ID (use for `status`, `tokens`, `replay`)
