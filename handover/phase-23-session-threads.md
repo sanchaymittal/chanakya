@@ -1,23 +1,20 @@
 # Session Handover — Phase 23: Session Threads (Multi-agent Coordination)
-updated: 2026-04-20
+updated: 2026-04-23
 phase: 23
-status: active
-last_completed: implemented thread infrastructure (sqlite schema, mcp tools, observer updates, cli command)
-next_task: verify thread context sharing and folding results back into primary thread
+status: complete
+last_completed: implemented automatic event folding and context sharing between threaded agents
+next_task: Phase 24 (Session Recovery)
 active_prs: none
 active_runs: none
 resume: |
-  1. Verify that `spawn_agent` correctly creates thread records with `parentThreadId`.
-  2. Implement logic in the coordinator to use `get_thread_events` to read sub-agent output.
-  3. Ensure that `events.jsonl` correctly captures `threadId` for all events.
+  Phase 23 is complete. The infrastructure for hierarchical multi-agent coordination is fully verified.
+  Next session should focus on Phase 24 (Session Recovery) to ensure that runs can be resumed if the orchestrator process crashes.
 context: |
   Implemented true multi-agent coordination infrastructure:
-  - Added `threads` table to SQLite: `(id, run_id, parent_id, agent_name, status, created_at, updated_at)`.
-  - Updated `events` table to include `thread_id`.
-  - Updated `Session` and `RunBus` to support `threadId`.
-  - Updated `spawn_agent` and `spawn_reviewer` MCP tools in `ChanakayaStdioServer` to create thread records.
-  - Added `get_thread_events` MCP tool.
-  - Updated `ObserverServer` `/status` to include the thread list.
-  - Added `chanakya threads <runId>` CLI command.
-  
-  Note: `chanakaya-stdio-server.test.ts` passes with updated mocks. `session.test.ts` has some flakiness possibly due to worktree interference but the core logic is updated.
+  - Updated `Session.ts` to sync all events to SQLite, ensuring cross-agent visibility.
+  - Added `getThread(id)` to SQLite memory layer to track parent/child relationships.
+  - Updated `ContextPacket` to share `parentThreadId` with sub-agents.
+  - Updated `RunCoordinator.ts` to automatically fold sub-task completion/failure results back into the parent thread's events.
+  - Fixed `register_task` tool to correctly record the parent thread ID in the `threads` table.
+  - Fixed `selectAgent` to correctly handle 'auto' and match the updated Phase 32 signature.
+  - Verified with new integration tests in `tests/unit/phase23-threads.test.ts`.
