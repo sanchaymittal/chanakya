@@ -234,7 +234,16 @@ export class ChanakayaStdioServer {
     const sandbox = await Sandbox.create(runId, taskId, baseBranch)
     const session = new Session(runId, taskId)
     const toolset = ToolRegistry.assemble(sandbox, session)
-    const agent = await selectAgent(agentType, model)
+    const agent = await selectAgent(agentType, model, {
+      intent,
+      effort: 'medium',
+      config: {},
+      benchProvider: {
+        name: 'mock',
+        fetchBenches: async () => [],
+        listCategories: async () => []
+      }
+    })
     const harness = new Harness()
     const output = await harness.run(agent, toolset, session, sandbox, {
       runGoal: intent, taskName: name, taskId, taskIntent: intent,

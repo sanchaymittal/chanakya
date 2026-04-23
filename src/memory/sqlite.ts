@@ -5,10 +5,18 @@ import type { RunState } from '../types/state'
 import type { TaskNode, TaskStatus } from '../types/task'
 
 let _db: Database.Database | null = null
+let _currentDbPath: string | null = null
 
 function getDb(): Database.Database {
+  const dbPath = process.env.CHANAKYA_DB_PATH ?? path.resolve('.chanakya/db/chanakya.db')
+  
+  if (_db && _currentDbPath !== dbPath) {
+    _db.close()
+    _db = null
+  }
+
   if (!_db) {
-    const dbPath = process.env.CHANAKYA_DB_PATH ?? path.resolve('.chanakya/db/chanakya.db')
+    _currentDbPath = dbPath
     if (dbPath !== ':memory:') {
       fs.mkdirSync(path.dirname(dbPath), { recursive: true })
     }
@@ -23,6 +31,7 @@ function getDb(): Database.Database {
   }
   return _db
 }
+
 
 function initSchema(db: Database.Database): void {
   db.exec(`
@@ -179,6 +188,10 @@ export function updateThreadStatus(id: string, status: string): void {
   getDb()
     .prepare('UPDATE threads SET status = ?, updated_at = ? WHERE id = ?')
     .run(status, new Date().toISOString(), id)
+}
+
+export function getThread(id: string): any | undefined {
+  return getDb().prepare('SELECT * FROM threads WHERE id = ?').get(id)
 }
 
 export function getRunThreads(runId: string): any[] {

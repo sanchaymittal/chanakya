@@ -1,4 +1,5 @@
 .worktrees/
+.claude/worktrees/
 .chanakya/
 node_modules/
 dist/

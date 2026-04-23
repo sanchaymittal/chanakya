@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid'
-import { insertDagTask, createThread } from '../memory/sqlite'
+import { insertDagTask, createThread, getThread } from '../memory/sqlite'
 import { TaskGraphCycleError, TaskGraphDuplicateNameError } from '../runtime/task-graph'
 import type { ToolFn } from './index'
 import type { RunBus } from '../runtime/run-bus'
@@ -48,8 +48,11 @@ export function makeRegisterTask(bus: RunBus, graph: TaskGraph, runId: string): 
     const node: TaskNode = graph.get(taskId)!
     insertDagTask({ ...node, createdAt: now, updatedAt: now }, runId)
 
-    // Create thread for the task (parentId may be null if parent thread not yet recorded)
-    createThread(taskId, runId, null, spec.agent ?? 'auto')
+    // Create thread for the task (parent_id only if the parent thread actually exists in DB)
+    const parentThreadId = ctx.session?.threadId && getThread(ctx.session.threadId)
+      ? ctx.session.threadId
+      : null
+    createThread(taskId, runId, parentThreadId, spec.agent ?? 'auto')
 
     // Emit registration (SQLite is already consistent)
     bus.emitTask('task:registered', taskId, { name: spec.name })

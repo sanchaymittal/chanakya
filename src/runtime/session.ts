@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { appendEvent } from '../memory/sqlite'
 
 const EVENTS_DIR = path.resolve('.chanakya/events')
 
@@ -31,6 +32,14 @@ export class Session {
 
   append(type: string, payload: unknown): void {
     try {
+      // Sync to SQLite for cross-agent querying
+      try {
+        appendEvent(this.runId, type, payload, this.threadId)
+      } catch (sqliteError) {
+        // Log but don't block the primary JSONL storage if SQLite fails (e.g. in unit tests)
+        console.error(`SQLite appendEvent failed for session ${this.sessionId}:`, sqliteError)
+      }
+
       fs.mkdirSync(EVENTS_DIR, { recursive: true })
       const event: SessionEvent = {
         runId: this.runId,

@@ -240,6 +240,7 @@ describe('get_run_graph', () => {
 describe('session_read', () => {
   it('returns events for a given sessionId', async () => {
     const runId6 = uuidv4()
+    createRun(runId6, 'test-session-read')
     const taskId6 = uuidv4()
     const session6 = new Session(runId6, taskId6)
     session6.append('hello', { msg: 'world' })

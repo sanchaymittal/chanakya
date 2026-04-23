@@ -1,9 +1,17 @@
-import { describe, it, expect, afterEach, beforeAll } from 'vitest'
+import { describe, it, expect, afterEach, beforeAll, beforeEach } from 'vitest'
 import { Session } from '../../src/runtime/session'
+import { closeDb } from '../../src/memory/sqlite'
 import fs from 'fs'
 import path from 'path'
 
 const EVENTS_DIR = '.chanakya/events'
+let testRunIds: string[] = []
+
+function createUniqueRunId(): string {
+  const id = `test-${Math.random().toString(36).substring(7)}`
+  testRunIds.push(id)
+  return id
+}
 
 beforeAll(() => {
   if (!fs.existsSync(EVENTS_DIR)) {
@@ -11,39 +19,39 @@ beforeAll(() => {
   }
 })
 
+beforeEach(() => {
+  testRunIds = []
+})
+
 afterEach(() => {
   // Clean up files created by tests
-  const filesToDelete = [
-    path.join(EVENTS_DIR, 'run-append.jsonl'),
-    path.join(EVENTS_DIR, 'run-events.jsonl'),
-    path.join(EVENTS_DIR, 'run-fail-evt.jsonl'),
-    path.join(EVENTS_DIR, 'run-fail.jsonl'),
-    path.join(EVENTS_DIR, 'run-ok.jsonl'),
-  ]
-  filesToDelete.forEach(file => {
+  testRunIds.forEach(id => {
+    const file = path.join(EVENTS_DIR, `${id}.jsonl`)
     if (fs.existsSync(file)) {
       fs.unlinkSync(file)
     }
   })
+  closeDb()
 })
 
 describe('Session', () => {
   it('starts incomplete', () => {
-    const s = new Session('run-1', 'task-1')
+    const s = new Session(createUniqueRunId(), 'task-1')
     expect(s.isComplete()).toBe(false)
   })
 
   it('markComplete sets flag and summary', () => {
-    const s = new Session('run-1', 'task-1')
+    const s = new Session(createUniqueRunId(), 'task-1')
     s.markComplete('all done')
     expect(s.isComplete()).toBe(true)
     expect(s.completionSummary).toBe('all done')
   })
 
   it('append writes a JSONL event to .chanakya/events/<runId>.jsonl', () => {
-    const s = new Session('run-append', 'task-1')
+    const runId = createUniqueRunId()
+    const s = new Session(runId, 'task-1')
     s.append('test_event', { foo: 'bar' })
-    const file = path.resolve('.chanakya/events/run-append.jsonl')
+    const file = path.resolve(EVENTS_DIR, `${runId}.jsonl`)
     const lines = fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean)
     const last = JSON.parse(lines[lines.length - 1])
     expect(last.type).toBe('test_event')
@@ -57,7 +65,7 @@ describe('Session', () => {
   })
 
   it('events() returns all events for this runId', () => {
-    const s = new Session('run-events', 'task-1')
+    const s = new Session(createUniqueRunId(), 'task-1')
     s.append('evt_a', { x: 1 })
     s.append('evt_b', { x: 2 })
     const evts = s.events()
@@ -68,7 +76,7 @@ describe('Session', () => {
   })
 
   it('markFailed sets isFailed=true and stores reason', () => {
-    const s = new Session('run-fail', 'task-fail')
+    const s = new Session(createUniqueRunId(), 'task-fail')
     s.markFailed('agent crashed')
     expect(s.isComplete()).toBe(true)
     expect(s.isFailed()).toBe(true)
@@ -76,14 +84,14 @@ describe('Session', () => {
   })
 
   it('markComplete does not set isFailed', () => {
-    const s = new Session('run-ok', 'task-ok')
+    const s = new Session(createUniqueRunId(), 'task-ok')
     s.markComplete('all done')
     expect(s.isFailed()).toBe(false)
     expect(s.failureReason).toBe('')
   })
 
   it('markFailed appends task_failed event to JSONL', () => {
-    const s = new Session('run-fail-evt', 'task-1')
+    const s = new Session(createUniqueRunId(), 'task-1')
     s.markFailed('boom')
     const evts = s.events()
     const failEvt = evts.find(e => e.type === 'task_failed')
@@ -91,3 +99,4 @@ describe('Session', () => {
     expect((failEvt!.payload as { reason: string }).reason).toBe('boom')
   })
 })
+

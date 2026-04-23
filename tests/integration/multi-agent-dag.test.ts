@@ -8,9 +8,11 @@ import { Session } from '../../src/runtime/session'
 import { ToolRegistry } from '../../src/runtime/tool-registry'
 import {
   createRun,
+  createThread,
   closeDb,
   getDagTasksByRun,
   updateDagTaskStatus,
+  getThreadEvents,
 } from '../../src/memory/sqlite'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -22,6 +24,13 @@ async function setupRun() {
   const graph = new TaskGraph()
   const coordinatorSandbox = await Sandbox.create(runId, 'coordinator')
   return { runId, bus, graph, coordinatorSandbox }
+}
+
+async function setupRunAndRoot() {
+  const { runId, bus, graph, coordinatorSandbox } = await setupRun()
+  const rootTaskId = uuidv4()
+  createThread(rootTaskId, runId, null, 'coordinator')
+  return { runId, bus, graph, coordinatorSandbox, rootTaskId }
 }
 
 async function registerAndRunTask(
@@ -73,13 +82,12 @@ describe('Test 1: Three-agent DAG with sequential dependency', () => {
   })
 
   it('impl and tests tasks complete in order, coordinator diff contains both files', async () => {
-    const { runId, bus, graph, coordinatorSandbox: cs } = await setupRun()
+    const { runId, bus, graph, coordinatorSandbox: cs, rootTaskId } = await setupRunAndRoot()
     coordinatorSandbox = cs
 
     const timeline: Array<{ event: string; ts: number }> = []
 
     // --- Root task: decompose into impl + tests ---
-    const rootTaskId = uuidv4()
     // Pre-add root to graph so register_task can reference the graph/bus
     const rootToolset = (() => {
       const session = new Session(runId, rootTaskId)
@@ -213,6 +221,11 @@ describe('Test 1: Three-agent DAG with sequential dependency', () => {
     const implCompletedEntry = timeline.find(e => e.event === 'impl-completed')!
     const testsStartedEntry = timeline.find(e => e.event === 'tests-started')!
     expect(testsStartedEntry.ts).toBeGreaterThanOrEqual(implCompletedEntry.ts)
+
+    // 5. Verify thread events are recorded in SQLite (Phase 23)
+    const implEvents = getThreadEvents(implTaskId)
+    expect(implEvents.length).toBeGreaterThanOrEqual(1)
+    expect(implEvents.some(e => e.type === 'task_complete')).toBe(true)
   }, 30_000)
 })
 
@@ -235,11 +248,11 @@ describe('Test 2: Merge conflict detection', () => {
   })
 
   it('agent-a merges successfully, agent-b triggers conflict and is marked failed', async () => {
-    const { runId, bus, graph, coordinatorSandbox: cs } = await setupRun()
+    const { runId, bus, graph, coordinatorSandbox: cs, rootTaskId } = await setupRunAndRoot()
     coordinatorSandbox = cs
 
     // Register agent-a and agent-b (no dependency between them)
-    const regSession = new Session(runId, 'reg')
+    const regSession = new Session(runId, rootTaskId)
     const regToolset = ToolRegistry.assembleWithCoordination(
       new Sandbox(cs.root, cs.branch),
       regSession,
@@ -384,10 +397,10 @@ describe('Test 3: Cascade failure', () => {
   })
 
   it('fail-b is cascaded to failed and was never running', async () => {
-    const { runId, bus, graph, coordinatorSandbox: cs } = await setupRun()
+    const { runId, bus, graph, coordinatorSandbox: cs, rootTaskId } = await setupRunAndRoot()
     coordinatorSandbox = cs
 
-    const regSession = new Session(runId, 'reg')
+    const regSession = new Session(runId, rootTaskId)
     const regToolset = ToolRegistry.assembleWithCoordination(
       new Sandbox(cs.root, cs.branch),
       regSession,
@@ -490,10 +503,10 @@ describe('Test 4: Cycle detection via register_task tool', () => {
   })
 
   it('register_task with nonexistent dep returns error, and only valid task is in SQLite', async () => {
-    const { runId, bus, graph, coordinatorSandbox: cs } = await setupRun()
+    const { runId, bus, graph, coordinatorSandbox: cs, rootTaskId } = await setupRunAndRoot()
     coordinatorSandbox = cs
 
-    const session = new Session(runId, 'reg')
+    const session = new Session(runId, rootTaskId)
     const toolset = ToolRegistry.assembleWithCoordination(
       new Sandbox(cs.root, cs.branch),
       session,
