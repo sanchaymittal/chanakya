@@ -48,8 +48,8 @@ export function makeRegisterTask(bus: RunBus, graph: TaskGraph, runId: string): 
     const node: TaskNode = graph.get(taskId)!
     insertDagTask({ ...node, createdAt: now, updatedAt: now }, runId)
 
-    // Create thread for the task (parentId may be null if parent thread not yet recorded)
-    createThread(taskId, runId, null, spec.agent ?? 'auto')
+    // Create thread for the task
+    createThread(taskId, runId, ctx.session.threadId, spec.agent ?? 'auto')
 
     // Emit registration (SQLite is already consistent)
     bus.emitTask('task:registered', taskId, { name: spec.name })

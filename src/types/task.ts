@@ -34,6 +34,7 @@ export interface ContextPacket {
   taskName: string
   taskId: string
   taskIntent: string
+  parentThreadId?: string
 }
 
 export type RunState = 'running' | 'completed' | 'failed'

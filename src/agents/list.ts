@@ -1,13 +1,13 @@
 import { exec } from 'child_process'
 import { loadRegistry, EFFORT_ORDER } from './registry'
 import { loadQuotaCache, getCachedOrProbeQuota } from './quota'
-import type { Effort, Intent } from './registry'
+import type { Effort } from './registry'
 
 export interface ListedModel {
   agent: string
   model: string
   effort: Effort
-  intents: Intent[]
+  intents: string[]
   available: boolean
   quotaOk: boolean
   effortDistance: number
@@ -38,7 +38,7 @@ export async function listModels(opts: {
     const exhausted = available ? await getCachedOrProbeQuota(agent, cache) : true
 
     for (const model of agent.models) {
-      if (opts.intent && !model.intents.includes(opts.intent as Intent)) {
+      if (opts.intent && !model.intents.includes(opts.intent)) {
         idx++
         continue
       }

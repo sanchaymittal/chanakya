@@ -109,7 +109,7 @@ export async function selectAgent(
   modelFlag: string | undefined,
   ctx: { intent: string; effort: string; config: any; benchProvider: BenchProvider },
 ): Promise<CodingAgent> {
-  let agentName: string | undefined = agentFlag
+  let agentName: string | undefined = agentFlag === 'auto' ? undefined : agentFlag
   let modelName: string | undefined = modelFlag
 
   // If both flags are missing, use autonomous selection

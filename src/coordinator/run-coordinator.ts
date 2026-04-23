@@ -1,7 +1,11 @@
 // src/coordinator/run-coordinator.ts
 import { v4 as uuidv4 } from 'uuid'
 import { execFileSync } from 'child_process'
-import { createRun, createThread, updateThreadStatus, getRunThreads, insertDagTask, updateDagTaskStatus, getDagTasksByRun } from '../memory/sqlite'
+import {
+  createRun, createThread, updateThreadStatus, getRunThreads,
+  insertDagTask, updateDagTaskStatus, getDagTasksByRun, getThreadEvents,
+  getThread, appendEvent
+} from '../memory/sqlite'
 import { Sandbox } from '../runtime/sandbox'
 import { Session } from '../runtime/session'
 import { ToolRegistry } from '../runtime/tool-registry'
@@ -146,14 +150,25 @@ export class RunCoordinator {
       sandbox, session, this._bus, this._graph, this._runId
     )
 
+    const thread = getThread(task.taskId)
     const contextPacket: ContextPacket = {
       runGoal: this._intent,
       taskName: task.name,
       taskId: task.taskId,
       taskIntent: task.spec.intent,
+      parentThreadId: thread?.parent_id ?? undefined
     }
 
-    const agent = await selectAgent(agentType, model)
+    const agent = await selectAgent(agentType, model, {
+      intent: task.spec.intent,
+      effort: 'medium',
+      config: {},
+      benchProvider: {
+        name: 'mock',
+        fetchBenches: async () => [],
+        listCategories: async () => []
+      }
+    })
 
     this._graph.transition(task.taskId, 'running')
     updateDagTaskStatus(task.taskId, 'running')
@@ -190,22 +205,46 @@ export class RunCoordinator {
   private async _handleTaskComplete(taskId: string): Promise<void> {
     if (this._runState !== 'running') return  // run already finishing
 
-    // Merge task sandbox into coordinator sandbox
-    const taskSandbox = this._sandboxes.get(taskId)
-    if (taskSandbox) {
-      await this._mergeIntoCoordinator(taskSandbox)
-      this._sandboxes.delete(taskId)
-      await taskSandbox.remove().catch(() => {})
-    }
-
     // Update graph and SQLite
     const task = this._graph.get(taskId)!
     this._graph.transition(taskId, 'completed')
+
+    // Read sub-agent events to fold detailed output back (Phase 23)
+    const events = getThreadEvents(taskId)
+    const taskCompleteEvent = events.find(e => e.type === 'task_complete')
+    if (taskCompleteEvent) {
+      const payload = JSON.parse(taskCompleteEvent.payload)
+      if (payload.summary) {
+        task.summary = payload.summary
+      }
+    }
+
     updateDagTaskStatus(taskId, 'completed', {
       diff: task.diff,
       summary: task.summary,
     })
     updateThreadStatus(taskId, 'completed')
+
+    // Notify parent thread (Phase 23)
+    const thread = getThread(taskId)
+    if (thread?.parent_id) {
+      appendEvent(this._runId, 'subtask_complete', {
+        taskId,
+        name: task.name,
+        summary: task.summary,
+      }, thread.parent_id)
+    }
+
+    // Merge task sandbox into coordinator sandbox
+    const taskSandbox = this._sandboxes.get(taskId)
+    if (taskSandbox) {
+      try {
+        await this._mergeIntoCoordinator(taskSandbox)
+      } finally {
+        this._sandboxes.delete(taskId)
+        await taskSandbox.remove().catch(() => {})
+      }
+    }
 
     // Unblock newly-ready tasks
     for (const t of this._graph.allNodes()) {
@@ -233,6 +272,16 @@ export class RunCoordinator {
     this._graph.transition(taskId, 'failed')
     updateDagTaskStatus(taskId, 'failed', { failureReason: reason })
     updateThreadStatus(taskId, 'failed')
+
+    // Notify parent thread (Phase 23)
+    const thread = getThread(taskId)
+    if (thread?.parent_id) {
+      appendEvent(this._runId, 'subtask_failed', {
+        taskId,
+        name: task?.name ?? taskId,
+        reason: reason,
+      }, thread.parent_id)
+    }
 
     // Cascade failure to all dependents
     for (const dependent of this._graph.dependentsOf(taskId)) {

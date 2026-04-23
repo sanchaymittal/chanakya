@@ -5,6 +5,7 @@ const EVENTS_DIR = path.resolve('.chanakya/events')
 
 export interface MemEvent {
   runId: string
+  threadId?: string
   type: string
   payload: unknown
   ts: string
@@ -14,9 +15,9 @@ function eventFile(runId: string): string {
   return path.join(EVENTS_DIR, `${runId}.jsonl`)
 }
 
-export function emit(runId: string, type: string, payload: unknown): void {
+export function emit(runId: string, type: string, payload: unknown, threadId?: string): void {
   fs.mkdirSync(EVENTS_DIR, { recursive: true })
-  const event: MemEvent = { runId, type, payload, ts: new Date().toISOString() }
+  const event: MemEvent = { runId, threadId, type, payload, ts: new Date().toISOString() }
   fs.appendFileSync(eventFile(runId), JSON.stringify(event) + '\n', 'utf8')
 }
 
