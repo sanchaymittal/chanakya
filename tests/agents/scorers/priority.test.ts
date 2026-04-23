@@ -11,7 +11,7 @@ describe('PriorityScorer', () => {
       },
       effort: 'low', intents: ['coding']
     };
-    const boost = matchRule(m, { agent: 'a1', boost: 10 });
+    const boost = matchRule(m, { name: 'test', match: { agent: 'a1' }, boost: 10 });
     expect(boost).toBe(10);
   });
 
@@ -23,9 +23,9 @@ describe('PriorityScorer', () => {
       },
       effort: 'low', intents: ['coding']
     };
-    const score = matchRule(m, { agent: 'a1', open_weight: true, boost: 5 });
+    const score = matchRule(m, { name: 'test', match: { agent: 'a1', open_weight: true }, boost: 5 });
     expect(score).toBe(5);
-    const fail = matchRule(m, { agent: 'a1', open_weight: false, boost: 5 });
+    const fail = matchRule(m, { name: 'test', match: { agent: 'a1', open_weight: false }, boost: 5 });
     expect(fail).toBe(0);
   });
 
@@ -35,7 +35,7 @@ describe('PriorityScorer', () => {
       effort: 'low', intents: ['coding']
     };
     // If a rule matches that defines the block, boost it to negative threshold
-    const boost = matchRule(m, { agent: 'a1', boost: BLOCKLIST_THRESHOLD });
+    const boost = matchRule(m, { name: 'test', match: { agent: 'a1' }, boost: BLOCKLIST_THRESHOLD });
     expect(boost).toBe(BLOCKLIST_THRESHOLD);
   });
 });

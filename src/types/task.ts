@@ -12,7 +12,7 @@ export interface TaskSpec {
   name: string          // human-readable, unique within run; used in dependsOn[]
   intent: string        // what the agent should do
   scope?: string[]      // file-path prefixes (convention, not enforced)
-  agent?: 'claude-code' | 'gemini' | 'antigravity' | 'auto'
+  agent?: 'claude-code' | 'gemini' | 'antigravity' | 'opencode' | 'auto'
   model?: string
 }
 
@@ -37,4 +37,4 @@ export interface ContextPacket {
   parentThreadId?: string
 }
 
-export type RunState = 'running' | 'completed' | 'failed'
+export type RunState = 'idle' | 'running' | 'completed' | 'failed'

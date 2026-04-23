@@ -141,14 +141,16 @@ describe('Phase 23: Session Threads', () => {
     
     await (coordinator as any)._handleTaskComplete(subTaskId)
 
-    // Verify parent thread has a subtask_complete event
+    // Verify parent thread has a subtask_complete event for this specific subtask
     const parentEvents = getThreadEvents(rootTaskId)
-    const subtaskCompleteEvent = parentEvents.find(e => e.type === 'subtask_complete')
-    
+    const subtaskCompleteEvents = parentEvents
+      .filter(e => e.type === 'subtask_complete')
+      .map(e => JSON.parse(e.payload))
+    const subtaskCompleteEvent = subtaskCompleteEvents.find(p => p.taskId === subTaskId)
+
     expect(subtaskCompleteEvent).toBeDefined()
-    const payload = JSON.parse(subtaskCompleteEvent.payload)
-    expect(payload.taskId).toBe(subTaskId)
-    expect(payload.summary).toBe('subtask-summary')
+    expect(subtaskCompleteEvent.taskId).toBe(subTaskId)
+    expect(subtaskCompleteEvent.summary).toBe('subtask-summary')
   })
 })
 
