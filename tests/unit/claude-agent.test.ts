@@ -49,13 +49,17 @@ describe('ClaudeAgent', () => {
   })
 
   describe('bootstrap()', () => {
-    it('writes CLAUDE.md to sandboxRoot', async () => {
+    it('writes CLAUDE.md to sandboxRoot with worker-scoped rules', async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chanakya-claude-test-'))
       try {
         const agent = new ClaudeAgent()
         await agent.bootstrap(dir)
         const content = fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8')
-        expect(content).toContain('@./skills/chanakya-harness/SKILL.md')
+        // Workers should NOT have orchestrator dispatch skills
+        expect(content).not.toContain('@./skills/spawn-agent.md')
+        expect(content).not.toContain('@./skills/chanakya-harness/SKILL.md')
+        // Workers should have worker-scoped skills
+        expect(content).toContain('@./skills/session-handover/SKILL.md')
       } finally {
         fs.rmSync(dir, { recursive: true, force: true })
       }

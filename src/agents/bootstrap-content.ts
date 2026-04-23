@@ -1,6 +1,16 @@
-export const AGENT_BOOTSTRAP_RULES = [
+export const WORKER_BOOTSTRAP_RULES = [
+  'See CLAUDE.md.',
+  '',
+  '@./skills/session-handover/SKILL.md',
+].join('\n')
+
+export const ORCHESTRATOR_BOOTSTRAP_RULES = [
   'See CLAUDE.md.',
   '',
   '@./skills/session-handover/SKILL.md',
   '@./skills/spawn-agent.md',
+  '@./skills/chanakya-harness/SKILL.md',
 ].join('\n')
+
+// Backwards-compatible alias: workers by default
+export const AGENT_BOOTSTRAP_RULES = WORKER_BOOTSTRAP_RULES
