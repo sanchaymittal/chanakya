@@ -1,21 +1,50 @@
 {
   "name": "@sanchaymittal/chanakya",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "0.6.0",
+  "description": "Multi-model agent orchestration — right model, right task, right cost.",
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "build": "tsc",
     "dev": "tsx src/cli/index.ts",
     "start": "node dist/cli/index.js",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run build && npm test"
   },
   "bin": {
     "chanakya": "dist/cli/index.js"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "agent",
+    "orchestration",
+    "llm",
+    "multi-model",
+    "claude",
+    "gemini",
+    "antigravity",
+    "opencode",
+    "mcp",
+    "cli"
+  ],
+  "author": "Sanchay Mittal <sanchaymittal@gmail.com>",
   "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sanchaymittal/chanakya.git"
+  },
+  "homepage": "https://github.com/sanchaymittal/chanakya#readme",
+  "bugs": {
+    "url": "https://github.com/sanchaymittal/chanakya/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "type": "commonjs",
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
