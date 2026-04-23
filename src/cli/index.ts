@@ -40,10 +40,6 @@ program
       console.error(`Error: Invalid agent type "${opts.agent}". Must be one of: ${[...validAgents, 'auto'].join(', ')}`);
       process.exit(1);
     }
-    if (opts.agent === 'claude-code') { // CI-allow-literal
-      console.error('Error: --agent claude-code is currently unsupported. The Claude CLI (claude 2.1.x) fails to initialize chanakya\'s StreamableHTTPServerTransport MCP server: the MCP client is silently marked "failed" and no tool calls fire, so agent_started is the only event emitted before a ~9s exit. See docs/cli.md for details. Use --agent gemini or --agent antigravity.');
-      process.exit(1);
-    }
     const agent = opts.agent as AgentName | 'auto' | undefined
     await runCommand(intent, { skipReview: opts.skipReview, agent, model: opts.model })
   })
@@ -102,12 +98,8 @@ program
 program
   .command('run-parallel [intents...]')
   .description('Spawn multiple agents in parallel, one per intent')
-  .option('--agent <type>', 'Agent type: gemini, antigravity, opencode, auto (default: auto). Note: claude-code is currently unsupported.', 'auto')
+  .option('--agent <type>', 'Agent type: gemini, antigravity, opencode, claude-code, auto (default: auto)', 'auto')
   .action(async (intents: string[], opts: { agent?: string }) => {
-    if (opts.agent === 'claude-code') { // CI-allow-literal
-      console.error('Error: --agent claude-code is currently unsupported. See `chanakya run --help` and docs/cli.md for details. Use --agent gemini or --agent antigravity.');
-      process.exit(1);
-    }
     await runParallelCommand(intents, opts)
   })
 
