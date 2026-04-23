@@ -1,0 +1,48 @@
+# Source
+src/
+tests/
+
+# Config / build
+tsconfig.json
+vitest.config.ts
+coverage/
+
+# Documentation (keep README, LICENSE, CHANGELOG, AGENTS, CLAUDE, GEMINI)
+docs/
+handover/
+handover.md
+graphify-out/
+mempalace.yaml
+
+# Chanakya runtime data
+.chanakya/
+
+# IDE / editor / tool sandboxes
+.claude/
+.gemini/
+.codex/ignored
+
+# Scripts / ops
+scripts/
+ops/
+hooks/
+config/
+commands/
+entities.json
+myenv/
+
+# GitHub
+.github/
+
+# Git
+.gitignore
+.gitattributes
+
+# Test files
+*.test.ts
+*.spec.ts
+
+# Source maps included via dist/ in files[] — tarball is 127kB (well under 10MB limit)
+
+# Misc
+*.tgz
