@@ -5,6 +5,7 @@ import { runCommand } from './commands/run'
 import { threadsCommand } from './commands/threads'
 import { statusCommand } from './commands/status'
 import { replayCommand } from './commands/replay'
+import { runStreamCommand } from './commands/run-stream'
 import { serveCommand } from './commands/serve'
 import { runParallelCommand } from './commands/run-parallel'
 import { tokensCommand } from './commands/tokens'
@@ -64,8 +65,30 @@ program
 program
   .command('replay <run-id>')
   .description('Replay the event log for a run')
-  .action((runId: string) => {
-    replayCommand(runId)
+  .option('--json', 'Output raw JSON per line (machine-readable)', false)
+  .option('--expand-results', 'Expand all tool_result payloads', false)
+  .option('--expand <tools>', 'Expand specific tools (comma-separated, e.g. read_file,write_file)')
+  .action((runId: string, opts: { json: boolean; expandResults: boolean; expand?: string }) => {
+    const expand = opts.json ? undefined
+      : opts.expandResults ? true
+      : opts.expand ? opts.expand.split(',').map(s => s.trim()).filter(Boolean)
+      : undefined
+    replayCommand(runId, { json: opts.json, expand })
+  })
+
+program
+  .command('run-stream <run-id>')
+  .description('Stream events for a run (use --follow to tail live)')
+  .option('--json', 'Output raw JSON per line (machine-readable)', false)
+  .option('--expand-results', 'Expand all tool_result payloads', false)
+  .option('--expand <tools>', 'Expand specific tools (comma-separated, e.g. read_file,write_file)')
+  .option('--follow', 'Tail the event stream until run completes', false)
+  .action(async (runId: string, opts: { json: boolean; expandResults: boolean; expand?: string; follow: boolean }) => {
+    const expand = opts.json ? undefined
+      : opts.expandResults ? true
+      : opts.expand ? opts.expand.split(',').map(s => s.trim()).filter(Boolean)
+      : undefined
+    await runStreamCommand(runId, { json: opts.json, expand, follow: opts.follow })
   })
 
 program
