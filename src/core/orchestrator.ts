@@ -49,6 +49,8 @@ export async function run(intent: string, opts: OrchestratorOptions = {}): Promi
     const coordinator = new RunCoordinator()
     await coordinator.execute({
       intent,
+      agent: opts.agent,
+      model: opts.model,
       baseBranch: opts.baseBranch,
     })
 

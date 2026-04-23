@@ -27,7 +27,12 @@ export class RunCoordinator {
   private _coordinatorSandbox!: Sandbox
   private _observerServer?: ObserverServer
 
-  async execute(options: { intent: string; baseBranch?: string }): Promise<void> {
+  async execute(options: {
+    intent: string
+    baseBranch?: string
+    agent?: AgentName | 'auto'
+    model?: string
+  }): Promise<void> {
     this._runId = uuidv4()
     this._runState = 'running'
     this._bus = new RunBus(this._runId)
@@ -36,6 +41,7 @@ export class RunCoordinator {
     createRun(this._runId, options.intent)
 
     const baseBranch = options.baseBranch ?? 'main'
+    const agentType: AgentName | 'auto' = options.agent ?? 'auto'
     this._coordinatorSandbox = await Sandbox.create(this._runId, 'coordinator', baseBranch)
     createThread('coordinator', this._runId, null, 'coordinator')
 
@@ -53,7 +59,7 @@ export class RunCoordinator {
     const rootSpec: import('../types/task').TaskSpec = {
       name: 'root',
       intent: options.intent,
-      agent: 'auto',
+      agent: agentType,
     }
     this._graph.add(rootTaskId, rootSpec, [])
     insertDagTask({
@@ -66,12 +72,12 @@ export class RunCoordinator {
       updatedAt: Date.now(),
     }, this._runId)
 
-    createThread(rootTaskId, this._runId, 'coordinator', 'auto')
+    createThread(rootTaskId, this._runId, 'coordinator', agentType)
 
     this._bus.emitTask('task:registered', rootTaskId, { name: 'root' })
     this._bus.emitTask('task:ready', rootTaskId, { name: 'root' })
 
-    await this._spawnTask(this._graph.get(rootTaskId)!, 'auto')
+    await this._spawnTask(this._graph.get(rootTaskId)!, agentType, options.model)
 
     return new Promise((resolve, reject) => {
       this._bus.on('run:finished', resolve)
