@@ -1,9 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { execSync } from 'child_process'
 import { AntigravityCliAgent } from '../../src/agents/antigravity-cli-agent'
 
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>()
+  return { ...actual }
+})
+
+vi.mock('fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs')>()
   return { ...actual }
 })
 
@@ -25,16 +29,18 @@ describe('AntigravityCliAgent', () => {
   })
 
   describe('available()', () => {
-    it('returns true when `ag chat --help` exits cleanly (antigravity-cli)', async () => {
+    it('returns true when `ag run --help` output identifies antigravity-cli', async () => {
       const cp = await import('child_process')
-      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => Buffer.from('Usage: ag chat [options]'))
+      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) =>
+        Buffer.from('Usage: ag run [options]\n\nRun an agentic task'),
+      )
 
       const agent = new AntigravityCliAgent()
       const result = await agent.available()
       expect(result).toBe(true)
     })
 
-    it('returns false when `ag chat --help` throws (ag not installed)', async () => {
+    it('returns false when `ag run` is unavailable (command not found)', async () => {
       const cp = await import('child_process')
       vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => {
         throw new Error('command not found: ag')
@@ -45,11 +51,11 @@ describe('AntigravityCliAgent', () => {
       expect(result).toBe(false)
     })
 
-    it('returns false when `ag chat --help` throws (the_silver_searcher has no chat subcommand)', async () => {
+    it('returns false when `ag` is the_silver_searcher (no run subcommand)', async () => {
       const cp = await import('child_process')
-      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) => {
-        throw new Error('error: no such option: --help')
-      })
+      vi.spyOn(cp, 'execSync').mockImplementation((_cmd: unknown) =>
+        Buffer.from('Usage: ag [OPTIONS] PATTERN [PATH]'),
+      )
 
       const agent = new AntigravityCliAgent()
       const result = await agent.available()
@@ -58,15 +64,22 @@ describe('AntigravityCliAgent', () => {
   })
 
   describe('bootstrap()', () => {
-    it('is a no-op — resolves without writing any files', async () => {
+    it('writes AGENTS.md into the sandbox root', async () => {
+      const fs = await import('fs')
+      const writeSpy = vi.spyOn(fs, 'writeFileSync').mockImplementation(() => undefined)
+
       const agent = new AntigravityCliAgent()
-      // Should resolve without throwing
-      await expect(agent.bootstrap('/tmp/fake-sandbox')).resolves.toBeUndefined()
+      await agent.bootstrap('/tmp/fake-sandbox')
+
+      const calls = writeSpy.mock.calls
+      const agentsMdCall = calls.find((c) => String(c[0]).endsWith('AGENTS.md'))
+      expect(agentsMdCall).toBeDefined()
+      expect(String(agentsMdCall![1])).toContain('task_complete')
     })
   })
 
   describe('isOneShot()', () => {
-    it('returns true — ag chat prints and exits without calling task_complete', () => {
+    it('returns true — harness fallback path handles ag run exits without task_complete', () => {
       const agent = new AntigravityCliAgent()
       expect(agent.isOneShot()).toBe(true)
     })
@@ -84,21 +97,52 @@ describe('AntigravityCliAgent', () => {
       expect(args).toContain('antigravity-claude-sonnet-4-6')
     })
 
-    it('spawns `ag chat` with the correct arguments', async () => {
+    it('spawns `ag run` with `-m <model>` and prompt (no `-s` flag)', async () => {
       const cp = await import('child_process')
       const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
 
       const agent = new AntigravityCliAgent()
-      await agent.start('session-123', 'http://localhost:4000', 'write hello.txt', '/tmp/workdir')
+      await agent.start('session-123', 'http://localhost:4000', 'write hello.txt', undefined)
 
       expect(spawnSpy).toHaveBeenCalledOnce()
-      const [cmd, args, opts] = spawnSpy.mock.calls[0]
+      const [cmd, args] = spawnSpy.mock.calls[0]
       expect(cmd).toBe('ag')
-      expect(args).toEqual(
-        expect.arrayContaining(['chat', '-m', 'antigravity-claude-sonnet-4-6', '-s', expect.stringContaining('session-123')])
-      )
-      expect(args).toEqual(expect.arrayContaining([expect.stringContaining('write hello.txt')]))
-      expect(opts?.cwd).toBe('/tmp/workdir')
+      expect(args[0]).toBe('run')
+      expect(args).toEqual(expect.arrayContaining(['-m', 'antigravity-claude-sonnet-4-6']))
+      expect(args).not.toContain('-s') // session folded into prompt, not a flag
+      const prompt = args[args.length - 1] as string
+      expect(prompt).toContain('session-123')
+      expect(prompt).toContain('write hello.txt')
+    })
+
+    it('writes .ag/mcp.json with HTTP transport when workdir is provided', async () => {
+      const cp = await import('child_process')
+      const fs = await import('fs')
+      vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
+      vi.spyOn(fs, 'mkdirSync').mockImplementation(() => undefined)
+      const writeSpy = vi.spyOn(fs, 'writeFileSync').mockImplementation(() => undefined)
+
+      const agent = new AntigravityCliAgent()
+      await agent.start('sess-mcp', 'http://localhost:4000', 'task', '/tmp/workdir')
+
+      const mcpJsonCall = writeSpy.mock.calls.find((c) => String(c[0]).endsWith('mcp.json'))
+      expect(mcpJsonCall).toBeDefined()
+      const parsed = JSON.parse(String(mcpJsonCall![1]))
+      expect(parsed.mcpServers.chanakya.transport).toBe('http')
+      expect(parsed.mcpServers.chanakya.url).toBe('http://localhost:4000/mcp')
+    })
+
+    it('does not write mcp.json when workdir is omitted', async () => {
+      const cp = await import('child_process')
+      const fs = await import('fs')
+      vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
+      const writeSpy = vi.spyOn(fs, 'writeFileSync').mockImplementation(() => undefined)
+
+      const agent = new AntigravityCliAgent()
+      await agent.start('sess-no-workdir', 'http://localhost:4000', 'task', undefined)
+
+      const mcpJsonCall = writeSpy.mock.calls.find((c) => String(c[0]).endsWith('mcp.json'))
+      expect(mcpJsonCall).toBeUndefined()
     })
 
     it('uses the custom model passed to the constructor', async () => {
@@ -110,17 +154,6 @@ describe('AntigravityCliAgent', () => {
 
       const [, args] = spawnSpy.mock.calls[0]
       expect(args).toContain('antigravity-gemini-3.1-pro-high')
-    })
-
-    it('does not use mcpUrl (ag CLI has no MCP support)', async () => {
-      const cp = await import('child_process')
-      const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
-
-      const agent = new AntigravityCliAgent()
-      await agent.start('sess-789', 'http://localhost:9999', 'test task', undefined)
-
-      const [, args] = spawnSpy.mock.calls[0]
-      expect(args.join(' ')).not.toContain('9999')
     })
   })
 })
