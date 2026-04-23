@@ -2,15 +2,22 @@
   "name": "@sanchaymittal/chanakya",
   "version": "0.6.0",
   "description": "Multi-model agent orchestration — right model, right task, right cost.",
-  "main": "dist/index.js",
+  "main": "dist/cli/index.js",
   "files": [
     "dist",
+    "skills",
+    ".claude-plugin",
+    ".codex",
+    "GEMINI.md",
+    "CLAUDE.md",
+    "AGENTS.md",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsc",
+    "postbuild": "chmod +x dist/cli/index.js",
     "dev": "tsx src/cli/index.ts",
     "start": "node dist/cli/index.js",
     "test": "vitest run",
