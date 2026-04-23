@@ -1,49 +1,57 @@
-import { expect, test, vi } from 'vitest';
+import { expect, test, vi, beforeEach } from 'vitest';
 import { usageCommand } from '../../src/cli/commands/usage';
 import * as claudeAdapter from '../../src/adapters/claude-adapter';
 import * as geminiAdapter from '../../src/adapters/gemini-adapter';
-import * as sqlite from '../../src/memory/sqlite';
+import * as fs from 'fs/promises';
 
 vi.mock('../../src/adapters/gemini-adapter');
 vi.mock('../../src/adapters/claude-adapter');
-vi.mock('../../src/memory/sqlite');
+vi.mock('fs/promises');
 
-// Helper to mock console.log
 const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-test('--since 7d filters runs by date', async () => {
-    consoleLogSpy.mockClear();
+function dirent(name: string) {
+    return { name, isDirectory: () => true } as any;
+}
 
-    const now = new Date()
-    const recentRun = { id: 'abc', state: 'completed', intent: 'test', created_at: now.toISOString(), updated_at: now.toISOString() }
-    const oldRun = { id: 'old', state: 'completed', intent: 'test', created_at: new Date(0).toISOString(), updated_at: new Date(0).toISOString() }
-    vi.mocked(sqlite.listRuns).mockReturnValue([recentRun, oldRun] as any);
+beforeEach(() => {
+    consoleLogSpy.mockClear();
     vi.mocked(geminiAdapter.readGeminiRunTokens).mockResolvedValue(null);
     vi.mocked(claudeAdapter.listClaudeSessions).mockResolvedValue([]);
+});
+
+test('--since 7d filters runs by date', async () => {
+    const now = new Date();
+    const old = new Date(0);
+
+    vi.mocked(fs.readdir).mockResolvedValue([dirent('abc'), dirent('old')] as any);
+    vi.mocked(fs.stat).mockImplementation(async (p: any) => {
+        const isOld = String(p).endsWith('/old');
+        return { mtime: isOld ? old : now } as any;
+    });
 
     const cmd = usageCommand();
-    await cmd.parseAsync(['node', 'usage', '--since', '7d']);
+    await cmd.parseAsync(['node', 'usage', '--since', '7d', '--last', '10']);
 
-    // Only the recent run should be processed
+    // Only the recent run should be processed (old run filtered by --since)
     expect(vi.mocked(geminiAdapter.readGeminiRunTokens)).toHaveBeenCalledWith('abc');
     expect(vi.mocked(geminiAdapter.readGeminiRunTokens)).not.toHaveBeenCalledWith('old');
 });
 
 test('JSON output reflects grouped structure', async () => {
-    consoleLogSpy.mockClear();
+    const now = new Date();
 
-    const run = { id: '123', state: 'completed', intent: 'test', created_at: '2026-04-16T12:00:00Z', updated_at: '2026-04-16T13:00:00Z' }
-    vi.mocked(sqlite.listRuns).mockReturnValue([run] as any);
-    vi.mocked(geminiAdapter.readGeminiRunTokens).mockResolvedValue(null);
+    vi.mocked(fs.readdir).mockResolvedValue([dirent('123')] as any);
+    vi.mocked(fs.stat).mockResolvedValue({ mtime: now } as any);
     vi.mocked(claudeAdapter.listClaudeSessions).mockResolvedValue([{
         sessionId: '456',
         inputTokens: 2000,
         outputTokens: 1000,
         cacheCreationTokens: 500,
         cacheReadTokens: 100,
-        startTime: new Date(),
-        endTime: new Date(),
-        models: ['claude-sonnet-4-6']
+        startTime: now,
+        endTime: now,
+        models: ['claude-sonnet-4-6'],
     }]);
 
     const cmd = usageCommand();
