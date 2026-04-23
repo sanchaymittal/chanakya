@@ -28,22 +28,24 @@ export class RunCoordinator {
   private _observerServer?: ObserverServer
 
   async execute(options: {
+    runId?: string
     intent: string
     baseBranch?: string
     agent?: AgentName | 'auto'
     model?: string
   }): Promise<{ runId: string; finalStatus: 'success' | 'partial' | 'failure' }> {
-    this._runId = uuidv4()
+    this._runId = options.runId ?? uuidv4()
     this._runState = 'running'
     this._bus = new RunBus(this._runId)
     this._graph = new TaskGraph()
 
-    createRun(this._runId, options.intent)
+    if (!options.runId) createRun(this._runId, options.intent)
 
     const baseBranch = options.baseBranch ?? 'main'
     const agentType: AgentName | 'auto' = options.agent ?? 'auto'
+    const coordThreadId = `coordinator:${this._runId}`
     this._coordinatorSandbox = await Sandbox.create(this._runId, 'coordinator', baseBranch)
-    createThread('coordinator', this._runId, null, 'coordinator')
+    createThread(coordThreadId, this._runId, null, 'coordinator')
 
     this._observerServer = new ObserverServer(this._runId, () => ({
       status: this._runState,
@@ -65,7 +67,7 @@ export class RunCoordinator {
     this._graph.transition(rootTaskId, 'ready')
     insertDagTask(this._graph.get(rootTaskId)!, this._runId)
 
-    createThread(rootTaskId, this._runId, 'coordinator', agentType)
+    createThread(rootTaskId, this._runId, coordThreadId, agentType)
 
     this._bus.emitTask('task:registered', rootTaskId, { name: 'root' })
     this._bus.emitTask('task:ready', rootTaskId, { name: 'root' })
@@ -91,7 +93,7 @@ export class RunCoordinator {
 
     const session = new Session(this._runId, task.taskId)
     const toolset = ToolRegistry.assembleWithCoordination(sandbox, session, this._bus, this._graph, this._runId)
-    
+
     const thread = getThread(task.taskId)
     const contextPacket: ContextPacket = {
       runGoal: getRun(this._runId)?.intent ?? '',
