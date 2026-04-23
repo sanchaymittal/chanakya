@@ -16,6 +16,20 @@ Multi-model agent orchestration. Right model, right task, right cost.
 
 ---
 
+## Prerequisites
+
+Chanakya shells out to coding agent CLIs. Install at least one:
+
+| Agent | Install | Probe |
+|---|---|---|
+| Gemini CLI | https://github.com/google-gemini/gemini-cli | `gemini --version` |
+| Antigravity (`ag`) | https://antigravity.dev | `ag run --help` |
+| OpenCode | https://opencode.ai | `opencode --version` |
+
+Runtime: Node.js ≥ 20. Git is required (runs operate in worktrees).
+
+`--agent claude-code` is **not supported** (Claude CLI 2.1.x MCP init bug, upstream-unfixable). Use the Claude Agent SDK directly for Claude integration.
+
 ## Install
 
 ```bash
