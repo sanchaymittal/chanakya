@@ -18,17 +18,64 @@ import { Session } from './session'
 import { Sandbox } from './sandbox'
 import { ToolRegistry } from './tool-registry'
 
-async function main(): Promise<void> {
-  const runId = process.env.CHANAKYA_RUN_ID
-  const taskId = process.env.CHANAKYA_TASK_ID
-  const sandboxRoot = process.env.CHANAKYA_SANDBOX_ROOT
+/** UUID v4 pattern */
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-  if (!runId || !taskId || !sandboxRoot) {
-    process.stderr.write(
-      'subagent-mcp-stdio: missing required env vars (CHANAKYA_RUN_ID, CHANAKYA_TASK_ID, CHANAKYA_SANDBOX_ROOT)\n'
-    )
-    process.exit(1)
+function die(msg: string): never {
+  process.stderr.write(`subagent-mcp-stdio: ${msg}\n`)
+  process.exit(1)
+}
+
+function requireEnv(name: string): string {
+  const val = process.env[name]
+  if (!val) die(`missing required env var: ${name}`)
+  return val!
+}
+
+function validateEnvVars(): { runId: string; taskId: string; sandboxRoot: string; eventsDir: string; dbPath: string } {
+  const runId = requireEnv('CHANAKYA_RUN_ID')
+  const taskId = requireEnv('CHANAKYA_TASK_ID')
+  const sandboxRoot = requireEnv('CHANAKYA_SANDBOX_ROOT')
+  const eventsDir = requireEnv('CHANAKYA_EVENTS_DIR')
+  const dbPath = requireEnv('CHANAKYA_DB_PATH')
+
+  // Validate UUID v4 format for runId and taskId
+  if (!UUID_V4_RE.test(runId)) {
+    die(`CHANAKYA_RUN_ID is not a valid UUID v4: ${runId}`)
   }
+  if (!UUID_V4_RE.test(taskId)) {
+    die(`CHANAKYA_TASK_ID is not a valid UUID v4: ${taskId}`)
+  }
+
+  // Validate that sandboxRoot is absolute
+  if (!path.isAbsolute(sandboxRoot)) {
+    die(`CHANAKYA_SANDBOX_ROOT must be an absolute path, got: ${sandboxRoot}`)
+  }
+
+  // Validate that sandboxRoot is inside .chanakya/worktrees/ (prevents path traversal)
+  const repoRoot = process.env.CHANAKYA_REPO_ROOT ?? process.cwd()
+  const worktreesBase = path.resolve(repoRoot, '.chanakya/worktrees')
+  const resolvedSandbox = path.resolve(sandboxRoot)
+  const rel = path.relative(worktreesBase, resolvedSandbox)
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    die(
+      `CHANAKYA_SANDBOX_ROOT must be inside ${worktreesBase}, got: ${resolvedSandbox}`
+    )
+  }
+
+  // Validate that eventsDir and dbPath are absolute paths
+  if (!path.isAbsolute(eventsDir)) {
+    die(`CHANAKYA_EVENTS_DIR must be an absolute path, got: ${eventsDir}`)
+  }
+  if (!path.isAbsolute(dbPath)) {
+    die(`CHANAKYA_DB_PATH must be an absolute path, got: ${dbPath}`)
+  }
+
+  return { runId, taskId, sandboxRoot, eventsDir, dbPath }
+}
+
+async function main(): Promise<void> {
+  const { runId, taskId, sandboxRoot } = validateEnvVars()
 
   const session = new Session(runId, taskId)
   const sandbox = new Sandbox(sandboxRoot)
