@@ -48,10 +48,11 @@ export function makeRegisterTask(bus: RunBus, graph: TaskGraph, runId: string): 
     const node: TaskNode = graph.get(taskId)!
     insertDagTask({ ...node, createdAt: now, updatedAt: now }, runId)
 
-    // Create thread for the task (parent_id only if the parent thread actually exists in DB)
-    const parentThreadId = ctx.session?.threadId && getThread(ctx.session.threadId)
-      ? ctx.session.threadId
-      : null
+    // Create thread for the task — throw if caller passes an unknown threadId (invariant violation)
+    if (ctx.session?.threadId && !getThread(ctx.session.threadId)) {
+      throw new Error(`register_task called with unknown threadId: ${ctx.session.threadId}`)
+    }
+    const parentThreadId = ctx.session?.threadId ?? null
     createThread(taskId, runId, parentThreadId, spec.agent ?? 'auto')
 
     // Emit registration (SQLite is already consistent)

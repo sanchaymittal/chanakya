@@ -3,7 +3,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { RunBus } from '../../src/runtime/run-bus'
 import { TaskGraph } from '../../src/runtime/task-graph'
 import { makeRegisterTask } from '../../src/tools/register-task'
-import { closeDb, createRun } from '../../src/memory/sqlite'
+import { closeDb, createRun, createThread } from '../../src/memory/sqlite'
 import { makeGetTaskStatus } from '../../src/tools/get-task-status'
 import { makeGetTaskResult } from '../../src/tools/get-task-result'
 import { makeGetRunGraph } from '../../src/tools/get-run-graph'
@@ -12,9 +12,12 @@ import { Session } from '../../src/runtime/session'
 
 afterAll(() => closeDb())
 
-/** Create a minimal ctx with a real Session so threadId is available */
+/** Create a minimal ctx with a real Session so threadId is available.
+ *  Also pre-creates the thread row so register_task doesn't throw on unknown threadId. */
 function makeCtx(runId: string, taskId?: string) {
-  const session = new Session(runId, taskId ?? uuidv4())
+  const id = taskId ?? uuidv4()
+  createThread(id, runId, null, 'auto')
+  const session = new Session(runId, id)
   return { sandboxRoot: '/tmp', session }
 }
 

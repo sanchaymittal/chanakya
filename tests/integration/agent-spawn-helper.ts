@@ -11,14 +11,12 @@ export async function testAgentSpawnAndWrite(AgentClass: new () => Agent, agentN
 
   const { RunCoordinator } = await import('../../src/coordinator/run-coordinator')
   const coordinator = new RunCoordinator()
-  const output = await coordinator.execute({
+  const result = await coordinator.execute({
     intent: "write the text 'hello from chanakya' to a file called chanakya-test-output.txt",
     agent: agentName,
   })
 
-  expect(output.status).toBe('success')
-  expect(output.diff).toBeTruthy()
-  expect(output.diff).toContain('chanakya-test-output.txt')
+  expect(result.finalStatus).toBe('success')
 
   return async () => {
     // Cleanup function

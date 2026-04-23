@@ -32,7 +32,7 @@ export class RunCoordinator {
     baseBranch?: string
     agent?: AgentName | 'auto'
     model?: string
-  }): Promise<void> {
+  }): Promise<{ runId: string; finalStatus: 'success' | 'partial' | 'failure' }> {
     this._runId = uuidv4()
     this._runState = 'running'
     this._bus = new RunBus(this._runId)
@@ -62,27 +62,27 @@ export class RunCoordinator {
       agent: agentType,
     }
     this._graph.add(rootTaskId, rootSpec, [])
-    insertDagTask({
-      taskId: rootTaskId,
-      name: 'root',
-      spec: rootSpec,
-      dependsOn: [],
-      status: 'ready',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    }, this._runId)
+    this._graph.transition(rootTaskId, 'ready')
+    insertDagTask(this._graph.get(rootTaskId)!, this._runId)
 
     createThread(rootTaskId, this._runId, 'coordinator', agentType)
 
     this._bus.emitTask('task:registered', rootTaskId, { name: 'root' })
     this._bus.emitTask('task:ready', rootTaskId, { name: 'root' })
 
+    // C4: attach listeners BEFORE await _spawnTask to prevent missed events
+    const result = new Promise<{ runId: string; finalStatus: 'success' | 'partial' | 'failure' }>((resolve, reject) => {
+      this._bus.on('run:finished', (p: { finalStatus: 'success' | 'partial' }) => {
+        resolve({ runId: this._runId, finalStatus: p.finalStatus })
+      })
+      this._bus.on('run:failed', (p: { finalStatus: 'failure'; detail?: string }) => {
+        resolve({ runId: this._runId, finalStatus: 'failure' })
+      })
+    })
+
     await this._spawnTask(this._graph.get(rootTaskId)!, agentType, options.model)
 
-    return new Promise((resolve, reject) => {
-      this._bus.on('run:finished', resolve)
-      this._bus.on('run:failed', reject)
-    })
+    return result
   }
 
   private async _spawnTask(task: TaskNode, agentType: AgentName | 'auto', model?: string): Promise<void> {
@@ -94,7 +94,7 @@ export class RunCoordinator {
     
     const thread = getThread(task.taskId)
     const contextPacket: ContextPacket = {
-      runGoal: (getRun(this._runId) as any)?.intent ?? '',
+      runGoal: getRun(this._runId)?.intent ?? '',
       taskName: task.name,
       taskId: task.taskId,
       taskIntent: task.spec.intent,
@@ -230,11 +230,27 @@ export class RunCoordinator {
     }
   }
 
+  private _deriveStatus(): 'success' | 'partial' | 'failure' {
+    const nodes = this._graph.allNodes()
+    const failed = nodes.filter(n => n.status === 'failed')
+    const completed = nodes.filter(n => n.status === 'completed')
+    if (failed.length === 0) return 'success'
+    if (completed.length === 0) return 'failure'
+    return 'partial'
+  }
+
   private async _finishRun(): Promise<void> {
     this._runState = 'completed'
     await this._cleanupAllSandboxes()
     if (this._observerServer) await this._observerServer.stop()
-    this._bus.emit('run:finished')
+    const finalStatus = this._deriveStatus()
+    if (finalStatus === 'failure') {
+      const failedNodes = this._graph.allNodes().filter(n => n.status === 'failed')
+      const detail = failedNodes.map(n => n.failureReason ?? n.name).join('; ')
+      this._bus.emit('run:failed', { finalStatus: 'failure', detail })
+    } else {
+      this._bus.emit('run:finished', { finalStatus })
+    }
   }
 
   private async _cleanupAllSandboxes(): Promise<void> {
