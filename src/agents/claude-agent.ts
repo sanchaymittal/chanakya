@@ -4,7 +4,7 @@ import path from 'path'
 import type { ChildProcess } from 'child_process'
 import type { CodingAgent } from './index'
 import { AGENT_STDIO_CONFIG } from './constants'
-import { AGENT_BOOTSTRAP_RULES } from './bootstrap-content'
+import { WORKER_BOOTSTRAP_RULES } from './bootstrap-content'
 
 export class ClaudeAgent implements CodingAgent {
   name = 'claude-code' // CI-allow-literal
@@ -24,7 +24,7 @@ export class ClaudeAgent implements CodingAgent {
     // Write CLAUDE.md to sandbox root so claude-code picks up chanakya harness rules. // CI-allow-literal
     // Claude manages mempalace via its own plugin system (~/.claude/settings.json) -
     // no MCP injection needed here.
-    fs.writeFileSync(path.join(sandboxRoot, 'CLAUDE.md'), AGENT_BOOTSTRAP_RULES)
+    fs.writeFileSync(path.join(sandboxRoot, 'CLAUDE.md'), WORKER_BOOTSTRAP_RULES)
   }
 
   async start(sessionId: string, _mcpUrl: string, intent: string, workdir?: string): Promise<ChildProcess> {
