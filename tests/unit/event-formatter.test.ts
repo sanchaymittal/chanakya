@@ -86,6 +86,33 @@ describe('formatEvent', () => {
     })
   })
 
+  describe('run_complete', () => {
+    it('renders failure with non-zero exit code and signal', () => {
+      const event = makeEvent('run_complete', { status: 'failure', exit_code: 7, signal: 'SIGTERM', ts: new Date().toISOString() })
+      const out = formatEvent(event)
+      expect(out).toContain('FAIL')
+      expect(out).toContain('run_complete')
+      expect(out).toContain('exit=7')
+      expect(out).toContain('SIGTERM')
+    })
+
+    it('renders success with zero exit code', () => {
+      const event = makeEvent('run_complete', { status: 'success', exit_code: 0, signal: null, ts: new Date().toISOString() })
+      const out = formatEvent(event)
+      expect(out).toContain('DONE')
+      expect(out).toContain('run_complete')
+      expect(out).toContain('exit=0')
+    })
+
+    it('renders failure with exit code and no signal', () => {
+      const event = makeEvent('run_complete', { status: 'failure', exit_code: 1, signal: null, ts: new Date().toISOString() })
+      const out = formatEvent(event)
+      expect(out).toContain('FAIL')
+      expect(out).toContain('exit=1')
+      expect(out).not.toContain('null')
+    })
+  })
+
   describe('subtask_complete', () => {
     it('renders green done with subtask label and taskId', () => {
       const event = makeEvent('subtask_complete', { taskId: 'sub-1', name: 'build', summary: 'ok' })
