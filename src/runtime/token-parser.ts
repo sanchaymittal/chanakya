@@ -1,3 +1,5 @@
+import { readGeminiRunTokens } from '../adapters/gemini-adapter'
+
 export interface TokenCounts {
   input_tokens: number
   output_tokens: number
@@ -7,18 +9,34 @@ export interface TokenCounts {
 const ZERO: TokenCounts = { input_tokens: 0, output_tokens: 0, cached_tokens: 0 }
 
 /**
- * Parse Gemini CLI stdout for token usage.
+ * Parse Gemini token usage by reading ~/.gemini/tmp/<runId>/chats/*.json and
+ * summing msg.tokens across all messages of type "gemini".
  *
- * NOTE: Gemini CLI in MCP agent mode does not emit token stats to stdout.
- * The --output-format stream-json result event (which contains stats) only
- * appears at natural process exit, which never occurs in chanakya's agent mode
- * (Gemini is killed after task_complete, not allowed to exit naturally).
+ * Real schema (confirmed from ~/.gemini/tmp/ inspection):
+ *   { sessionId, startTime, lastUpdated, messages: Array<{
+ *       type: 'user' | 'gemini', tokens?: { input, output, cached, thoughts, tool, total }
+ *     }>
+ *   }
  *
- * Until a better mechanism exists (e.g. direct Gemini API calls), this always
- * returns zero. Gemini token counts show as 0 in `chanakya tokens`.
+ * Falls back to zeros if the run directory is absent or any parse error occurs.
+ * Logs at debug level on failure; never throws.
  */
-export function parseGeminiTokens(_stdout: string): TokenCounts {
-  return { ...ZERO }
+export async function parseGeminiTokens(runId: string): Promise<TokenCounts> {
+  try {
+    const result = await readGeminiRunTokens(runId)
+    if (!result) return { ...ZERO }
+    return {
+      input_tokens: result.inputTokens,
+      output_tokens: result.outputTokens,
+      cached_tokens: result.cachedTokens,
+    }
+  } catch (err) {
+    // debug-level: token extraction is best-effort, never crash the harness
+    if (process.env.DEBUG) {
+      console.debug('[token-parser] parseGeminiTokens failed for runId=%s: %s', runId, err)
+    }
+    return { ...ZERO }
+  }
 }
 
 /**
@@ -52,4 +70,20 @@ export function parseClaudeTokens(stdout: string): TokenCounts {
     }
   }
   return result
+}
+
+/**
+ * Parse opencode token usage from stdout (--format json mode).
+ *
+ * gap: opencode --format json emits NDJSON events (confirmed via local inspection).
+ * The error event shape is {"type":"error","timestamp":...,"sessionID":"...","error":{...}}.
+ * A successful run event schema was not verifiable locally due to billing restrictions.
+ * The opencode HTTP API does not surface token counts in the JSON event stream.
+ * Until the schema is confirmed, this returns zeros explicitly.
+ *
+ * If opencode exposes token counts in a future version, inspect the "result" or
+ * "assistant" event in --format json output and update this function.
+ */
+export function parseOpencodeTokens(_stdout: string): TokenCounts {
+  return { ...ZERO }
 }

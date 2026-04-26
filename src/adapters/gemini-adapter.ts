@@ -15,16 +15,28 @@ export interface GeminiRunTokens {
 
 export async function readGeminiRunTokens(runId: string): Promise<GeminiRunTokens | null> {
   const tmpDir = path.join(os.homedir(), ".gemini", "tmp")
-  const entries = await fs.readdir(tmpDir)
-  const match = entries.find(e => e.startsWith(runId))
-  if (!match) return null
-  const chatsDir = path.join(tmpDir, match, "chats")
-  
-  let files;
+  // Try the direct path first (runId is exact dir name), then fall back to prefix search
+  // for the compound IDs Gemini CLI uses (e.g. "<runId>-<sessionId>").
+  let chatsDir = path.join(tmpDir, runId, "chats")
+  let files: string[];
   try {
     files = await fs.readdir(chatsDir);
   } catch {
-    return null;
+    // Fall back to prefix search
+    let entries: string[];
+    try {
+      entries = await fs.readdir(tmpDir)
+    } catch {
+      return null;
+    }
+    const match = entries.find(e => e.startsWith(runId))
+    if (!match) return null
+    chatsDir = path.join(tmpDir, match, "chats")
+    try {
+      files = await fs.readdir(chatsDir);
+    } catch {
+      return null;
+    }
   }
 
   let inputTokens = 0;

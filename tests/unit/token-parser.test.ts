@@ -1,13 +1,96 @@
-import { describe, it, expect } from 'vitest'
-import { parseGeminiTokens, parseClaudeTokens } from '../../src/runtime/token-parser'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { parseGeminiTokens, parseClaudeTokens, parseOpencodeTokens } from '../../src/runtime/token-parser'
+
+// Mock the gemini-adapter so we don't read real filesystem
+vi.mock('../../src/adapters/gemini-adapter', () => ({
+  readGeminiRunTokens: vi.fn(),
+}))
+
+import { readGeminiRunTokens } from '../../src/adapters/gemini-adapter'
+
+beforeEach(() => {
+  vi.resetAllMocks()
+})
 
 describe('parseGeminiTokens', () => {
-  // Gemini CLI in MCP agent mode does not emit token stats to stdout.
-  // The result event only appears at natural process exit, which never occurs
-  // in chanakya's agent mode. All calls return zero until a better mechanism exists.
-  it('always returns ZERO (Gemini CLI does not emit stats in agent mode)', () => {
-    expect(parseGeminiTokens('')).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
-    expect(parseGeminiTokens('anything')).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
+  it('sums tokens from readGeminiRunTokens result', async () => {
+    vi.mocked(readGeminiRunTokens).mockResolvedValue({
+      runId: 'run-abc',
+      startTime: new Date(),
+      endTime: new Date(),
+      model: 'gemini-3.1-flash',
+      inputTokens: 25527,
+      outputTokens: 19,
+      cachedTokens: 20642,
+      thoughtTokens: 0,
+    })
+    const result = await parseGeminiTokens('run-abc')
+    expect(result.input_tokens).toBe(25527)
+    expect(result.output_tokens).toBe(19)
+    expect(result.cached_tokens).toBe(20642)
+  })
+
+  it('returns zeros when run directory is absent (readGeminiRunTokens returns null)', async () => {
+    vi.mocked(readGeminiRunTokens).mockResolvedValue(null)
+    const result = await parseGeminiTokens('nonexistent-run')
+    expect(result).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
+  })
+
+  it('returns zeros and does not throw when readGeminiRunTokens rejects', async () => {
+    vi.mocked(readGeminiRunTokens).mockRejectedValue(new Error('ENOENT: no such file'))
+    await expect(parseGeminiTokens('bad-run')).resolves.toEqual({
+      input_tokens: 0,
+      output_tokens: 0,
+      cached_tokens: 0,
+    })
+  })
+
+  it('accumulates across multiple gemini messages (via readGeminiRunTokens)', async () => {
+    // Two messages with input=10,output=20,cached=5 each → sums to 20,40,10
+    vi.mocked(readGeminiRunTokens).mockResolvedValue({
+      runId: 'run-multi',
+      startTime: new Date(),
+      endTime: new Date(),
+      model: 'gemini-3.1-flash',
+      inputTokens: 20,
+      outputTokens: 40,
+      cachedTokens: 10,
+      thoughtTokens: 2,
+    })
+    const result = await parseGeminiTokens('run-multi')
+    expect(result.input_tokens).toBe(20)
+    expect(result.output_tokens).toBe(40)
+    expect(result.cached_tokens).toBe(10)
+  })
+})
+
+describe('parseOpencodeTokens', () => {
+  // gap: opencode --format json does not expose token counts in its event stream.
+  // The JSON event stream only contains error/assistant/tool events but no token
+  // usage summary. This function explicitly returns zeros rather than routing
+  // to parseClaudeTokens (which would be a silent wrong answer).
+  it('returns zeros explicitly — opencode JSON stream does not expose token counts', () => {
+    // Synthetic opencode --format json output (error event, confirmed locally)
+    const stdout = JSON.stringify({
+      type: 'error',
+      timestamp: 1777186928204,
+      sessionID: 'ses_abc',
+      error: { name: 'APIError', data: { message: 'No payment method' } },
+    })
+    const result = parseOpencodeTokens(stdout)
+    expect(result).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
+  })
+
+  it('returns zeros for empty stdout', () => {
+    expect(parseOpencodeTokens('')).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
+  })
+
+  it('returns zeros for any arbitrary stdout — never routes to claude parser', () => {
+    // Even if the stdout looks like a claude result event, opencode should return zeros
+    const claudeLikeStdout =
+      '{"type":"result","usage":{"input_tokens":500,"output_tokens":200,"cache_read_input_tokens":80}}'
+    const result = parseOpencodeTokens(claudeLikeStdout)
+    expect(result).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
   })
 })
 
