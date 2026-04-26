@@ -16,6 +16,7 @@ import { observeCommand } from './commands/observe'
 import { registerBench } from './commands/bench'
 import { registerSelect } from './commands/select'
 import { registerDecisions } from './commands/decisions'
+import { preflight } from './preflight'
 
 const program = new Command()
 
@@ -35,6 +36,7 @@ program
   .option('--agent <type>', "Agent to use (see 'chanakya list' for options, default: auto)")
   .option('--model <name>', 'Model override for the selected agent')
   .action(async (intent: string, opts: { skipReview: boolean; agent?: AgentName | 'auto'; model?: string }) => {
+    await preflight()
     const validAgents = listAgents();
     if (opts.agent && opts.agent !== 'auto' && !validAgents.includes(opts.agent as AgentName)) {
       console.error(`Error: Invalid agent type "${opts.agent}". Must be one of: ${[...validAgents, 'auto'].join(', ')}`);
@@ -64,7 +66,8 @@ program
   .option('--json', 'Output raw JSON per line (machine-readable)', false)
   .option('--expand-results', 'Expand all tool_result payloads', false)
   .option('--expand <tools>', 'Expand specific tools (comma-separated, e.g. read_file,write_file)')
-  .action((runId: string, opts: { json: boolean; expandResults: boolean; expand?: string }) => {
+  .action(async (runId: string, opts: { json: boolean; expandResults: boolean; expand?: string }) => {
+    await preflight()
     const expand = opts.json ? undefined
       : opts.expandResults ? true
       : opts.expand ? opts.expand.split(',').map(s => s.trim()).filter(Boolean)
@@ -80,6 +83,7 @@ program
   .option('--expand <tools>', 'Expand specific tools (comma-separated, e.g. read_file,write_file)')
   .option('--follow', 'Tail the event stream until run completes', false)
   .action(async (runId: string, opts: { json: boolean; expandResults: boolean; expand?: string; follow: boolean }) => {
+    await preflight()
     const expand = opts.json ? undefined
       : opts.expandResults ? true
       : opts.expand ? opts.expand.split(',').map(s => s.trim()).filter(Boolean)
@@ -100,6 +104,7 @@ program
   .description('Spawn multiple agents in parallel, one per intent')
   .option('--agent <type>', 'Agent type: gemini, antigravity, opencode, claude-code, auto (default: auto)', 'auto')
   .action(async (intents: string[], opts: { agent?: string }) => {
+    await preflight()
     await runParallelCommand(intents, opts)
   })
 
