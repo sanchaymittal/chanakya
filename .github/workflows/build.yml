@@ -20,7 +20,11 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci
+        # Using `npm install` (not `npm ci`) until lockfile is regenerated under
+        # Linux — macOS-resolved optionalDeps drift on emnapi blocks CI. Track
+        # follow-up to revert to `npm ci` once main's lock is generated under
+        # ubuntu-latest + node 20.
+        run: npm install --no-audit --prefer-offline
 
       - name: Build
         run: npm run build
