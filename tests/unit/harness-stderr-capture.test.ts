@@ -1,8 +1,12 @@
 /**
  * Tests that harness.ts persists agent stderr to .chanakya/runs/<runId>/stderr.log
  * as chunks arrive, so the log survives a fast/crash exit.
+ *
+ * T6 (P2b) regression: the eager-create at harness.ts:63 is unconditional — not gated on
+ * agent.name — so ALL adapters (gemini, opencode, antigravity, claude-code) get a
+ * stderr.log file even when the child process emits no stderr data at all.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { Harness } from '../../src/runtime/harness'
 import type { CodingAgent } from '../../src/agents/index'
 import type { ToolSet } from '../../src/runtime/tool-set'
@@ -195,4 +199,87 @@ describe('Harness stderr capture to disk', () => {
     expect(result.summary).toContain(stderrMsg)
   })
 
+})
+
+// ---------------------------------------------------------------------------
+// T6 (P2b) regression — eager-create is NOT gated on agent.name
+// ---------------------------------------------------------------------------
+// The harness creates .chanakya/runs/<runId>/stderr.log BEFORE attaching any
+// stderr listener (harness.ts line 63).  This means ANY adapter — including
+// ones that crash synchronously before emitting a single stderr byte — will
+// leave a file that tooling can stat/read.  The tests below verify this for
+// each real adapter name so a future "if (agent.name === ...)" gate can't
+// sneak in undetected.
+// ---------------------------------------------------------------------------
+
+describe('Harness eager-create stderr.log — unconditional for all adapters (T6 P2b)', () => {
+  let tmpDir: string
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chanakya-harness-t6-'))
+    process.chdir(tmpDir)
+    // Suppress console.error noise from token-parser failures on fake runIds
+    // (e.g. gemini adapter tries to read ~/.gemini/tmp/<runId>/chats/*.json).
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    process.chdir(originalCwd)
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  // Factory: agent that emits exit on next tick, never fires stderr.data.
+  function makeSyncCrashAgent(agentName: string): CodingAgent {
+    return {
+      name: agentName,
+      available: async () => true,
+      bootstrap: async () => {},
+      start: async () => {
+        const proc = new EventEmitter() as any
+        proc.stderr = new EventEmitter()
+        proc.stdout = new EventEmitter()
+        proc.kill = () => {}
+        // Emit exit on the next tick — no stderr data emitted before or after.
+        setImmediate(() => proc.emit('exit', 1, null))
+        return proc
+      },
+    }
+  }
+
+  const ADAPTER_NAMES = ['gemini', 'opencode', 'antigravity', 'claude-code']
+
+  ADAPTER_NAMES.forEach((adapterName, idx) => {
+    it(`creates stderr.log for adapter "${adapterName}" even when no stderr is emitted`, async () => {
+      const runId = `t6-eager-create-${idx}-${adapterName}`
+      const taskId = `t6-task-${idx}`
+
+      const harness = new Harness()
+      const session = makeMockSession(runId, taskId)
+
+      await harness.run(
+        makeSyncCrashAgent(adapterName),
+        makeMockToolSet(),
+        session,
+        makeMockSandbox(tmpDir),
+        {
+          runGoal: 'test',
+          taskName: `test-${adapterName}`,
+          taskId,
+          taskIntent: 'do work',
+        },
+        5000
+      )
+
+      // The file must exist regardless of whether any stderr bytes were written.
+      const stderrLogPath = path.join(tmpDir, '.chanakya', 'runs', runId, 'stderr.log')
+      expect(
+        fs.existsSync(stderrLogPath),
+        `stderr.log not found for adapter "${adapterName}" at ${stderrLogPath}`
+      ).toBe(true)
+
+      // When no stderr was produced the file is empty.
+      expect(fs.readFileSync(stderrLogPath, 'utf8')).toBe('')
+    })
+  })
 })
