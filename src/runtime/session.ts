@@ -15,6 +15,18 @@ export interface SessionEvent {
   ts: string
 }
 
+/**
+ * Typed payload for `run_complete` events written by the harness.
+ * exit_code and signal are null when the process was terminated via
+ * session completion (no OS-level exit observed).
+ */
+export interface RunCompletePayload {
+  status: 'success' | 'failure'
+  exit_code: number | null
+  signal: string | null
+  ts: string
+}
+
 export class Session {
   readonly sessionId: string
   readonly threadId: string

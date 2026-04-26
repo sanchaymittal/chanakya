@@ -78,6 +78,32 @@ describe('Harness timeout', () => {
   })
 })
 
+describe('Harness _waitForSignal exit_code capture', () => {
+  it('captures exit_code when process exits with code 7', async () => {
+    const emitter = new EventEmitter()
+    const proc = emitter as unknown as ChildProcess
+    const session = makeFakeSession({ complete: false })
+    const harness = new Harness()
+    setTimeout(() => emitter.emit('exit', 7, null), 30)
+    const result = await harness['_waitForSignal'](session, proc, 2000)
+    expect(result.reason).toBe('process_exit')
+    expect(result.exit_code).toBe(7)
+    expect(result.signal).toBeNull()
+  })
+
+  it('captures signal when process is killed with SIGTERM', async () => {
+    const emitter = new EventEmitter()
+    const proc = emitter as unknown as ChildProcess
+    const session = makeFakeSession({ complete: false })
+    const harness = new Harness()
+    setTimeout(() => emitter.emit('exit', null, 'SIGTERM'), 30)
+    const result = await harness['_waitForSignal'](session, proc, 2000)
+    expect(result.reason).toBe('process_exit')
+    expect(result.exit_code).toBeNull()
+    expect(result.signal).toBe('SIGTERM')
+  })
+})
+
 describe('Harness bootstrap enforcement', () => {
   it('calls agent.bootstrap() before agent.start()', async () => {
     const callOrder: string[] = []

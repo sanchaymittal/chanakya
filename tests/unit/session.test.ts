@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, beforeAll, beforeEach } from 'vitest'
 import { Session } from '../../src/runtime/session'
+import type { RunCompletePayload } from '../../src/runtime/session'
 import { closeDb } from '../../src/memory/sqlite'
 import fs from 'fs'
 import path from 'path'
@@ -97,6 +98,34 @@ describe('Session', () => {
     const failEvt = evts.find(e => e.type === 'task_failed')
     expect(failEvt).toBeDefined()
     expect((failEvt!.payload as { reason: string }).reason).toBe('boom')
+  })
+
+  it('run_complete event round-trips exit_code and signal through session storage', () => {
+    const runId = createUniqueRunId()
+    const s = new Session(runId, 'task-1')
+    const payload: RunCompletePayload = { status: 'failure', exit_code: 7, signal: 'SIGTERM', ts: new Date().toISOString() }
+    s.append('run_complete', payload)
+    const evts = s.events()
+    const rcEvt = evts.find(e => e.type === 'run_complete')
+    expect(rcEvt).toBeDefined()
+    const rc = rcEvt!.payload as RunCompletePayload
+    expect(rc.status).toBe('failure')
+    expect(rc.exit_code).toBe(7)
+    expect(rc.signal).toBe('SIGTERM')
+  })
+
+  it('run_complete event with null exit_code and null signal round-trips correctly', () => {
+    const runId = createUniqueRunId()
+    const s = new Session(runId, 'task-1')
+    const payload: RunCompletePayload = { status: 'success', exit_code: 0, signal: null, ts: new Date().toISOString() }
+    s.append('run_complete', payload)
+    const evts = s.events()
+    const rcEvt = evts.find(e => e.type === 'run_complete')
+    expect(rcEvt).toBeDefined()
+    const rc = rcEvt!.payload as RunCompletePayload
+    expect(rc.status).toBe('success')
+    expect(rc.exit_code).toBe(0)
+    expect(rc.signal).toBeNull()
   })
 })
 
