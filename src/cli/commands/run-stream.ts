@@ -59,7 +59,7 @@ export async function runStreamCommand(
   }
 
   // Tail: watch for new lines
-  let offset = existingLines.join('\n').length + (existingLines.length > 0 ? existingLines.length : 0)
+  let offset = fs.existsSync(file) ? fs.statSync(file).size : 0
   let done = false
 
   const watcher = fs.watch(file, () => {
