@@ -11,6 +11,7 @@
  * Exposes the inner agent toolset (task_complete, read_file, write_file, etc.)
  * via stdio MCP transport so Claude CLI can call them.
  */
+import path from 'path'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
