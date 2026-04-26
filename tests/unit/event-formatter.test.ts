@@ -278,4 +278,39 @@ describe('formatEventStream (pair grouping in stream)', () => {
     expect(lines[0]).not.toContain('├─')
     expect(lines[1]).toContain('START')
   })
+
+  it('matches tool_call+tool_result by tool name under interleaved execution', () => {
+    // Interleaved scenario: two reads, then two results
+    const events: MemEvent[] = [
+      makeEvent('tool_call', { tool: 'read_file', input: { path: '/src/a.ts' } }),
+      makeEvent('tool_call', { tool: 'read_file', input: { path: '/src/b.ts' } }),
+      makeEvent('tool_result', { tool: 'read_file', output: 'content A' }),
+      makeEvent('tool_result', { tool: 'read_file', output: 'content B' }),
+    ]
+
+    const lines = formatEventStream(events)
+    // Should pair calls with results by tool name, not adjacency
+    // Expected: 2 pairs (not 1 call + result + 1 call + result singleton)
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toContain('├─')
+    expect(lines[1]).toContain('├─')
+  })
+
+  it('matches tool_call+tool_result by tool name under parallel execution', () => {
+    // Parallel scenario: read and write interleaved, then results
+    const events: MemEvent[] = [
+      makeEvent('tool_call', { tool: 'read_file', input: { path: '/src/x.ts' } }),
+      makeEvent('tool_call', { tool: 'write_file', input: { path: '/src/y.ts', content: 'new' } }),
+      makeEvent('tool_result', { tool: 'read_file', output: 'content X' }),
+      makeEvent('tool_result', { tool: 'write_file', output: 'written' }),
+    ]
+
+    const lines = formatEventStream(events)
+    // Should produce 2 pairs: (read_file call+result), (write_file call+result)
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toContain('read_file')
+    expect(lines[0]).toContain('├─')
+    expect(lines[1]).toContain('write_file')
+    expect(lines[1]).toContain('├─')
+  })
 })

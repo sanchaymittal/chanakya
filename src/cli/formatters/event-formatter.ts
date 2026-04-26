@@ -171,24 +171,41 @@ export function formatEvent(event: MemEvent, opts?: FormatOptions): string {
 }
 
 /**
- * Format a stream of events, automatically grouping consecutive tool_call + tool_result pairs.
+ * Format a stream of events, automatically grouping tool_call + tool_result pairs by tool name.
+ * Handles interleaved/parallel tool execution by matching on payload.tool instead of adjacency.
  */
 export function formatEventStream(events: MemEvent[], opts?: FormatOptions): string[] {
   const lines: string[] = []
-  let i = 0
-  while (i < events.length) {
+  const pendingCalls = new Map<string, number>() // Map<toolName, eventIndex>
+  const processed = new Set<number>()
+
+  for (let i = 0; i < events.length; i++) {
+    if (processed.has(i)) continue
+
     const e = events[i]
-    if (
-      e.type === 'tool_call' &&
-      i + 1 < events.length &&
-      events[i + 1].type === 'tool_result'
-    ) {
-      lines.push(formatPair(e, events[i + 1], opts))
-      i += 2
+
+    if (e.type === 'tool_call') {
+      const toolName = String(e.payload?.tool ?? 'unknown')
+      pendingCalls.set(toolName, i)
+      lines.push(formatEvent(e, opts))
+    } else if (e.type === 'tool_result') {
+      const toolName = String(e.payload?.tool ?? 'unknown')
+      const callIndex = pendingCalls.get(toolName)
+
+      if (callIndex !== undefined) {
+        // Found matching tool_call: combine into pair
+        const callEvent = events[callIndex]
+        lines[lines.length - 1] = formatPair(callEvent, e, opts)
+        pendingCalls.delete(toolName)
+        processed.add(callIndex)
+      } else {
+        // No matching call found: render as singleton
+        lines.push(formatEvent(e, opts))
+      }
     } else {
       lines.push(formatEvent(e, opts))
-      i++
     }
   }
+
   return lines
 }
