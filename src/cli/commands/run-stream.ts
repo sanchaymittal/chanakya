@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import chalk from 'chalk'
+import chokidar from 'chokidar'
 import { formatEvent, formatEventStream } from '../formatters/event-formatter'
 import type { FormatOptions } from '../formatters/event-formatter'
 import type { MemEvent } from '../../memory/mempalace'
@@ -58,11 +59,20 @@ export async function runStreamCommand(
     return
   }
 
-  // Tail: watch for new lines
+  // Tail: watch for new lines using chokidar for cross-platform reliability
+  // fs.watch is unreliable on macOS fsevents under load; chokidar uses polling
   let offset = fs.existsSync(file) ? fs.statSync(file).size : 0
   let done = false
 
-  const watcher = fs.watch(file, () => {
+  const watcher = chokidar.watch(file, {
+    persistent: true,
+    awaitWriteFinish: {
+      stabilityThreshold: 100,
+      pollInterval: 100,
+    },
+  })
+
+  watcher.on('change', () => {
     if (done) return
     const stat = fs.statSync(file)
     if (stat.size <= offset) return
