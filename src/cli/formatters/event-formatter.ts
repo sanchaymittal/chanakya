@@ -117,6 +117,21 @@ export function formatEvent(event: MemEvent, opts?: FormatOptions): string {
       return truncate(line)
     }
 
+    case 'run_complete': {
+      const status = String(p.status ?? '?')
+      const exitCode = p.exit_code !== undefined && p.exit_code !== null ? Number(p.exit_code) : null
+      const signal = p.signal !== undefined && p.signal !== null ? String(p.signal) : null
+      let suffix = ''
+      if (exitCode !== null && exitCode !== 0) suffix += ` (exit=${exitCode}`
+      else if (exitCode !== null) suffix += ` (exit=${exitCode}`
+      if (signal !== null) suffix += suffix ? ` ${signal})` : ` (${signal})`
+      else if (suffix) suffix += ')'
+      const color = status === 'success' ? chalk.green : chalk.red
+      const icon = status === 'success' ? '✓ DONE  ' : '✗ FAIL  '
+      const line = `${color(icon)} run_complete${suffix}`
+      return truncate(line)
+    }
+
     case 'task_complete': {
       const taskId = String(p.taskId ?? p.summary ?? '?')
       const line = `${chalk.green('✓ DONE  ')} ${taskId}`

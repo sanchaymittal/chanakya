@@ -11,6 +11,12 @@
  *                (default: .chanakya/events)
  *   --since      Resume from a specific runId (skip older files by mtime)
  *   --quiet      Suppress progress logging to stderr
+ *
+ * NOTE: exit_code and signal from run_complete events are NOT explicitly surfaced
+ * here because observe is a pure OTel span exporter (no human-facing console
+ * renderer). The raw event payload — including exit_code and signal — is passed
+ * through unchanged by the tailer → Phoenix. Use `chanakya replay` for human-
+ * readable exit-code display.
  */
 
 import { startTailer, DEFAULT_ENDPOINT } from '../../observability/phoenix'
