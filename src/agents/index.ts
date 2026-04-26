@@ -12,4 +12,12 @@ export interface CodingAgent {
    * Default: false (undefined = not one-shot).
    */
   isOneShot?(): boolean
+  /**
+   * Probes whether the agent's quota is exhausted. Called by harness when a one-shot agent exits
+   * with empty stdout and no tool_call events (silent quota exhaustion detection).
+   * Returns true if quota is exhausted; false if the empty exit was a genuine failure.
+   * Result should be cached per-process in the implementing class.
+   * Default: undefined (no probe).
+   */
+  probeQuota?(): Promise<boolean>
 }
