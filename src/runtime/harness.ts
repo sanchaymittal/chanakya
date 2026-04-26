@@ -73,7 +73,7 @@ export class Harness {
       outChunks.push(chunk)
     })
 
-    const { reason } = await this._waitForSignal(session, proc, timeoutMs)
+    const { reason, exit_code, signal } = await this._waitForSignal(session, proc, timeoutMs)
 
     // Flush and close the stderr log stream.
     await new Promise<void>((resolve) => {
@@ -112,7 +112,7 @@ export class Harness {
         // work was observed. If no tool_call events fired, nothing was done.
         const hasToolActivity = session.events().some(e => e.type === 'tool_call')
         if (!hasToolActivity) {
-          session.append('run_complete', { status: 'failure', ts: new Date().toISOString() })
+          session.append('run_complete', { status: 'failure', exit_code, signal, ts: new Date().toISOString() })
           return {
             status: 'failure',
             summary: `Agent timed out with no tool activity — no work was done`,
@@ -138,15 +138,26 @@ export class Harness {
         const stdout = Buffer.concat(outChunks).toString('utf8').trim()
         const hasToolActivity = session.events().some(e => e.type === 'tool_call')
         if (stdout.length === 0 && !hasToolActivity) {
-          session.append('run_complete', { status: 'failure', ts: new Date().toISOString() })
+          // When exit is silent (empty stdout + no tool activity), probe for quota exhaustion
+          // so we can distinguish quota_exhausted from generic failure.
+          let runCompleteStatus: string = 'failure'
+          let summary = 'one-shot agent exited without output or tool activity — no evidence of work'
+          if (agent.probeQuota) {
+            const quotaExhausted = await agent.probeQuota()
+            if (quotaExhausted) {
+              runCompleteStatus = 'quota_exhausted'
+              summary = 'gemini quota exhausted — empty stdout + no tool activity'
+            }
+          }
+          session.append('run_complete', { status: runCompleteStatus, exit_code, signal, ts: new Date().toISOString() })
           return {
             status: 'failure',
-            summary: 'one-shot agent exited without output or tool activity — no evidence of work',
+            summary,
             artifacts: [],
           }
         }
-        session.markComplete(stdout)
-        session.append('run_complete', { status: 'success', ts: new Date().toISOString() })
+        session.markComplete?.(stdout)
+        session.append('run_complete', { status: 'success', exit_code, signal, ts: new Date().toISOString() })
         return {
           status: 'success',
           summary: stdout,
@@ -170,7 +181,7 @@ export class Harness {
     }
 
     const diff = await sandbox.diffSinceBase().catch(() => '')
-    session.append('run_complete', { status: 'success', ts: new Date().toISOString() })
+    session.append('run_complete', { status: 'success', exit_code, signal, ts: new Date().toISOString() })
 
     return {
       status: 'success',
@@ -180,27 +191,33 @@ export class Harness {
     }
   }
 
-  private _waitForSignal(
+  _waitForSignal(
     session: Session,
     proc: import('child_process').ChildProcess,
     timeoutMs: number
-  ): Promise<{ reason: 'complete' | 'process_exit' | 'timeout' }> {
+  ): Promise<{ reason: 'complete' | 'process_exit' | 'timeout'; exit_code: number | null; signal: NodeJS.Signals | null }> {
     return new Promise((resolve) => {
       let done = false
+      let capturedExitCode: number | null = null
+      let capturedSignal: NodeJS.Signals | null = null
 
       const finish = (reason: 'complete' | 'process_exit' | 'timeout') => {
         if (done) return
         done = true
         clearInterval(pollInterval)
         clearTimeout(timeoutHandle)
-        resolve({ reason })
+        resolve({ reason, exit_code: capturedExitCode, signal: capturedSignal })
       }
 
       const pollInterval = setInterval(() => {
         if (session.isComplete()) finish('complete')
       }, POLL_MS)
 
-      proc.on('exit', () => finish('process_exit'))
+      proc.on('exit', (code: number | null, sig: NodeJS.Signals | null) => {
+        capturedExitCode = code
+        capturedSignal = sig
+        finish('process_exit')
+      })
       proc.on('error', () => finish('process_exit'))
 
       const timeoutHandle = setTimeout(() => finish('timeout'), timeoutMs)

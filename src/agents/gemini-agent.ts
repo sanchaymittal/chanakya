@@ -1,4 +1,4 @@
-import { execSync, spawn } from 'child_process'
+import { execSync, exec, spawn } from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -6,6 +6,9 @@ import type { ChildProcess } from 'child_process'
 import type { CodingAgent } from './index'
 import { AGENT_STDIO_CONFIG } from './constants'
 import { AGENT_BOOTSTRAP_RULES } from './bootstrap-content'
+
+/** Module-level cache: maps agent name to probe Promise so the shell-out runs at most once per process. */
+const _quotaProbeCache = new Map<string, Promise<boolean>>()
 
 export class GeminiAgent implements CodingAgent {
   name = 'gemini'
@@ -39,6 +42,23 @@ export class GeminiAgent implements CodingAgent {
     fs.writeFileSync(path.join(sandboxRoot, 'GEMINI.md'), AGENT_BOOTSTRAP_RULES)
     // Note: .gemini/settings.json (with chanakya + mempalace merged) is written in start()
     // because start() already merges global settings including the mempalace entry.
+  }
+
+  /**
+   * Probes whether the Gemini quota is exhausted by running `gemini -p "hi"` and checking
+   * stdout+stderr for a case-insensitive "quota" match. Result is cached module-level so
+   * the shell-out fires at most once per process.
+   */
+  probeQuota(): Promise<boolean> {
+    const cached = _quotaProbeCache.get(this.name)
+    if (cached) return cached
+    const probe = new Promise<boolean>((resolve) => {
+      exec('gemini -p "hi" 2>&1', { timeout: 10_000 }, (_err, stdout, stderr) => {
+        resolve(/quota/i.test(stdout + stderr))
+      })
+    })
+    _quotaProbeCache.set(this.name, probe)
+    return probe
   }
 
   async start(sessionId: string, mcpUrl: string, intent: string, workdir?: string): Promise<ChildProcess> {
