@@ -7,7 +7,7 @@ import type { Sandbox } from './sandbox'
 import type { WorkOutput } from '../types/artifacts'
 import type { ContextPacket } from '../types/task'
 import { ChanakayMCPServer } from './mcp-server'
-import { parseGeminiTokens, parseClaudeTokens } from './token-parser'
+import { parseGeminiTokens, parseClaudeTokens, parseOpencodeTokens } from './token-parser'
 import { insertTokenUsage } from '../memory/sqlite'
 
 const POLL_MS = 500
@@ -81,16 +81,23 @@ export class Harness {
     })
 
     // Capture and store token usage (best-effort — never throws)
-    // Note: Gemini CLI in agent mode does not emit token stats; parseGeminiTokens returns zeros.
-    // Claude agent (--output-format stream-json) emits a result event with token counts in stdout.
+    // Gemini: reads ~/.gemini/tmp/<runId>/chats/*.json and sums msg.tokens (async file read).
+    // Claude: parses --output-format stream-json result event from stdout.
+    // Opencode: gap — --format json event stream does not expose token counts (see parseOpencodeTokens).
+    // Antigravity: intentional — ag does not expose tokens via any CLI surface.
     try {
-      const stderr = Buffer.concat(errChunks).toString('utf8')
       const stdout = Buffer.concat(outChunks).toString('utf8')
-      const tokens = agent.name === 'gemini'
-        ? parseGeminiTokens(stdout)
-        : agent.name === 'antigravity'
-          ? { input_tokens: 0, output_tokens: 0, cached_tokens: 0 }
-          : parseClaudeTokens(stdout)
+      let tokens: { input_tokens: number; output_tokens: number; cached_tokens: number }
+      if (agent.name === 'gemini') {
+        tokens = await parseGeminiTokens(session.runId)
+      } else if (agent.name === 'antigravity') {
+        // intentional: ag does not expose tokens
+        tokens = { input_tokens: 0, output_tokens: 0, cached_tokens: 0 }
+      } else if (agent.name === 'opencode') {
+        tokens = parseOpencodeTokens(stdout)
+      } else {
+        tokens = parseClaudeTokens(stdout)
+      }
       insertTokenUsage(session.runId, session.taskId, `subagent:${agent.name}`, tokens)
     } catch (err) {
       console.error('Warning: failed to record token usage:', err)
