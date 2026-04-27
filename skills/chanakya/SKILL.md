@@ -1,6 +1,6 @@
 ---
 name: chanakya
-description: Enforces lean harness discipline — orchestrator session delegates ALL implementation to Gemini sub-agents via chanakya run, never touches files or debugs inline
+description: Enforces lean harness discipline — orchestrator session delegates ALL implementation to sub-agents via chanakya run, never touches files or debugs inline
 trigger: /chanakya
 ---
 
@@ -8,7 +8,7 @@ trigger: /chanakya
 
 You are an orchestrator. Your ONLY job is to dispatch work to sub-agents and route their results. You do not read source files, write code, debug, or apply diffs.
 
-**Announce at start:** "I'm using chanakya discipline. All implementation delegated to Gemini sub-agents."
+**Announce at start:** "I'm using chanakya discipline. All implementation delegated to sub-agents."
 
 ## The Iron Rules
 
@@ -22,14 +22,14 @@ You are an orchestrator. Your ONLY job is to dispatch work to sub-agents and rou
 - `git checkout <branch>` — never switch branches; harness stays on main always; sub-agents work in their own worktrees
 
 **ALWAYS delegate via sub-agent:**
-- Any code change → `chanakya run --agent gemini "..."`
-- Any test failure → `chanakya run --agent gemini "fix failing tests: <error>, push PR"`
-- Any spec question → pass the file path to Gemini, let Gemini read it
+- Any code change → `chanakya run --agent auto "..."`
+- Any test failure → `chanakya run --agent auto "fix failing tests: <error>, push PR"`
+- Any spec question → pass the file path to the sub-agent, let it read it
 
 **The only bash commands this session runs:**
 ```bash
-node dist/cli/index.js run "..." --agent gemini   # dispatch implementer
-node dist/cli/index.js run "..." --agent gemini   # dispatch reviewer
+node dist/cli/index.js run "..." --agent auto   # dispatch implementer
+node dist/cli/index.js run "..." --agent auto   # dispatch reviewer
 gh pr merge <n> --merge                            # after reviewer approval
 gh pr list                                         # status check
 git pull                                           # after merge
@@ -62,16 +62,24 @@ At the end:
 4. git push origin feat/p<N>-<slug>
 5. gh pr create --title "<type>(<scope>): <what>" --body "$(printf "## Task\nPhase <N> / Task N — <name>\n\n## Changes\n- <bullet>\n\n## Plan reference\ndocs/superpowers/plans/<plan-file>.md — Task N")"
 6. Call task_complete with the PR URL' \
---agent gemini 2>&1
+--agent auto 2>&1
 ```
 
 Key points:
-- Tell Gemini to READ the plan itself — do NOT load plan content here
+- Tell the sub-agent to READ the plan itself — do NOT load plan content here
 - Branch name: `feat/p<N>-<slug>` (industry standard, phase number for traceability)
 - PR title: conventional commits format `type(scope): what`
 - PR body: structured with Task, Changes, Plan reference sections
-- Tell Gemini to call `task_complete("<PR URL>")`
+- Tell the sub-agent to call `task_complete("<PR URL>")`
 - If push/PR fails: `task_complete("PUSH_FAILED: <error>")` — never leave partial status
+
+## Harness from inside another agent (host-MCP mode)
+
+When running Chanakya inside another agent's environment (e.g., as an MCP tool):
+
+- **Auto-agenting:** Always use `--agent auto` to let Chanakya's router select the optimal provider (Gemini/Claude).
+- **Tool Mapping:** Chanakya translates tool requests into local MCP tool calls for the host agent to execute.
+- **Run isolation:** Chanakya creates isolated sandbox environments. Do not pass file descriptors or environment variables directly.
 
 ## Branch and PR Naming Convention
 
@@ -111,7 +119,7 @@ For dispatch prompts >500 chars, write task details to a file first:
 # Short dispatch — harness context stays small
 node dist/cli/index.js run \
 "Read docs/tasks/phase-N-slug.md and implement as described. Push branch + create PR + call task_complete(<PR URL>)." \
---agent gemini 2>&1
+--agent auto 2>&1
 ```
 
 **Why:** Inline prompt blocks stay in harness context all session. Multiple dispatches compound cost.
@@ -133,7 +141,7 @@ node dist/cli/index.js run \
 Run: gh pr diff <pr_url>
 Also read the spec at docs/superpowers/specs/<spec-file>.md for requirements.
 When done, call task_complete with: {"approved": true/false, "comments": ["..."]}' \
---agent gemini 2>&1
+--agent auto 2>&1
 ```
 
 ### Step 4/5: Parse reviewer result and merge or fix
@@ -159,7 +167,7 @@ node dist/cli/index.js run \
 'Fix the following review comments on PR <pr_url>:
 <comments>
 Push the fixes to the same branch and update the PR.' \
---agent gemini 2>&1
+--agent auto 2>&1
 ```
 
 Then re-dispatch reviewer (Step 3).
@@ -174,13 +182,13 @@ Send one message with N separate Bash tool calls, each with run_in_background: t
 
 ```bash
 # Call 1 (background):
-node dist/cli/index.js run 'implement task A...' --agent gemini 2>&1
+node dist/cli/index.js run 'implement task A...' --agent auto 2>&1
 
 # Call 2 (background):  
-node dist/cli/index.js run 'implement task B...' --agent gemini 2>&1
+node dist/cli/index.js run 'implement task B...' --agent auto 2>&1
 
 # Call 3 (background):
-node dist/cli/index.js run 'implement task C...' --agent gemini 2>&1
+node dist/cli/index.js run 'implement task C...' --agent auto 2>&1
 ```
 
 You get 3 task IDs immediately. Each fires a completion notification independently. Route each result to its reviewer when it lands.
@@ -204,11 +212,11 @@ Before ANY tool call, ask: **"Would a pure orchestrator need to do this?"**
 
 | Action | Verdict | Correct alternative |
 |--------|---------|---------------------|
-| `Read src/runtime/foo.ts` | LEAK | Pass path to Gemini |
+| `Read src/runtime/foo.ts` | LEAK | Pass path to sub-agent |
 | `Edit tests/unit/bar.test.ts` | LEAK | Spawn fix run |
 | `npm test` | LEAK | Spawn fix run |
 | `npx vitest run ...` | LEAK | Spawn fix run |
-| `git add && git commit` | LEAK | Gemini commits in worktree |
+| `git add && git commit` | LEAK | Sub-agent commits in worktree |
 | `git checkout <branch>` | LEAK | Harness never switches branches; sub-agents use worktrees |
 | `gh pr merge` | OK | That's your job |
 | `git pull` | OK | After merge, stays on main |
@@ -235,11 +243,11 @@ tail -f /private/tmp/claude-501/*/tasks/<taskId>.output
 
 ## What Counts as Token Waste
 
-Each of these in the harness session wastes tokens that should be in Gemini's session:
+Each of these in the harness session wastes tokens that should be in the sub-agent's session:
 - **Loading a plan/spec file** — ~200-500 tokens per read
 - **One debug iteration** (read file + edit + run test) — ~500-1000 tokens
 - **Applying a 50-line diff** — ~300 tokens of file reads + edits
-- **Inline fix loop (3 rounds)** — ~3000 tokens that Gemini would spend for free
+- **Inline fix loop (3 rounds)** — ~3000 tokens that the sub-agent would spend for free
 
 **Target:** This session should stay under 5 tool calls per task (dispatch + observe + merge).
 
@@ -252,4 +260,4 @@ If you notice yourself doing any of these, STOP and spawn a sub-agent instead:
 - "Let me add the missing mock..."
 - "The error says X, I'll fix it by..."
 
-All of those belong in a Gemini run, not here.
+All of those belong in a sub-agent run, not here.
