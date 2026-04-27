@@ -2,6 +2,16 @@
 
 Chanakya ships agent-run events to [Arize Phoenix](https://arize.com/phoenix) as OpenTelemetry traces. Phoenix renders each run as a hierarchical span tree with cost rollups for supported models.
 
+## CLI commands
+
+- **`chanakya tokens <run-id>`** — per-task token breakdown for one run. One row per `report_tokens` call.
+- **`chanakya usage [--last N]`** — cost rollup across recent runs. Applies per-model pricing (see [Token cost tracking](#token-cost-tracking)).
+- **`chanakya observe`** — ship events to Phoenix as OTel spans (full setup below).
+
+Tokens are written to SQLite at `.chanakya/db/chanakya.db` (`token_usage` table). Sources:
+- **Sub-agent self-report**: agents call `report_tokens` MCP tool from inside their session.
+- **Harness parsing**: chanakya parses tokens from agent stdout/JSONL where the agent doesn't self-report (e.g. Claude CLI output format).
+
 ## Quickstart
 
 **1. Start Phoenix:**
@@ -97,7 +107,7 @@ Token counts (`llm.token_count.*`) will be absent if:
 - Gemini agents always produce zero tokens (Gemini CLI MCP mode doesn't emit token stats)
 - Only Claude agent runs produce real token counts
 
-This is a known limitation documented in [project_chanakya_token_usage.md](../memory/project_chanakya_token_usage.md).
+This is a known limitation; only Claude agent runs surface real token counts in Phoenix. Other agents rely on harness-side parsing (see [`chanakya tokens`](#cli-commands) and SQLite `token_usage` table).
 
 ### Model name canonicalization
 
