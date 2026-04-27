@@ -55,7 +55,7 @@ describe('ClaudeAgent', () => {
         const content = fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8')
         // Workers should NOT have orchestrator dispatch skills
         expect(content).not.toContain('@./skills/spawn-agent.md')
-        expect(content).not.toContain('@./skills/chanakya-harness/SKILL.md')
+        expect(content).not.toContain('@./skills/chanakya/SKILL.md')
         // Workers should have worker-scoped skills
         expect(content).toContain('@./skills/session-handover/SKILL.md')
       } finally {

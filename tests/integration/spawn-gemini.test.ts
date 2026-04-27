@@ -99,7 +99,7 @@ describe('GeminiAgent.bootstrap()', () => {
       await agent.bootstrap(dir)
       const content = fs.readFileSync(path.join(dir, 'GEMINI.md'), 'utf8')
       expect(content).toContain('See CLAUDE.md.')
-      expect(content).toContain('@./skills/chanakya-harness/SKILL.md')
+      expect(content).toContain('@./skills/chanakya/SKILL.md')
     } finally {
       fs.rmSync(dir, { recursive: true })
       vi.restoreAllMocks()

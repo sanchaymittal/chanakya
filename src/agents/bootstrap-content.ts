@@ -9,7 +9,7 @@ export const ORCHESTRATOR_BOOTSTRAP_RULES = [
   '',
   '@./skills/session-handover/SKILL.md',
   '@./skills/spawn-agent.md',
-  '@./skills/chanakya-harness/SKILL.md',
+  '@./skills/chanakya/SKILL.md',
 ].join('\n')
 
 // Backwards-compatible alias: workers by default

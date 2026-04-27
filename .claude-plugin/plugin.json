@@ -10,8 +10,8 @@
   "main": "index.js",
   "skills": [
     {
-      "name": "chanakya-harness",
-      "path": "../skills/chanakya-harness/SKILL.md"
+      "name": "chanakya",
+      "path": "../skills/chanakya/SKILL.md"
     },
     {
       "name": "session-handover",
