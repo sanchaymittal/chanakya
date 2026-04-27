@@ -114,15 +114,13 @@ export async function resume(runId: string, opts: Pick<OrchestratorOptions, 'ski
     // Advance from wherever we paused to completed
     if (state === 'executing' || state === 'queued' || state === 'planning' || state === 'scheduled' || state === 'context_built') {
       state = 'executing' // normalize pre-review states
-      if (!opts.skipReview) {
-        advance('start_review')
-        advance('approve')
-      }
+      advance('start_review')
+      advance('approve')
       advance('merge')
       advance('start_learning')
       advance('complete')
     } else if (state === 'reviewing') {
-      if (!opts.skipReview) advance('approve')
+      advance('approve')
       advance('merge')
       advance('start_learning')
       advance('complete')

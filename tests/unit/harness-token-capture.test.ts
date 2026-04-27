@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from 'vitest'
+import { describe, it, expect, afterAll, vi } from 'vitest'
 import { v4 as uuidv4 } from 'uuid'
 import { Harness } from '../../src/runtime/harness'
 import { getRunTokenDetail, createRun, closeDb } from '../../src/memory/sqlite'
@@ -8,8 +8,11 @@ import type { Session } from '../../src/runtime/session'
 import type { Sandbox } from '../../src/runtime/sandbox'
 import type { ContextPacket } from '../../src/types/task'
 import { EventEmitter } from 'events'
+import * as geminiAdapter from '../../src/adapters/gemini-adapter'
 
-// Minimal mock agent that writes Gemini-format usage to stderr and exits
+vi.mock('../../src/adapters/gemini-adapter')
+
+// Minimal mock agent that exits
 function makeMockGeminiAgent(): CodingAgent {
   return {
     name: 'gemini',
@@ -21,14 +24,8 @@ function makeMockGeminiAgent(): CodingAgent {
       proc.stdout = new EventEmitter()
       proc.kill = () => {}
 
-      // Simulate agent: writes usage to stderr, then exits
+      // Simulate agent exit
       setImmediate(() => {
-        proc.stderr.emit(
-          'data',
-          Buffer.from(
-            'Usage: promptTokenCount=1500, candidatesTokenCount=400, cachedContentTokenCount=50\n'
-          )
-        )
         proc.emit('exit', 0)
       })
 
@@ -81,17 +78,25 @@ describe('Harness token capture', () => {
     closeDb()
   })
 
-  it('captures Gemini stderr usage and stores token_usage rows', async () => {
+  it('captures Gemini token usage from adapter and stores token_usage rows', async () => {
     const runId = uuidv4()
     const taskId = uuidv4()
     createRun(runId, 'token capture test')
 
+    // Mock the adapter to return specific token counts
+    vi.mocked(geminiAdapter.readGeminiRunTokens).mockResolvedValue({
+      runId,
+      startTime: new Date(),
+      endTime: new Date(),
+      model: 'gemini-test',
+      inputTokens: 1500,
+      outputTokens: 400,
+      cachedTokens: 50,
+      thoughtTokens: 0
+    })
+
     const harness = new Harness()
     const session = makeMockSession(runId, taskId)
-
-    // Agent will write usage to stderr then emit exit without calling task_complete.
-    // The harness will hit the process_exit path, still running the token capture block.
-    // The token_usage row will be inserted even on the process_exit path.
 
     const contextPacket: ContextPacket = {
       runGoal: 'test',
@@ -114,9 +119,9 @@ describe('Harness token capture', () => {
 
     const geminiRow = rows.find(r => r.source === 'subagent:gemini')
     expect(geminiRow).toBeDefined()
-    expect(geminiRow.input_tokens).toBe(1500)
-    expect(geminiRow.output_tokens).toBe(400)
-    expect(geminiRow.cached_tokens).toBe(50)
-    expect(geminiRow.task_id).toBe(taskId)
+    expect(geminiRow!.input_tokens).toBe(1500)
+    expect(geminiRow!.output_tokens).toBe(400)
+    expect(geminiRow!.cached_tokens).toBe(50)
+    expect(geminiRow!.task_id).toBe(taskId)
   })
 })
