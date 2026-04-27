@@ -173,10 +173,11 @@ export function formatEvent(event: MemEvent, opts?: FormatOptions): string {
 /**
  * Format a stream of events, automatically grouping tool_call + tool_result pairs by tool name.
  * Handles interleaved/parallel tool execution by matching on payload.tool instead of adjacency.
+ * Uses a FIFO queue per tool name to handle multiple concurrent calls to the same tool.
  */
 export function formatEventStream(events: MemEvent[], opts?: FormatOptions): string[] {
   const lines: string[] = []
-  const pendingCalls = new Map<string, number>() // Map<toolName, eventIndex>
+  const pendingCalls = new Map<string, Array<{ event: MemEvent; lineIndex: number }>>() // Map<toolName, queue of pending calls>
   const processed = new Set<number>()
 
   for (let i = 0; i < events.length; i++) {
@@ -185,19 +186,26 @@ export function formatEventStream(events: MemEvent[], opts?: FormatOptions): str
     const e = events[i]
 
     if (e.type === 'tool_call') {
-      const toolName = String(e.payload?.tool ?? 'unknown')
-      pendingCalls.set(toolName, i)
+      const toolName = String((e.payload as { tool?: string })?.tool ?? 'unknown')
+      const lineIndex = lines.length
       lines.push(formatEvent(e, opts))
+      if (!pendingCalls.has(toolName)) {
+        pendingCalls.set(toolName, [])
+      }
+      pendingCalls.get(toolName)!.push({ event: e, lineIndex })
     } else if (e.type === 'tool_result') {
-      const toolName = String(e.payload?.tool ?? 'unknown')
-      const callIndex = pendingCalls.get(toolName)
+      const toolName = String((e.payload as { tool?: string })?.tool ?? 'unknown')
+      const queue = pendingCalls.get(toolName)
+      const pending = queue?.[0] // FIFO: take first pending call
 
-      if (callIndex !== undefined) {
+      if (pending !== undefined) {
         // Found matching tool_call: combine into pair
-        const callEvent = events[callIndex]
-        lines[lines.length - 1] = formatPair(callEvent, e, opts)
-        pendingCalls.delete(toolName)
-        processed.add(callIndex)
+        lines[pending.lineIndex] = formatPair(pending.event, e, opts)
+        queue!.shift() // Remove from queue
+        if (queue!.length === 0) {
+          pendingCalls.delete(toolName)
+        }
+        processed.add(i)
       } else {
         // No matching call found: render as singleton
         lines.push(formatEvent(e, opts))
