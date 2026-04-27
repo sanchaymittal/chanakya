@@ -88,6 +88,18 @@ Your host agent then calls `start_run` and `spawn_agent` to dispatch sub-agents 
 
 ---
 
+## Smart agent selection
+
+`chanakya run "..."` picks the agent + model for you via a decision tree (`src/agents/scorers/`): five composable scorers — effort, benchmarks (ZeroEval), priority, quota, availability. Inspect a decision without dispatching:
+
+```bash
+chanakya select --intent "refactor the payment module" --json
+```
+
+Override with `--agent <name>` and `--model <id>`. Full reference: [docs/tooling.md](./docs/tooling.md#model--agent-selection-decision-tree).
+
+---
+
 ## Architecture
 
 ```
