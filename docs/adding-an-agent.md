@@ -42,37 +42,63 @@ If your CLI tool is intended to be a core, built-in part of the Chanakya ecosyst
 
 *   **When to use:** When the tool requires deep integration, custom logic for spawning, or is meant for broad use across Chanakya users.
 *   **Implementation:** Create a new `<name>-agent.ts` file within the `src/agents/` directory. This file will implement the `CodingAgent` interface, providing specific logic for how Chanakya should interact with your CLI.
-*   **Reference:** The `src/adapters/gemini-adapter.ts` and `src/agents/gemini-agent.ts` files serve as canonical examples for how to create a built-in adapter.
+*   **Reference:** The `src/agents/gemini-agent.ts` (and the other adapters in `src/agents/`) serve as canonical examples for how to create a built-in adapter.
 
-### Path B: Config-Driven (For End Users and Custom Tools - *Coming in Layer 2 / PR B*)
+#### `CodingAgent` interface
 
-For end-users wishing to integrate their own custom CLI tools without modifying Chanakya's source code, a configuration-driven approach is planned. This will allow you to define your sub-agent's behavior via a simple JSON configuration file.
+All built-in adapters implement this interface (`src/agents/index.ts`):
+
+```typescript
+export interface CodingAgent {
+  name: string
+  available(): Promise<boolean>
+  /** Write required config files (GEMINI.md/CLAUDE.md, MCP settings) to sandboxRoot. Must be called before start(). */
+  bootstrap(sandboxRoot: string): Promise<void>
+  start(sessionId: string, mcpUrl: string, intent: string, workdir?: string): Promise<ChildProcess>
+  /**
+   * Returns true if the agent is one-shot: it prints output and exits without calling task_complete via MCP.
+   * The harness treats a process_exit from a one-shot agent as success.
+   * Default: false (undefined = not one-shot).
+   */
+  isOneShot?(): boolean
+  /**
+   * Probes whether the agent's quota is exhausted. Called by harness when a one-shot agent exits
+   * with empty stdout and no tool_call events (silent quota exhaustion detection).
+   * Returns true if quota is exhausted; false if the empty exit was a genuine failure.
+   * Result should be cached per-process in the implementing class.
+   * Default: undefined (no probe).
+   */
+  probeQuota?(): Promise<boolean>
+}
+```
+
+Method notes:
+
+- `available()` — fast probe (e.g. `which <cli>` or `<cli> --version`). Cached for the run.
+- `bootstrap(sandboxRoot)` — write the per-agent rules file (e.g. `GEMINI.md`, `CLAUDE.md`, `AGENTS.md`) and any MCP-host config the CLI needs to discover the chanakya per-run server. Always called before `start()`.
+- `start(...)` — spawns the child process. Return the `ChildProcess` so the harness can wire stdout/stderr capture.
+- `isOneShot?()` — set to `true` if the CLI exits when done instead of calling `task_complete` via MCP. Affects how the harness detects success.
+- `probeQuota?()` — optional. Used to disambiguate "exited silently because quota out" from "exited silently because the prompt hit a real error".
+
+### Path B: Config-Driven (For End Users and Custom Tools)
+
+For end-users wishing to integrate their own custom CLI tools without modifying Chanakya's source code, drop a JSON file into `~/.chanakya/agents.d/<name>.json`. The drop-in directory is loaded by `src/agents/registry.ts` `loadDropIns()` on every run.
 
 *   **When to use:** For personal CLI tools, internal company scripts, or any tool that doesn't require a built-in adapter.
-*   **Schema (Proposed for Layer 2):**
+*   **Schema:**
     ```json
     {
-      "agents": [
-        {
-          "name": "my-agent",
-          "cli": "mycli",
-          "defaultModel": "mycli/default",
-          "spawnTemplate": ["run", "-m", "{model}", "--dir", "{workdir}", "--format", "json", "{prompt}"],
-          "bootstrap": {
-            "configPath": ".myagent/config.json",
-            "mcpKey": "mcpServers.chanakya",
-            "mcpValue": { "httpUrl": "{mcpUrl}/mcp", "trust": true }
-          },
-          "rulesFile": "MYAGENT.md",
-          "checkAvailable": "which mycli",
-          "listModels": "mycli models",
-          "oneShot": true,
-          "checkQuota": null
-        }
-      ]
+      "name": "my-coder",
+      "command": ["mycoder", "run"],
+      "models": ["mycoder-pro", "mycoder-mini"],
+      "default_model": "mycoder-mini",
+      "supports": ["impl", "review", "architect"],
+      "probe": "mycoder --version",
+      "quota_check": "mycoder quota --json",
+      "bench_aliases": { "mycoder-pro": "openai:gpt-4-turbo" }
     }
     ```
-    This configuration will be stored in `~/.chanakya/agents.json`.
+*   **Verify:** `chanakya list-models` should print every `(agent, model)` pair the catalog × drop-ins resolve to. `chanakya agent ls` shows availability + quota per agent.
 
 ## Worked Example: Integrating 'mycoder' CLI
 
@@ -124,26 +150,22 @@ export class MyCoderAgent implements CodingAgent {
 }
 ```
 
-### Config-Driven Skeleton (Path B - For End Users - *Future*)
+### Config-Driven Skeleton (Path B - For End Users)
 
-For end-users, you would create an entry in `~/.chanakya/agents.json` like this:
+Drop the file at `~/.chanakya/agents.d/mycoder.json`:
 
 ```json
 {
-  "agents": [
-    {
-      "name": "mycoder-cli",
-      "cli": "mycoder",
-      "defaultModel": "mycoder/default",
-      "spawnTemplate": ["run", "-m", "{model}", "--dir", "{workdir}", "--json", "{prompt}"],
-      "rulesFile": "MYCODER.md",
-      "checkAvailable": "which mycoder",
-      "listModels": "mycoder models",
-      "oneShot": true
-    }
-  ]
+  "name": "mycoder",
+  "command": ["mycoder", "run"],
+  "models": ["mycoder-pro", "mycoder-mini"],
+  "default_model": "mycoder-mini",
+  "supports": ["impl", "review"],
+  "probe": "mycoder --version"
 }
 ```
+
+After the file lands, `chanakya list-models` and `chanakya agent ls` should both surface the new agent without a chanakya restart.
 
 ## Testing Your Integration
 
@@ -169,7 +191,7 @@ After setting up your CLI tool or configuration, verify its integration with Cha
 ## Troubleshooting Common Issues
 
 *   **CLI Not in PATH:** Ensure your CLI tool (`mycoder` in the example) is installed and accessible in the system's `PATH` environment variable where Chanakya is run.
-*   **MCP Configuration Errors:** Double-check the `mcpKey` and `mcpValue` settings in your `~/.chanakya/agents.json` if your agent uses MCP. Ensure the `mcpUrl` token is correctly substituted.
-*   **Agent Exits Without `task_complete`:** If your agent is not marked as `oneShot: true` and exits without explicitly calling `task_complete` via MCP, Chanakya will consider the task to have failed.
-*   **Incorrect `spawnTemplate`:** Review your `spawnTemplate` in `~/.chanakya/agents.json` to ensure it correctly constructs the command-line arguments for your agent, including proper token substitution for `{model}`, `{workdir}`, and `{prompt}`.
+*   **MCP Configuration Errors:** For built-in adapters, the MCP-host config is written by `bootstrap()`. For drop-ins, chanakya wires the MCP url into the spawn environment automatically.
+*   **Agent Exits Without `task_complete`:** If your built-in adapter does not return `true` from `isOneShot()` and the CLI exits without calling `task_complete` via MCP, the harness will treat the run as failed. Drop-ins are one-shot by default.
+*   **Drop-in Not Detected:** Confirm the file is at `~/.chanakya/agents.d/<name>.json` and is valid JSON; `chanakya list-models` will print parse errors to stderr.
 *   **Permissions:** Ensure the agent has necessary permissions to write files or execute commands within its sandbox.
