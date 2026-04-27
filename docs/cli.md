@@ -16,7 +16,7 @@ chanakya run "refactor payment module" --agent antigravity
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
 | `--skip-review` | bool | false | Skip review phase after execution |
-| `--agent` | string | auto | Agent: `gemini`, `antigravity`, `opencode`, `auto`. `claude-code` is currently unsupported — see below. |
+| `--agent` | string | auto | Agent: `gemini`, `claude-code`, `antigravity`, `opencode`, `auto`. See `--agent claude-code` below for transport details. |
 | `--model` | string | — | Override model for selected agent |
 
 ### `--agent claude-code` — stdio MCP transport

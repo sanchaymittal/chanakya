@@ -14,6 +14,7 @@ import { RunBus } from '../runtime/run-bus'
 import { TaskGraph } from '../runtime/task-graph'
 import { ObserverServer } from '../runtime/observer-server'
 import { selectAgent } from '../agents/catalog'
+import { dispatchOneTask } from '../core/dispatch-one-task'
 import type { WorkOutput } from '../types/artifacts'
 import type { TaskNode, ContextPacket, RunState } from '../types/task'
 import type { AgentName } from '../agents/catalog'
@@ -160,60 +161,39 @@ export class RunCoordinator {
   }
 
   private async _spawnTask(task: TaskNode, agentType: AgentName | 'auto', model?: string): Promise<void> {
-    const sandbox = await Sandbox.create(this._runId, task.taskId, this._coordinatorSandbox.branch)
-    this._sandboxes.set(task.taskId, sandbox)
-
-    const session = new Session(this._runId, task.taskId)
-    const toolset = ToolRegistry.assembleWithCoordination(sandbox, session, this._bus, this._graph, this._runId)
-
-    const thread = getThread(task.taskId)
-    const contextPacket: ContextPacket = {
-      runGoal: getRun(this._runId)?.intent ?? '',
-      taskName: task.name,
-      taskId: task.taskId,
-      taskIntent: task.spec.intent,
-      parentThreadId: thread?.parent_id ?? undefined
-    }
-
-    const agent = await selectAgent(agentType, model, {
-      intent: task.spec.intent,
-      effort: 'medium',
-      config: {},
-      benchProvider: {
-        name: 'mock',
-        fetchBenches: async () => [],
-        listCategories: async () => []
-      }
-    })
-
     this._graph.transition(task.taskId, 'running')
     updateDagTaskStatus(task.taskId, 'running')
     updateThreadStatus(task.taskId, 'running')
     this._bus.emitTask('task:running', task.taskId)
 
-    const harness = new Harness()
-    let output: WorkOutput
-    try {
-      output = await harness.run(agent, toolset, session, sandbox, contextPacket)
-    } catch (err) {
-      output = { status: 'failure', summary: String(err), artifacts: [] }
-    }
+    const result = await dispatchOneTask({
+      runId: this._runId,
+      taskId: task.taskId,
+      name: task.name,
+      intent: task.spec.intent,
+      agentType,
+      baseBranch: this._coordinatorSandbox.branch,
+      model,
+      keepSandbox: true,
+      bus: this._bus,
+      graph: this._graph
+    })
 
-    if (output.status === 'success') {
-      await sandbox.commitAll(`chanakya: ${task.name} (${task.taskId.slice(0, 8)})`)
+    if (result.status === 'success') {
       const node = this._graph.get(task.taskId)
       if (node) {
-        node.diff = output.diff
-        node.summary = output.summary
+        node.diff = result.diff
+        node.summary = result.summary
+      }
+      if (result._sandbox) {
+        this._sandboxes.set(task.taskId, result._sandbox)
       }
       this._bus.emitTask('task:complete', task.taskId, {
-        diff: output.diff ?? '',
-        summary: output.summary ?? '',
+        diff: result.diff,
+        summary: result.summary,
       })
     } else {
-      this._sandboxes.delete(task.taskId)
-      await sandbox.remove().catch(() => {})
-      this._bus.emitTask('task:failed', task.taskId, { reason: output.summary ?? 'agent failed' })
+      this._bus.emitTask('task:failed', task.taskId, { reason: result.summary ?? 'agent failed' })
     }
   }
 
