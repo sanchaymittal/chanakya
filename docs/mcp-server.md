@@ -95,6 +95,14 @@ Poll the status of an active run.
 
 Returns current state, task statuses, and any available output.
 
+#### `get_thread_events`
+
+Read the event log for one sub-agent thread. Returns `agent_started`, `tool_call`, `tool_result`, `agent_complete` events in order.
+
+```json
+{ "threadId": "b2c3d4e5-..." }
+```
+
 ---
 
 ## Agent-facing MCP (per-run HTTP server)
