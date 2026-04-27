@@ -1,0 +1,13 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": [
+    "AGENTS.md"
+  ],
+  "mcp": {
+    "chanakya": {
+      "type": "remote",
+      "url": "http://127.0.0.1:53560/mcp",
+      "enabled": true
+    }
+  }
+}
