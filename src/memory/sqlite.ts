@@ -24,9 +24,14 @@ function getDb(): Database.Database {
     _db.pragma('journal_mode = WAL')
     initSchema(_db)
     // Migration: add thread_id to events if not exists
-    const info = _db.prepare("PRAGMA table_info(events)").all() as any[]
-    if (!info.some(col => col.name === 'thread_id')) {
+    const eventsInfo = _db.prepare("PRAGMA table_info(events)").all() as any[]
+    if (!eventsInfo.some(col => col.name === 'thread_id')) {
       _db.exec("ALTER TABLE events ADD COLUMN thread_id TEXT")
+    }
+    // Migration: add base_branch to runs if not exists
+    const runsInfo = _db.prepare("PRAGMA table_info(runs)").all() as any[]
+    if (!runsInfo.some(col => col.name === 'base_branch')) {
+      _db.exec("ALTER TABLE runs ADD COLUMN base_branch TEXT NOT NULL DEFAULT 'main'")
     }
   }
   return _db
@@ -39,6 +44,7 @@ function initSchema(db: Database.Database): void {
       id TEXT PRIMARY KEY,
       state TEXT NOT NULL,
       intent TEXT NOT NULL,
+      base_branch TEXT NOT NULL DEFAULT 'main',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -114,6 +120,7 @@ export interface RunRow {
   id: string
   state: RunState
   intent: string
+  base_branch: string
   created_at: string
   updated_at: string
 }
@@ -127,11 +134,11 @@ export interface TaskRow {
   created_at: string
 }
 
-export function createRun(id: string, intent: string): void {
+export function createRun(id: string, intent: string, baseBranch = 'main'): void {
   const now = new Date().toISOString()
   getDb()
-    .prepare('INSERT INTO runs (id, state, intent, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
-    .run(id, 'queued', intent, now, now)
+    .prepare('INSERT INTO runs (id, state, intent, base_branch, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, 'queued', intent, baseBranch, now, now)
 }
 
 export function updateRunState(id: string, state: RunState): void {

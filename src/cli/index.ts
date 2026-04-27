@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { listAgents, AgentName } from '../agents/catalog'
 import { Command } from 'commander'
-import { runCommand } from './commands/run'
+import { runCommand, resumeCommand } from './commands/run'
 import { threadsCommand } from './commands/threads'
 import { statusCommand } from './commands/status'
 import { replayCommand } from './commands/replay'
@@ -37,6 +37,10 @@ program
   .option('--model <name>', 'Model override for the selected agent')
   .action(async (intent: string, opts: { skipReview: boolean; agent?: AgentName | 'auto'; model?: string }) => {
     await preflight()
+    if (intent === 'resume') {
+      console.error('Error: "chanakya run resume" requires a run-id. Use "chanakya resume <run-id>"')
+      process.exit(1)
+    }
     const validAgents = listAgents();
     if (opts.agent && opts.agent !== 'auto' && !validAgents.includes(opts.agent as AgentName)) {
       console.error(`Error: Invalid agent type "${opts.agent}". Must be one of: ${[...validAgents, 'auto'].join(', ')}`);
@@ -44,6 +48,15 @@ program
     }
     const agent = opts.agent as AgentName | 'auto' | undefined
     await runCommand(intent, { skipReview: opts.skipReview, agent, model: opts.model })
+  })
+
+program
+  .command('resume <run-id>')
+  .description('Resume a failed or interrupted run')
+  .option('--skip-review', 'Skip the review phase', false)
+  .action(async (runId: string, opts: { skipReview: boolean }) => {
+    await preflight()
+    await resumeCommand(runId, { skipReview: opts.skipReview })
   })
 
 program

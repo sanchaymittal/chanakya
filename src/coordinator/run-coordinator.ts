@@ -87,6 +87,78 @@ export class RunCoordinator {
     return result
   }
 
+  async resume(runId: string): Promise<{ runId: string; finalStatus: 'success' | 'partial' | 'failure' }> {
+    this._runId = runId
+    const run = getRun(runId)
+    if (!run) throw new Error(`Run not found: ${runId}`)
+
+    this._runState = 'running'
+    this._bus = new RunBus(this._runId)
+    this._graph = new TaskGraph()
+
+    // Use the stored base branch from DB (back-compat: defaults to 'main' if column missing)
+    const baseBranch = run.base_branch ?? 'main'
+    this._coordinatorSandbox = await Sandbox.create(this._runId, 'coordinator', baseBranch)
+
+    this._observerServer = new ObserverServer(this._runId, () => ({
+      status: this._runState,
+      tasks: this._graph.allNodes(),
+      threads: getRunThreads(this._runId),
+    }))
+    await this._observerServer.start()
+
+    this._subscribeToBus()
+
+    // Rehydrate task graph from DB
+    const tasks = getDagTasksByRun(runId)
+    for (const task of tasks) {
+      this._graph.add(task.taskId, task.spec, task.dependsOn)
+      const node = this._graph.get(task.taskId)!
+      node.status = task.status
+      node.diff = task.diff
+      node.summary = task.summary
+    }
+
+    // Reset interrupted (running with no completion event) tasks back to ready
+    for (const task of tasks) {
+      if (task.status === 'running') {
+        const events = getThreadEvents(task.taskId)
+        const hasComplete = events.some(e => e.type === 'task_complete' || e.type === 'task_failed')
+        if (!hasComplete) {
+          console.log(`Task ${task.taskId} (${task.name}) was interrupted — resetting to ready.`)
+          this._graph.transition(task.taskId, 'ready')
+          updateDagTaskStatus(task.taskId, 'ready')
+          this._bus.emitTask('task:ready', task.taskId)
+        }
+      }
+    }
+
+    const result = new Promise<{ runId: string; finalStatus: 'success' | 'partial' | 'failure' }>((resolve) => {
+      this._bus.on('run:finished', (p: { finalStatus: 'success' | 'partial' }) => {
+        resolve({ runId: this._runId, finalStatus: p.finalStatus })
+      })
+      this._bus.on('run:failed', (p: { finalStatus: 'failure'; detail?: string }) => {
+        resolve({ runId: this._runId, finalStatus: 'failure' })
+      })
+    })
+
+    // Re-spawn ready tasks
+    for (const node of this._graph.allNodes()) {
+      if (node.status === 'ready') {
+        this._spawnTask(node, node.spec.agent ?? 'auto', node.spec.model).catch(err =>
+          this._bus.emitTask('task:failed', node.taskId, { reason: String(err) })
+        )
+      }
+    }
+
+    // If all tasks already done, finish immediately
+    if (this._graph.isDone()) {
+      this._finishRun()
+    }
+
+    return result
+  }
+
   private async _spawnTask(task: TaskNode, agentType: AgentName | 'auto', model?: string): Promise<void> {
     const sandbox = await Sandbox.create(this._runId, task.taskId, this._coordinatorSandbox.branch)
     this._sandboxes.set(task.taskId, sandbox)
