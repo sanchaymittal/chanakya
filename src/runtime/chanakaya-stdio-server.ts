@@ -231,49 +231,8 @@ export class ChanakayaStdioServer {
     runId: string, taskId: string, name: string, intent: string,
     agentType: string, baseBranch: string, model?: string
   ): Promise<SpawnAgentResult> {
-    const sandbox = await Sandbox.create(runId, taskId, baseBranch)
-    const session = new Session(runId, taskId)
-    const toolset = ToolRegistry.assemble(sandbox, session)
-    const agent = await selectAgent(agentType, model, {
-      intent,
-      effort: 'medium',
-      config: {},
-      benchProvider: {
-        name: 'mock',
-        fetchBenches: async () => [],
-        listCategories: async () => []
-      }
-    })
-    const harness = new Harness()
-    const output = await harness.run(agent, toolset, session, sandbox, {
-      runGoal: intent, taskName: name, taskId, taskIntent: intent,
-    })
-    if (output.status === 'failure' || (output.status === 'partial' && !output.diff)) {
-      await sandbox.remove().catch(() => {})
-      return { taskId, status: 'failure', diff: '', summary: output.summary, artifacts: [], error: output.summary }
-    }
-
-    await sandbox.commitAll(`chanakya: ${name} (${taskId.slice(0, 8)})`)
-    const diff = await sandbox.diffSinceBase().catch(() => '')
-
-    let prUrl: string | undefined
-    try {
-      await sandbox.push()
-      prUrl = await sandbox.createPR(
-        `chanakya: ${name}`,
-        `Automated task by chanakya
-
-**Intent:** ${intent}
-
-**Summary:** ${output.summary}`
-      )
-    } catch (e) {
-      console.error(`Failed to create PR for task ${taskId}:`, e)
-      // push/PR failure is non-fatal
-    }
-
-    await sandbox.remove().catch(() => {})
-    return { taskId, status: 'success', prUrl, diff, summary: output.summary, artifacts: output.artifacts ?? [] }
+    const { dispatchOneTask } = await import('../core/dispatch-one-task')
+    return dispatchOneTask({ runId, taskId, name, intent, agentType, baseBranch, model })
   }
 
 }

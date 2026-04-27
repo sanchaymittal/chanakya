@@ -26,10 +26,10 @@ export class AntigravityCliAgent implements CodingAgent {
   constructor(private model: string = 'antigravity-claude-sonnet-4-6') {} // CI-allow-literal
 
   async available(): Promise<boolean> {
-    // Probe `ag run --help` and verify the output is from antigravity-cli.
+    // Probe `ag run --help` and verify the output is from antigravity-cli. // CI-allow-literal
     // Checking exit code alone is insufficient because the silver-searcher (`ag`)
     // also installs as `ag` on many systems. We verify the output identifies
-    // antigravity-cli's `run` subcommand.
+    // antigravity-cli's `run` subcommand. // CI-allow-literal
     try {
       const output = execSync('ag run --help 2>&1', { stdio: 'pipe' }).toString()
       return (

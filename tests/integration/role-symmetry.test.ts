@@ -1,22 +1,40 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path'
 import { selectModel } from '../../src/agents/select'
+import * as registry from '../../src/agents/registry'
+
+vi.mock('../../src/agents/registry', async () => {
+  const actual = await vi.importActual('../../src/agents/registry') as any
+  return {
+    ...actual,
+    loadRegistry: vi.fn(),
+  }
+})
 
 describe('role symmetry', () => {
   let home: string
+  let mockAgents: any[]
   beforeEach(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-rs-'))
     process.env.CHANAKYA_HOME = home
     const ad = path.join(home, 'agents.d'); await fs.mkdir(ad, { recursive: true })
+    mockAgents = []
     for (const name of ['alpha', 'beta', 'gamma']) {
-      await fs.writeFile(path.join(ad, `${name}.json`), JSON.stringify({
+      const agent = {
         name, cli: 'true', checkAvailable: 'true', quotaCheckCmd: null,
         models: [{ id: `${name}-m`, effort: 'medium', intents: ['coding'] }],
-      }))
+      }
+      mockAgents.push(agent)
+      await fs.writeFile(path.join(ad, `${name}.json`), JSON.stringify(agent))
     }
     await fs.writeFile(path.join(home, 'models.json'), JSON.stringify({ agents: [] }))
+    vi.mocked(registry.loadRegistry).mockResolvedValue({ agents: mockAgents })
   })
-  afterEach(async () => { delete process.env.CHANAKYA_HOME; await fs.rm(home, { recursive: true, force: true }) })
+  afterEach(async () => { 
+    delete process.env.CHANAKYA_HOME
+    await fs.rm(home, { recursive: true, force: true })
+    vi.restoreAllMocks()
+  })
 
   const provider = {
     name: 's',

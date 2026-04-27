@@ -5,24 +5,24 @@ describe('effortScorer', () => {
   it('returns 1 for exact match', () => {
     const model = { effort: 'medium' };
     const context = { effort: 'medium' };
-    expect(effortScorer(model as any, context as any)).toBe(1);
+    expect(effortScorer.score(model as any, context as any)).toBe(1);
   });
 
   it('returns 0.75 for 1 tier diff', () => {
     const model = { effort: 'low' };
     const context = { effort: 'medium' };
-    expect(effortScorer(model as any, context as any)).toBe(0.75);
+    expect(effortScorer.score(model as any, context as any)).toBe(0.75);
   });
 
   it('returns 0 for max diff', () => {
     const model = { effort: 'low' };
     const context = { effort: 'max' };
-    expect(effortScorer(model as any, context as any)).toBe(0);
+    expect(effortScorer.score(model as any, context as any)).toBe(0);
   });
 
   it('returns null if effort missing in context', () => {
     const model = { effort: 'low' };
     const context = {};
-    expect(effortScorer(model as any, context as any)).toBe(null);
+    expect(effortScorer.score(model as any, context as any)).toBe(null);
   });
 });

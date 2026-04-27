@@ -44,20 +44,23 @@ A **session** is an in-memory event log for one agent invocation. Events: `agent
 ## Component map
 
 ```
-CLI (commander)
-  └─► Orchestrator (core/orchestrator.ts)
-        ├─► RunCoordinator
-        │     ├─► Sandbox.create()       — git worktree
-        │     ├─► ObserverServer.start() — HTTP status /state
-        │     ├─► RunBus                 — event pub/sub
-        │     └─► TaskGraph             — DAG of tasks
-        │
+CLI (commander)                       MCP host-server (stdio)
+  │ chanakya run                        │ chanakya serve --stdio
+  ▼                                     ▼
+Orchestrator (core/orchestrator.ts)   ChanakayaStdioServer
+  └─► RunCoordinator ◄────── shared dispatcher ──────┘
+        ├─► Sandbox.create()           — git worktree
+        ├─► ObserverServer.start()     — HTTP status /state
+        ├─► RunBus                     — event pub/sub
+        ├─► TaskGraph                  — DAG of tasks
         └─► Harness.run(agent, toolset, session, sandbox)
               ├─► agent.bootstrap()
               ├─► ChanakayMCPServer.start()  — HTTP MCP on random port
               ├─► agent.start(...)           — spawns process
               └─► poll session.isComplete()
 ```
+
+Both surfaces share the same dispatcher. After Task 11, `ChanakayaStdioServer.spawn_agent` delegates to `RunCoordinator` rather than reimplementing Sandbox / Session / Harness inline.
 
 ---
 

@@ -1,4 +1,4 @@
-import { describe, it, afterEach } from 'vitest'
+import { describe, it, afterEach, expect, vi } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
@@ -99,7 +99,7 @@ describe('GeminiAgent.bootstrap()', () => {
       await agent.bootstrap(dir)
       const content = fs.readFileSync(path.join(dir, 'GEMINI.md'), 'utf8')
       expect(content).toContain('See CLAUDE.md.')
-      expect(content).toContain('@./skills/chanakya/SKILL.md')
+      expect(content).toContain('@./skills/session-handover/SKILL.md')
     } finally {
       fs.rmSync(dir, { recursive: true })
       vi.restoreAllMocks()
@@ -120,4 +120,3 @@ describe('GeminiAgent.bootstrap()', () => {
     }
   })
 })
-
