@@ -135,6 +135,102 @@ Useful for: debugging stuck runs, auditing what the agent did, verifying tool ca
 
 ---
 
+## `chanakya resume <run-id>`
+
+Resume an interrupted run from its last persisted state. Useful when a run was killed mid-execution or paused at the review checkpoint.
+
+```bash
+chanakya resume a1b2c3d4-...
+chanakya resume a1b2c3d4-... --skip-review
+```
+
+| Flag | Description |
+|------|-------------|
+| `--skip-review` | Skip the reviewing → approved transition. |
+
+Re-uses the original run's sandbox if still present; otherwise reconstructs from event log.
+
+---
+
+## `chanakya usage [--last N]`
+
+Cost summary across recent runs. Aggregates `token_usage` rows by run and applies per-model pricing.
+
+```bash
+chanakya usage             # default: last 1 run
+chanakya usage --last 5    # five most recent
+```
+
+Shows: input / output / cached tokens × cost. Pricing table is documented in `docs/observability.md`.
+
+---
+
+## `chanakya bench <subcommand>`
+
+Manage the ZeroEval benchmark cache used by the `bench` scorer in the decision tree.
+
+| Subcommand              | Purpose                                                |
+|-------------------------|--------------------------------------------------------|
+| `bench fetch [--force]` | Download latest scores from ZeroEval into local cache. |
+| `bench show <model>`    | Print cached scores for one model.                     |
+| `bench categories`      | List benchmark categories used for routing.            |
+| `bench resolve <intent>`| Show which category an intent maps to.                 |
+| `bench clear`           | Drop the cache (next `fetch` re-populates).            |
+
+---
+
+## `chanakya select --intent <s>`
+
+Run the decision tree without dispatching. Prints the chosen agent + model and the score breakdown that produced the choice.
+
+```bash
+chanakya select --intent "refactor the payment module"
+chanakya select --intent "fix typo" --effort low --json
+```
+
+| Flag                  | Description                                                  |
+|-----------------------|--------------------------------------------------------------|
+| `--intent <s>`        | Required. The intent string the run would dispatch.          |
+| `--effort <tier>`     | `low / medium / high / xhigh / max`. Default `medium`.       |
+| `--priority <tier>`   | Override priority scorer (default `medium`).                 |
+| `--json`              | Machine-readable output.                                     |
+
+---
+
+## `chanakya decisions <subcommand>`
+
+Inspect or invalidate the 24h decision cache. Useful after editing `~/.chanakya/agents.d/`.
+
+| Subcommand        | Purpose                                              |
+|-------------------|------------------------------------------------------|
+| `decisions list`  | Print all cached decisions with TTL remaining.       |
+| `decisions clear` | Drop the cache; next run re-decides.                 |
+
+---
+
+## `chanakya agent <subcommand>`
+
+Inspect the agent catalog (`AGENT_CATALOG` + drop-ins from `~/.chanakya/agents.d/`).
+
+| Subcommand        | Purpose                                              |
+|-------------------|------------------------------------------------------|
+| `agent ls`        | List all known agents with availability + quota.     |
+| `agent show <n>`  | Print one agent's full config.                       |
+
+---
+
+## `chanakya threads <run-id>`
+
+List sub-agent threads for one run. Each thread = one `spawn_agent` call.
+
+---
+
+## `chanakya list-models`
+
+Print every (agent, model) pair the catalog × drop-ins resolve to. Useful when authoring `agents.d/` files.
+
+---
+
 ## `chanakya serve`
 
 Start Chanakya as an MCP server. Host agents (Claude Code, etc.) can call Chanakya's orchestration tools directly.
