@@ -18,14 +18,14 @@ This document outlines how to install Chanakya skills for use with Codex. Codex 
 
     **Option A: Symlinking (Recommended for Development)**
     ```bash
-    ln -s /path/to/your/chanakya/skills/chanakya-harness ~/.codex/skills/chanakya/chanakya-harness
+    ln -s /path/to/your/chanakya/skills/chanakya ~/.codex/skills/chanakya/chanakya
     ln -s /path/to/your/chanakya/skills/session-handover ~/.codex/skills/chanakya/session-handover
     ```
     (Replace `/path/to/your/chanakya/` with the actual absolute path to your Chanakya project.)
 
     **Option B: Copying Files**
     ```bash
-    cp -r /path/to/your/chanakya/skills/chanakya-harness ~/.codex/skills/chanakya/
+    cp -r /path/to/your/chanakya/skills/chanakya ~/.codex/skills/chanakya/
     cp -r /path/to/your/chanakya/skills/session-handover ~/.codex/skills/chanakya/
     ```
 

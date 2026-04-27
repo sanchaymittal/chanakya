@@ -104,6 +104,6 @@ Fresh session with index + phase file: ~200 tokens.
 
 **10x token reduction per message for the orchestrator session.**
 
-## Integration with chanakya-harness
+## Integration with chanakya
 
 After every `gh pr merge + git pull`, invoke `/session-handover` to update the phase file. If context > 60%, exit after updating.

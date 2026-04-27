@@ -7,8 +7,8 @@ describe('bootstrap-content', () => {
       expect(WORKER_BOOTSTRAP_RULES).not.toContain('@./skills/spawn-agent.md')
     })
 
-    it('excludes chanakya-harness (orchestrator-only skill)', () => {
-      expect(WORKER_BOOTSTRAP_RULES).not.toContain('@./skills/chanakya-harness/SKILL.md')
+    it('excludes chanakya (orchestrator-only skill)', () => {
+      expect(WORKER_BOOTSTRAP_RULES).not.toContain('@./skills/chanakya/SKILL.md')
     })
 
     it('includes session-handover (worker-scoped skill)', () => {
@@ -21,8 +21,8 @@ describe('bootstrap-content', () => {
       expect(ORCHESTRATOR_BOOTSTRAP_RULES).toContain('@./skills/spawn-agent.md')
     })
 
-    it('includes chanakya-harness (orchestrator skill)', () => {
-      expect(ORCHESTRATOR_BOOTSTRAP_RULES).toContain('@./skills/chanakya-harness/SKILL.md')
+    it('includes chanakya (orchestrator skill)', () => {
+      expect(ORCHESTRATOR_BOOTSTRAP_RULES).toContain('@./skills/chanakya/SKILL.md')
     })
 
     it('includes session-handover', () => {

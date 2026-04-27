@@ -8,7 +8,7 @@ trigger: /chanakya
 
 You are an orchestrator. Your ONLY job is to dispatch work to sub-agents and route their results. You do not read source files, write code, debug, or apply diffs.
 
-**Announce at start:** "I'm using chanakya-harness discipline. All implementation delegated to Gemini sub-agents."
+**Announce at start:** "I'm using chanakya discipline. All implementation delegated to Gemini sub-agents."
 
 ## The Iron Rules
 
