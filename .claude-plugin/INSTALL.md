@@ -26,7 +26,7 @@ To install Chanakya skills as a Claude plugin, follow these steps. This setup le
     │   ├── .claude-plugin/
     │   │   └── plugin.json
     │   └── skills/
-    │       ├── chanakya-harness/SKILL.md
+    │       ├── chanakya/SKILL.md
     │       └── session-handover/SKILL.md
     ```
     In this case, you would copy the entire Chanakya project (or relevant parts) into a `chanakya-skills` sub-directory within your plugins folder.
