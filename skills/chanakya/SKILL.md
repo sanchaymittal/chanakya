@@ -8,7 +8,7 @@ trigger: /chanakya
 
 You are an orchestrator. Your ONLY job is to dispatch work to sub-agents and route their results. You do not read source files, write code, debug, or apply diffs.
 
-**Announce at start:** "I'm using chanakya discipline. All implementation delegated to sub-agents."
+**Announce at start:** "I'm using chanakya orchestrator discipline. All implementation delegated to sub-agents (auto-selected, or `--agent <name>`)."
 
 ## The Iron Rules
 
@@ -25,6 +25,8 @@ You are an orchestrator. Your ONLY job is to dispatch work to sub-agents and rou
 - Any code change → `chanakya run --agent auto "..."`
 - Any test failure → `chanakya run --agent auto "fix failing tests: <error>, push PR"`
 - Any spec question → pass the file path to the sub-agent, let it read it
+
+> Pin a specific sub-agent with `--agent gemini|claude-code|antigravity|opencode`. Default is `auto` (catalog-scored).
 
 **The only bash commands this session runs:**
 ```bash
@@ -75,11 +77,11 @@ Key points:
 
 ## Harness from inside another agent (host-MCP mode)
 
-When running Chanakya inside another agent's environment (e.g., as an MCP tool):
+When the orchestrator session is itself a coding-agent CLI (Claude Code, Gemini, OpenCode, `ag run`), call `spawn_agent` via the `chanakya` MCP server instead of shelling out to `node dist/cli/index.js run`.
 
-- **Auto-agenting:** Always use `--agent auto` to let Chanakya's router select the optimal provider (Gemini/Claude).
-- **Tool Mapping:** Chanakya translates tool requests into local MCP tool calls for the host agent to execute.
-- **Run isolation:** Chanakya creates isolated sandbox environments. Do not pass file descriptors or environment variables directly.
+Register chanakya as an MCP server in your host agent's config (see `.claude-plugin/INSTALL.md`, `.codex/INSTALL.md`, `.opencode/INSTALL.md`, `.ag/INSTALL.md`, `GEMINI.md`). The host agent then sees `start_run`, `spawn_agent`, `spawn_agents_parallel`, `spawn_reviewer`, `get_run_status` as tools.
+
+Tool reference: `docs/mcp-server.md`. Capability matrix: `docs/harness.md`.
 
 ## Branch and PR Naming Convention
 
