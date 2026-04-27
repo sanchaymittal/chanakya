@@ -61,6 +61,33 @@ chanakya run-parallel \
 
 ---
 
+## Two ways to use chanakya
+
+Same engine, two entry points. Both call the same dispatcher (`src/core/dispatch-one-task.ts`); pick by *who is the harness*.
+
+### As the orchestrator CLI — `chanakya run`
+**Use when:** you are typing in a terminal, running CI, scripting, or have no other coding-agent CLI installed. `chanakya` itself is the harness; sub-agents run in worktrees. This is the quick-demo flow above.
+
+### As an MCP server inside your existing coding agent — `chanakya serve --stdio`
+**Use when:** your harness is *itself* a coding-agent CLI (Claude Code, Gemini, OpenCode, `ag run`, Codex). Register chanakya as an MCP server; the host agent then calls `start_run` and `spawn_agent` from inside its own session.
+
+```json
+{
+  "mcpServers": {
+    "chanakya": {
+      "command": "node",
+      "args": ["/path/to/chanakya/dist/cli/index.js", "serve", "--stdio"]
+    }
+  }
+}
+```
+
+Your host agent then calls `start_run` and `spawn_agent` to dispatch sub-agents in the same way `chanakya run` does. See [docs/harness.md](./docs/harness.md) for the per-host install matrix.
+
+> Both surfaces share `dispatchOneTask()` in `src/core/`. Any feature on one surface lands on the other automatically. There are not two tools — there is one tool with two doors.
+
+---
+
 ## Architecture
 
 ```
