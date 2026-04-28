@@ -9,6 +9,7 @@ import { runStreamCommand } from './commands/run-stream'
 import { serveCommand } from './commands/serve'
 import { runParallelCommand } from './commands/run-parallel'
 import { tokensCommand } from './commands/tokens'
+import { qualityCommand } from './commands/quality'
 import { usageCommand } from './commands/usage'
 import { listModelsCommand } from './commands/list-models'
 import { agentCommand } from './commands/agent'
@@ -128,6 +129,13 @@ program
   .description('Show detailed token usage breakdown for a run')
   .action((runId: string) => {
     tokensCommand(runId)
+  })
+
+program
+  .command('quality <run-id>')
+  .description('Print derived quality metrics for a run (JSON)')
+  .action((runId: string) => {
+    qualityCommand(runId)
   })
 
 program.addCommand(usageCommand())
