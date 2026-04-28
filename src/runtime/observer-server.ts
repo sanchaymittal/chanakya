@@ -74,8 +74,11 @@ export class ObserverServer {
   stop(): Promise<void> {
     return new Promise((resolve, reject) => {
       if (!this._server) { resolve(); return }
-      this._server.close(err => {
-        if (err) reject(err)
+      const server = this._server
+      this._server = null
+      server.close(err => {
+        if (err && (err as NodeJS.ErrnoException).code === 'ERR_SERVER_NOT_RUNNING') resolve()
+        else if (err) reject(err)
         else resolve()
       })
     })
