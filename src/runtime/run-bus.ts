@@ -8,9 +8,39 @@ export type BusEvent =
   | 'task:complete'
   | 'task:failed'
 
+export type AnyListener = (event: string, ...args: unknown[]) => void
+
 export class RunBus extends EventEmitter {
+  private readonly _anyListeners: AnyListener[] = []
+
   constructor(readonly runId: string) {
     super()
+  }
+
+  /** Subscribe to ALL events emitted by this bus, regardless of event name. */
+  onAny(listener: AnyListener): void {
+    this._anyListeners.push(listener)
+  }
+
+  /** Unsubscribe a previously registered wildcard listener. */
+  offAny(listener: AnyListener): void {
+    const idx = this._anyListeners.indexOf(listener)
+    if (idx !== -1) this._anyListeners.splice(idx, 1)
+  }
+
+  /** Number of active wildcard listeners (used for leak-detection in tests). */
+  get anyListenerCount(): number {
+    return this._anyListeners.length
+  }
+
+  override emit(event: string | symbol, ...args: unknown[]): boolean {
+    // Notify wildcard listeners first (synchronous, same order as EventEmitter)
+    if (typeof event === 'string') {
+      for (const l of this._anyListeners) {
+        try { l(event, ...args) } catch { /* individual listener errors must not break the bus */ }
+      }
+    }
+    return super.emit(event, ...args)
   }
 
   emitTask(event: BusEvent, taskId: string, payload: Record<string, unknown> = {}): void {
