@@ -28,6 +28,136 @@ export class RunCoordinator {
   private _sandboxes: Map<string, Sandbox> = new Map()
   private _coordinatorSandbox!: Sandbox
   private _observerServer?: ObserverServer
+  /** When true, _finishRun() does NOT emit run:finished/run:failed — MCP path manages lifecycle explicitly */
+  private _headless: boolean = false
+  /** Stored baseBranch for headless mode so spawnTask can create sandboxes */
+  private _baseBranch: string = 'main'
+
+  /**
+   * Headless initialization for the MCP path.
+   * Sets up bus/graph/observer but does NOT register a root task and does NOT block on run:finished.
+   * Call spawnTask() to add tasks incrementally.
+   */
+  async initialize(options: {
+    runId: string
+    intent: string
+    baseBranch?: string
+  }): Promise<void> {
+    this._runId = options.runId
+    this._baseBranch = options.baseBranch ?? 'main'
+    this._runState = 'running'
+    this._headless = true
+    this._bus = new RunBus(this._runId)
+    this._graph = new TaskGraph()
+
+    this._coordinatorSandbox = await Sandbox.create(this._runId, 'coordinator', this._baseBranch)
+
+    const coordThreadId = `coordinator:${this._runId}`
+    createThread(coordThreadId, this._runId, null, 'coordinator')
+
+    this._observerServer = new ObserverServer(this._runId, () => ({
+      status: this._runState,
+      tasks: this._graph.allNodes(),
+      threads: getRunThreads(this._runId),
+    }))
+    await this._observerServer.start()
+
+    this._subscribeToBus()
+  }
+
+  /**
+   * Public method for MCP path: register a task in the graph and dispatch it.
+   * Returns the full SpawnAgentResult so the MCP server can relay it to the host.
+   */
+  async spawnTask(args: {
+    name: string
+    intent: string
+    agentType?: AgentName | 'auto'
+    model?: string
+    parentThreadId?: string
+  }): Promise<{
+    taskId: string
+    status: 'success' | 'failure'
+    prUrl?: string
+    diff: string
+    summary: string
+    artifacts: string[]
+    error?: string
+  }> {
+    const taskId = uuidv4()
+    const agentType: AgentName | 'auto' = args.agentType ?? 'auto'
+
+    const spec: import('../types/task').TaskSpec = {
+      name: args.name,
+      intent: args.intent,
+      agent: agentType,
+      model: args.model,
+    }
+    this._graph.add(taskId, spec, [])
+    this._graph.transition(taskId, 'ready')
+    insertDagTask(this._graph.get(taskId)!, this._runId)
+
+    createThread(taskId, this._runId, args.parentThreadId ?? null, agentType)
+    updateThreadStatus(taskId, 'running')
+
+    this._bus.emitTask('task:registered', taskId, { name: args.name })
+    this._bus.emitTask('task:ready', taskId, { name: args.name })
+
+    // Dispatch directly and return result, capturing prUrl before emitting bus event
+    const result = await dispatchOneTask({
+      runId: this._runId,
+      taskId,
+      name: args.name,
+      intent: args.intent,
+      agentType,
+      baseBranch: this._coordinatorSandbox.branch,
+      model: args.model,
+      keepSandbox: true,
+      bus: this._bus,
+      graph: this._graph,
+    })
+
+    const prUrl = result.prUrl
+
+    if (result.status === 'success') {
+      const node = this._graph.get(taskId)
+      if (node) {
+        node.diff = result.diff
+        node.summary = result.summary
+      }
+      if (result._sandbox) {
+        this._sandboxes.set(taskId, result._sandbox)
+      }
+      // Emit task:complete — _handleTaskComplete will update graph/DB but skip _finishRun (headless)
+      this._bus.emitTask('task:complete', taskId, {
+        diff: result.diff,
+        summary: result.summary,
+      })
+      return {
+        taskId,
+        status: 'success',
+        prUrl,
+        diff: result.diff,
+        summary: result.summary,
+        artifacts: result.artifacts,
+      }
+    } else {
+      this._bus.emitTask('task:failed', taskId, { reason: result.summary ?? 'agent failed' })
+      return {
+        taskId,
+        status: 'failure',
+        diff: '',
+        summary: result.summary,
+        artifacts: [],
+        error: result.error ?? result.summary,
+      }
+    }
+  }
+
+  /** Returns all task nodes — used by ChanakayaStdioServer.get_run_status */
+  taskGraph(): TaskGraph {
+    return this._graph
+  }
 
   async execute(options: {
     runId?: string
@@ -254,7 +384,7 @@ export class RunCoordinator {
       }
     }
 
-    if (this._graph.isDone()) {
+    if (!this._headless && this._graph.isDone()) {
       this._finishRun()
     }
   }
@@ -288,7 +418,7 @@ export class RunCoordinator {
       }
     }
 
-    if (this._graph.isDone()) {
+    if (!this._headless && this._graph.isDone()) {
       this._finishRun()
     }
   }

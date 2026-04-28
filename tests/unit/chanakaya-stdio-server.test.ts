@@ -1,45 +1,19 @@
-import { describe, it, expect, vi, beforeEach, type MockedClass } from 'vitest'
+/**
+ * Unit tests for ChanakayaStdioServer.
+ *
+ * After Phase 37 T3, ChanakayaStdioServer routes all task dispatch through
+ * RunCoordinator (one per run). These tests mock RunCoordinator at the class level
+ * so no real sandboxes / agent processes are spawned.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ChanakayaStdioServer } from '../../src/runtime/chanakaya-stdio-server'
-import { Harness as OriginalHarness } from '../../src/runtime/harness'
+import { RunCoordinator } from '../../src/coordinator/run-coordinator'
 
-vi.mock('../../src/runtime/harness', () => ({
-  Harness: vi.fn(),
-}))
+// ---------------------------------------------------------------------------
+// Mocks
+// ---------------------------------------------------------------------------
 
-const MockHarness = OriginalHarness as unknown as MockedClass<typeof OriginalHarness>;
-
-vi.mock('../../src/runtime/sandbox', () => ({
-  Sandbox: {
-    create: vi.fn().mockResolvedValue({
-      root: '/fake/worktree',
-      branch: 'chanakya/run-1/task-1',
-      diffSinceBase: vi.fn().mockResolvedValue('diff --git a/test.txt...'),
-      commitAll: vi.fn().mockResolvedValue(undefined),
-      push: vi.fn().mockResolvedValue(undefined),
-      createPR: vi.fn().mockResolvedValue('https://github.com/org/repo/pull/1'),
-      remove: vi.fn().mockResolvedValue(undefined),
-    }),
-  },
-}))
-
-vi.mock('../../src/agents/gemini-agent', () => ({
-  GeminiAgent: vi.fn().mockImplementation(function() {
-    this.name = 'gemini'
-    this.available = vi.fn().mockResolvedValue(true)
-    this.start = vi.fn().mockResolvedValue(undefined)
-    this.bootstrap = vi.fn().mockResolvedValue(undefined)
-  }),
-}))
-
-vi.mock('../../src/agents/claude-agent', () => ({
-  ClaudeAgent: vi.fn().mockImplementation(function() {
-    this.name = 'claude-code'
-    this.available = vi.fn().mockResolvedValue(false)
-    this.start = vi.fn().mockResolvedValue(undefined)
-    this.bootstrap = vi.fn().mockResolvedValue(undefined)
-  }),
-}))
-
+vi.mock('../../src/coordinator/run-coordinator')
 vi.mock('../../src/memory/sqlite', () => ({
   createRun: vi.fn(),
   createThread: vi.fn(),
@@ -48,59 +22,50 @@ vi.mock('../../src/memory/sqlite', () => ({
   getThreadEvents: vi.fn().mockReturnValue([]),
 }))
 
-vi.mock('../../src/agents/catalog', () => ({
-  selectAgent: vi.fn().mockImplementation(async (agentType, model) => {
-    const { GeminiAgent } = await import('../../src/agents/gemini-agent')
-    const { ClaudeAgent } = await import('../../src/agents/claude-agent')
-    if (agentType === 'claude-code') return new (ClaudeAgent as any)(model)
-    return new (GeminiAgent as any)(model)
-  }),
-  listAgents: vi.fn().mockReturnValue(['gemini', 'claude-code', 'antigravity', 'opencode']),
-}))
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 
-vi.mock('../../src/runtime/session', () => ({
-  Session: vi.fn().mockImplementation(function() {
-    this.sessionId = 'mock-session'
-    this.threadId = 'mock-thread'
-    this.isComplete = vi.fn().mockReturnValue(false)
-    this.isFailed = vi.fn().mockReturnValue(false)
-    this.markComplete = vi.fn()
-    this.markFailed = vi.fn()
-    this.append = vi.fn()
-  }),
-}))
+function makeCoordinatorMock(overrides: Partial<{
+  spawnTaskResult: Awaited<ReturnType<RunCoordinator['spawnTask']>>
+  graphNodes: ReturnType<RunCoordinator['taskGraph']>['allNodes'] extends () => infer R ? R : never
+}> = {}) {
+  const spawnTaskResult = overrides.spawnTaskResult ?? {
+    taskId: 'mock-task-id',
+    status: 'success' as const,
+    prUrl: 'https://github.com/org/repo/pull/1',
+    diff: 'diff --git b/test.txt...',
+    summary: 'wrote test.txt',
+    artifacts: [],
+  }
 
-vi.mock('../../src/runtime/tool-registry', () => ({
-  ToolRegistry: {
-    assemble: vi.fn().mockReturnValue({ tools: [] }),
-  },
-}))
+  const graphNodes = overrides.graphNodes ?? []
 
-vi.mock('../../src/agents/catalog', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/agents/catalog')>()
-  return {
-    ...actual,
-    selectAgent: vi.fn().mockImplementation(async () => {
-      const { GeminiAgent } = await import('../../src/agents/gemini-agent')
-      return new GeminiAgent()
+  const coordinatorInstance = {
+    initialize: vi.fn().mockResolvedValue(undefined),
+    spawnTask: vi.fn().mockResolvedValue(spawnTaskResult),
+    taskGraph: vi.fn().mockReturnValue({
+      allNodes: vi.fn().mockReturnValue(graphNodes),
     }),
   }
-})
 
+  // Must use function syntax so new RunCoordinator() works as a constructor
+  vi.mocked(RunCoordinator).mockImplementation(function() {
+    return coordinatorInstance as unknown as RunCoordinator
+  } as unknown as new () => RunCoordinator)
+  return coordinatorInstance
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
 
 describe('ChanakayaStdioServer', () => {
   let server: ChanakayaStdioServer
 
   beforeEach(() => {
     vi.clearAllMocks()
-    MockHarness.mockImplementation(function() {
-      this.run = vi.fn().mockResolvedValue({
-        status: 'success',
-        diff: 'diff --git b/test.txt...',
-        summary: 'wrote test.txt',
-        artifacts: [],
-      })
-    })
+    makeCoordinatorMock()
     server = new ChanakayaStdioServer()
   })
 
@@ -111,43 +76,25 @@ describe('ChanakayaStdioServer', () => {
     expect(typeof parsed.runId).toBe('string')
   })
 
-  it('spawn_agent returns failure status if agent run fails', async () => {
-    // Temporarily override the mock for Harness to simulate a failed run
-    MockHarness.mockImplementationOnce(function() {
-      this.run = vi.fn().mockResolvedValue({
-        status: 'failure',
-        error: 'mock agent failed',
-        diff: '',
-        summary: 'mock agent failed',
-        artifacts: [],
-      })
-    })
-
-    const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test-fail' }))
-    const result = JSON.parse(
-      await server.handleTool('spawn_agent', { runId, name: 'fail-agent', intent: 'cause failure' })
-    )
-    expect(result.taskId).toBeTruthy()
-    expect(result.status).toBe('failure')
-    expect(result.error).toBe('mock agent failed')
+  it('start_run initializes a RunCoordinator', async () => {
+    await server.handleTool('start_run', { intent: 'build a feature' })
+    const instance = vi.mocked(RunCoordinator).mock.results[0].value as ReturnType<typeof makeCoordinatorMock>
+    expect(instance.initialize).toHaveBeenCalledOnce()
   })
 
-  it('spawn_agent with malformed input returns failure status', async () => {
-    const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test-malformed' }))
+  it('spawn_agent calls coordinator.spawnTask', async () => {
+    const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test' }))
+    const instance = vi.mocked(RunCoordinator).mock.results[0].value as ReturnType<typeof makeCoordinatorMock>
 
-    // Test missing 'name'
-    let result = JSON.parse(
-      await server.handleTool('spawn_agent', { runId, intent: 'write file' })
-    )
-    expect(result.status).toBe('failure')
-    expect(result.error).toContain('Validation Error') // Assuming a validation error is thrown by the tool handler
+    await server.handleTool('spawn_agent', { runId, name: 'write-file', intent: 'write hello.txt' })
 
-    // Test missing 'intent'
-    result = JSON.parse(
-      await server.handleTool('spawn_agent', { runId, name: 'write-file' })
-    )
-    expect(result.status).toBe('failure')
-    expect(result.error).toContain('Validation Error') // Assuming a validation error is thrown by the tool handler
+    expect(instance.spawnTask).toHaveBeenCalledWith({
+      name: 'write-file',
+      intent: 'write hello.txt',
+      agentType: 'auto',
+      model: undefined,
+      parentThreadId: undefined,
+    })
   })
 
   it('spawn_agent returns structured result with prUrl', async () => {
@@ -155,12 +102,49 @@ describe('ChanakayaStdioServer', () => {
     const result = JSON.parse(
       await server.handleTool('spawn_agent', { runId, name: 'write-file', intent: 'write hello.txt' })
     )
-    expect(result.taskId).toBeTruthy()
+    expect(result.taskId).toBe('mock-task-id')
     expect(result.status).toBe('success')
     expect(result.prUrl).toBe('https://github.com/org/repo/pull/1')
     expect(result.diff).toBeTruthy()
     expect(result.summary).toBe('wrote test.txt')
     expect(Array.isArray(result.artifacts)).toBe(true)
+  })
+
+  it('spawn_agent returns failure status if coordinator.spawnTask returns failure', async () => {
+    makeCoordinatorMock({
+      spawnTaskResult: {
+        taskId: 'fail-id',
+        status: 'failure',
+        diff: '',
+        summary: 'mock agent failed',
+        artifacts: [],
+        error: 'mock agent failed',
+      },
+    })
+    server = new ChanakayaStdioServer()
+
+    const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test-fail' }))
+    const result = JSON.parse(
+      await server.handleTool('spawn_agent', { runId, name: 'fail-agent', intent: 'cause failure' })
+    )
+    expect(result.status).toBe('failure')
+    expect(result.error).toBe('mock agent failed')
+  })
+
+  it('spawn_agent with malformed input returns failure status', async () => {
+    const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test-malformed' }))
+
+    let result = JSON.parse(
+      await server.handleTool('spawn_agent', { runId, intent: 'write file' })
+    )
+    expect(result.status).toBe('failure')
+    expect(result.error).toContain('Validation Error')
+
+    result = JSON.parse(
+      await server.handleTool('spawn_agent', { runId, name: 'write-file' })
+    )
+    expect(result.status).toBe('failure')
+    expect(result.error).toContain('Validation Error')
   })
 
   it('spawn_agents_parallel returns array of results', async () => {
@@ -180,13 +164,31 @@ describe('ChanakayaStdioServer', () => {
     expect(results[1].status).toBe('success')
   })
 
-  it('get_run_status returns task list', async () => {
+  it('get_run_status reads from coordinator graph', async () => {
     const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test' }))
-    await server.handleTool('spawn_agent', { runId, name: 'task-1', intent: 'do something' })
+    const instance = vi.mocked(RunCoordinator).mock.results[0].value as ReturnType<typeof makeCoordinatorMock>
+
+    // Replace graph nodes with a completed task
+    instance.taskGraph.mockReturnValue({
+      allNodes: vi.fn().mockReturnValue([
+        {
+          taskId: 't1',
+          name: 'task-1',
+          status: 'completed',
+          summary: 'did the thing',
+          diff: 'diff --git',
+          failureReason: undefined,
+        },
+      ]),
+    })
+
     const status = JSON.parse(await server.handleTool('get_run_status', { runId }))
+    expect(status.status).toBe('success')
     expect(status.tasks).toHaveLength(1)
     expect(status.tasks[0].name).toBe('task-1')
     expect(status.tasks[0].status).toBe('success')
+    expect(status.tasks[0].summary).toBe('did the thing')
+    expect(status.tasks[0].diff).toBe('diff --git')
   })
 
   it('returns error result for unknown runId', async () => {
@@ -197,8 +199,18 @@ describe('ChanakayaStdioServer', () => {
     expect(result.error).toContain('run not found')
   })
 
-  it('spawn_reviewer constructs review intent with prUrl and criteria', async () => {
+  it('spawn_reviewer constructs review intent and delegates to coordinator', async () => {
     const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test' }))
+    // Override spawnTask to return a review summary
+    const instance = vi.mocked(RunCoordinator).mock.results[0].value as ReturnType<typeof makeCoordinatorMock>
+    instance.spawnTask.mockResolvedValue({
+      taskId: 'review-task-id',
+      status: 'success',
+      diff: '',
+      summary: '{"approved":true,"comments":["looks good"]}',
+      artifacts: [],
+    })
+
     const result = JSON.parse(
       await server.handleTool('spawn_reviewer', {
         runId,
@@ -210,15 +222,19 @@ describe('ChanakayaStdioServer', () => {
     expect(typeof result.approved).toBe('boolean')
     expect(Array.isArray(result.comments)).toBe(true)
     expect(result.prUrl).toBe('https://github.com/org/repo/pull/42')
+    expect(result.approved).toBe(true)
+    expect(result.comments).toEqual(['looks good'])
   })
-
-
 })
 
 describe('_spawnReviewer input validation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    makeCoordinatorMock()
+  })
+
   it('rejects invalid prUrl', async () => {
     const srv = new ChanakayaStdioServer()
-    // Set up a run first
     const startResult = JSON.parse(await srv.handleTool('start_run', { intent: 'test', baseBranch: 'main' })) as { runId: string }
     const result = JSON.parse(
       await srv.handleTool('spawn_reviewer', { runId: startResult.runId, prUrl: 'javascript:alert(1)' })
@@ -227,36 +243,49 @@ describe('_spawnReviewer input validation', () => {
     expect(result.error).toMatch(/invalid prurl/i)
   })
 
-  it('truncates criteria over 2000 chars', async () => {
-    // This test verifies no throw — criteria is sanitized not rejected
+  it('truncates criteria over 2000 chars to produce a review intent under 4000 chars', async () => {
     const srv = new ChanakayaStdioServer()
     const longCriteria = 'a'.repeat(5000)
-    // We only verify it doesn't throw; actual PR spawn is mocked
-    // (mock _runOneTask to avoid actual agent spawn)
-    const spy = vi.spyOn(srv as unknown as { _runOneTask: () => Promise<unknown> }, '_runOneTask')
-      .mockResolvedValue({ status: 'success', diff: '', summary: '{"approved":true,"comments":[]}', artifacts: [] })
+    // start_run instantiates the coordinator — get instance AFTER start_run
     const startResult = JSON.parse(await srv.handleTool('start_run', { intent: 'test', baseBranch: 'main' })) as { runId: string }
-    await srv.handleTool('spawn_reviewer', { runId: startResult.runId, prUrl: 'https://github.com/foo/bar/pull/1', criteria: longCriteria })
-    const callArgs = spy.mock.calls[0]
-    expect((callArgs[3] as string).length).toBeLessThan(4000) // criteria was truncated
+
+    const instance = vi.mocked(RunCoordinator).mock.results[0].value as ReturnType<typeof makeCoordinatorMock>
+    instance.spawnTask.mockResolvedValue({
+      taskId: 'r1',
+      status: 'success',
+      diff: '',
+      summary: '{"approved":true,"comments":[]}',
+      artifacts: [],
+    })
+
+    await srv.handleTool('spawn_reviewer', {
+      runId: startResult.runId,
+      prUrl: 'https://github.com/foo/bar/pull/1',
+      criteria: longCriteria,
+    })
+
+    const callArgs = instance.spawnTask.mock.calls[0][0] as { intent: string }
+    expect(callArgs.intent.length).toBeLessThan(4000)
   })
 })
 
 describe('isError flag', () => {
   it('returns isError: true when tool result has status failure', async () => {
     const srv = new ChanakayaStdioServer()
-    // handleTool for unknown tool returns error JSON
     const result = await srv.handleTool('unknown_tool', {})
     const parsed = JSON.parse(result) as { error: string }
     expect(parsed.error).toBeTruthy()
-    // Now verify serve() would mark isError: true for this result
-    // We test the detection logic directly
     const isError = parsed['status'] === 'failure' || 'error' in parsed
     expect(isError).toBe(true)
   })
 })
 
 describe('MCP response shape normalization', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    makeCoordinatorMock()
+  })
+
   async function setupRun(srv: ChanakayaStdioServer) {
     const r = JSON.parse(await srv.handleTool('start_run', { intent: 'test', baseBranch: 'main' })) as { runId: string }
     return r.runId
@@ -272,13 +301,22 @@ describe('MCP response shape normalization', () => {
   it('get_run_status includes summary, error, diff fields per task', async () => {
     const srv = new ChanakayaStdioServer()
     const runId = await setupRun(srv)
-    // Inject a completed task record directly
-    const run = (srv as unknown as { _runs: Map<string, { tasks: Map<string, unknown> }> })._runs.get(runId)!
-    run.tasks.set('t1', {
-      taskId: 't1', name: 'test-task', status: 'success',
-      prUrl: 'https://github.com/foo/bar/pull/1',
-      summary: 'did the thing', diff: 'diff --git', error: undefined,
+
+    // Override graph nodes for this coordinator
+    const instance = vi.mocked(RunCoordinator).mock.results[0].value as ReturnType<typeof makeCoordinatorMock>
+    instance.taskGraph.mockReturnValue({
+      allNodes: vi.fn().mockReturnValue([
+        {
+          taskId: 't1',
+          name: 'test-task',
+          status: 'completed',
+          summary: 'did the thing',
+          diff: 'diff --git',
+          failureReason: undefined,
+        },
+      ]),
     })
+
     const result = JSON.parse(await srv.handleTool('get_run_status', { runId })) as {
       status: string; tasks: Array<{ summary: string; diff: string }>
     }
@@ -290,10 +328,14 @@ describe('MCP response shape normalization', () => {
   it('spawn_reviewer result includes status field', async () => {
     const srv = new ChanakayaStdioServer()
     const runId = await setupRun(srv)
-    vi.spyOn(srv as unknown as { _runOneTask: () => Promise<unknown> }, '_runOneTask')
-      .mockResolvedValue({
-        status: 'success', diff: '', summary: '{"approved":true,"comments":["looks good"]}', artifacts: [],
-      })
+    const instance = vi.mocked(RunCoordinator).mock.results[0].value as ReturnType<typeof makeCoordinatorMock>
+    instance.spawnTask.mockResolvedValue({
+      taskId: 'r1',
+      status: 'success',
+      diff: '',
+      summary: '{"approved":true,"comments":["looks good"]}',
+      artifacts: [],
+    })
     const result = JSON.parse(
       await srv.handleTool('spawn_reviewer', { runId, prUrl: 'https://github.com/foo/bar/pull/1' })
     ) as { status: string; approved: boolean; comments: string[] }

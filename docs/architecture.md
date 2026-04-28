@@ -11,11 +11,10 @@ Chanakya orchestrates coding agents. This document explains the internals.
 A **run** is one unit of work. You provide an intent (plain English). Chanakya creates a run, transitions it through a state machine, and returns a result.
 
 ```
-queued → planning → decomposed → scheduled → context_built →
-executing → reviewing → approved → merged → learning → completed
+queued → executing → reviewing? → completed | failed
 ```
 
-Every state transition persists to SQLite and fires on the RunBus.
+`reviewing` fires only when `spawn_reviewer` is actually called. Every state transition persists to SQLite and fires on the RunBus.
 
 ### Task
 
@@ -48,7 +47,7 @@ CLI (commander)                       MCP host-server (stdio)
   │ chanakya run                        │ chanakya serve --stdio
   ▼                                     ▼
 Orchestrator (core/orchestrator.ts)   ChanakayaStdioServer
-  └─► RunCoordinator ◄────── shared dispatcher ──────┘
+  └─► RunCoordinator ◄────── shared layer ──────────┘
         ├─► Sandbox.create()           — git worktree
         ├─► ObserverServer.start()     — HTTP status /state
         ├─► RunBus                     — event pub/sub
@@ -60,7 +59,7 @@ Orchestrator (core/orchestrator.ts)   ChanakayaStdioServer
               └─► poll session.isComplete()
 ```
 
-Both surfaces share the same dispatcher. After Task 11, `ChanakayaStdioServer.spawn_agent` delegates to `RunCoordinator` rather than reimplementing Sandbox / Session / Harness inline.
+Both surfaces share the same `RunCoordinator`. The CLI path calls `RunCoordinator.execute()` which registers a root task, runs it, and blocks until complete. The MCP path calls `RunCoordinator.initialize()` (headless mode: bus/graph/observer set up without a root task) and then `RunCoordinator.spawnTask()` for each `spawn_agent` call — each MCP-spawned task is registered in the coordinator's `TaskGraph`, dispatched through `dispatchOneTask`, and tracked on the `RunBus`. `get_run_status` reads directly from the coordinator's graph. The coordinator owns fan-out, event ordering, and observer — no state is duplicated in `ChanakayaStdioServer`.
 
 ---
 

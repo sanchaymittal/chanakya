@@ -2,36 +2,12 @@ import { v4 as uuidv4 } from 'uuid'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { Sandbox } from './sandbox'
-import { Session } from './session'
-import { Harness } from './harness'
-import { ToolRegistry } from './tool-registry'
-import { selectAgent } from '../agents/catalog'
-import { createRun, createThread, updateThreadStatus } from '../memory/sqlite'
-
+import { RunCoordinator } from '../coordinator/run-coordinator'
+import { createRun } from '../memory/sqlite'
+import type { AgentName } from '../agents/catalog'
 
 const PR_URL_PATTERN = /^https?:\/\//
 const MAX_CRITERIA_LENGTH = 2000
-
-// New constant for improvement specialties
-
-
-interface TaskRecord {
-  taskId: string
-  name: string
-  status: 'running' | 'success' | 'failure'
-  prUrl?: string
-  diff?: string
-  summary?: string
-  artifacts?: string[]
-  error?: string
-}
-
-interface RunContext {
-  intent: string
-  baseBranch: string
-  tasks: Map<string, TaskRecord>
-}
 
 export interface SpawnAgentResult {
   taskId: string
@@ -44,17 +20,17 @@ export interface SpawnAgentResult {
 }
 
 export class ChanakayaStdioServer {
-  private _runs = new Map<string, RunContext>()
+  /** One RunCoordinator per run, keyed by runId. Holds until process exits. */
+  private _coordinators = new Map<string, RunCoordinator>()
 
   async handleTool(name: string, input: Record<string, unknown>): Promise<string> {
     switch (name) {
-      case 'start_run':     return this._startRun(input)
-      case 'spawn_agent':   return this._spawnAgent(input)
+      case 'start_run':             return this._startRun(input)
+      case 'spawn_agent':           return this._spawnAgent(input)
       case 'spawn_agents_parallel': return this._spawnAgentsParallel(input)
-      case 'spawn_reviewer': return this._spawnReviewer(input)
-      case 'get_run_status': return this._getRunStatus(input)
-      case 'get_thread_events': return this._getThreadEvents(input)
-
+      case 'spawn_reviewer':        return this._spawnReviewer(input)
+      case 'get_run_status':        return this._getRunStatus(input)
+      case 'get_thread_events':     return this._getThreadEvents(input)
       default: return JSON.stringify({ error: `unknown tool: ${name}` })
     }
   }
@@ -87,12 +63,17 @@ export class ChanakayaStdioServer {
     await server.connect(transport)
   }
 
-  private _startRun(input: Record<string, unknown>): string {
+  private async _startRun(input: Record<string, unknown>): Promise<string> {
     const runId = uuidv4()
     const intent = String(input.intent ?? '')
     const baseBranch = String(input.baseBranch ?? 'main')
-    this._runs.set(runId, { intent, baseBranch, tasks: new Map() })
-    createRun(runId, intent)
+
+    createRun(runId, intent, baseBranch)
+
+    const coordinator = new RunCoordinator()
+    await coordinator.initialize({ runId, intent, baseBranch })
+    this._coordinators.set(runId, coordinator)
+
     return JSON.stringify({ runId })
   }
 
@@ -101,7 +82,6 @@ export class ChanakayaStdioServer {
       runId: string; parentThreadId?: string; name: string; intent: string; agent?: string; model?: string
     }
 
-    // Explicit validation for required fields
     if (!runId || typeof runId !== 'string') {
       return JSON.stringify({ status: 'failure', error: 'Validation Error: runId is required and must be a string.', diff: '', summary: '', artifacts: [] })
     }
@@ -111,27 +91,22 @@ export class ChanakayaStdioServer {
     if (!intent || typeof intent !== 'string') {
       return JSON.stringify({ status: 'failure', error: 'Validation Error: intent is required and must be a string.', diff: '', summary: '', artifacts: [] })
     }
-    const run = this._runs.get(runId)
-    if (!run) return JSON.stringify({ status: 'failure', error: 'run not found: ' + runId, diff: '', summary: '', artifacts: [] })
 
-    const taskId = uuidv4()
-    const record: TaskRecord = { taskId, name, status: 'running' }
-    run.tasks.set(taskId, record)
-
-    createThread(taskId, runId, parentThreadId ?? null, String(agentType))
-    updateThreadStatus(taskId, 'running')
+    const coordinator = this._coordinators.get(runId)
+    if (!coordinator) return JSON.stringify({ status: 'failure', error: 'run not found: ' + runId, diff: '', summary: '', artifacts: [] })
 
     try {
-      const result = await this._runOneTask(runId, taskId, name, intent, String(agentType), run.baseBranch, model)
-      Object.assign(record, { status: result.status, prUrl: result.prUrl, diff: result.diff, summary: result.summary, artifacts: result.artifacts, error: result.error })
-      updateThreadStatus(taskId, result.status === 'success' ? 'completed' : 'failed')
+      const result = await coordinator.spawnTask({
+        name,
+        intent,
+        agentType: agentType as AgentName | 'auto',
+        model: model as string | undefined,
+        parentThreadId,
+      })
       return JSON.stringify(result)
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)
-      record.status = 'failure'
-      record.error = error
-      updateThreadStatus(taskId, 'failed')
-      return JSON.stringify({ taskId, status: 'failure', diff: '', summary: '', artifacts: [], error })
+      return JSON.stringify({ taskId: uuidv4(), status: 'failure', diff: '', summary: '', artifacts: [], error })
     }
   }
 
@@ -161,10 +136,11 @@ export class ChanakayaStdioServer {
 
     const safeCriteria = String(criteria).replace(/[\x0A\x0D]/g, ' ').slice(0, MAX_CRITERIA_LENGTH)
 
-    const run = this._runs.get(runId)
-    if (!run) return JSON.stringify({ status: 'failure', error: 'run not found: ' + runId })
+    const coordinator = this._coordinators.get(runId)
+    if (!coordinator) return JSON.stringify({ status: 'failure', error: 'run not found: ' + runId })
 
-    const taskId = uuidv4()
+    const reviewTaskId = uuidv4()
+    const reviewName = `review-${reviewTaskId.slice(0, 8)}`
     const reviewIntent = [
       `Review the pull request at: ${prUrl}`,
       `Use 'gh pr diff ${prUrl}' to read the changes.`,
@@ -172,16 +148,13 @@ export class ChanakayaStdioServer {
       `When done, call task_complete with a JSON summary: {"approved": true/false, "comments": ["..."]}`,
     ].filter(Boolean).join(' ')
 
-    const record: TaskRecord = { taskId, name: `review-${taskId.slice(0, 8)}`, status: 'running' }
-    run.tasks.set(taskId, record)
-
-    createThread(taskId, runId, parentThreadId ?? null, 'auto')
-    updateThreadStatus(taskId, 'running')
-
     try {
-      const result = await this._runOneTask(runId, taskId, record.name, reviewIntent, 'auto', run.baseBranch)
-      record.status = result.status
-      updateThreadStatus(taskId, result.status === 'success' ? 'completed' : 'failed')
+      const result = await coordinator.spawnTask({
+        name: reviewName,
+        intent: reviewIntent,
+        agentType: 'auto',
+        parentThreadId,
+      })
       let approved = false
       let comments: string[] = []
       try {
@@ -191,26 +164,24 @@ export class ChanakayaStdioServer {
       } catch {
         comments = [result.summary]
       }
-      return JSON.stringify({ status: result.status, taskId, approved, comments, prUrl })
+      return JSON.stringify({ status: result.status, taskId: result.taskId, approved, comments, prUrl })
     } catch (err) {
-      record.status = 'failure'
-      updateThreadStatus(taskId, 'failed')
-      return JSON.stringify({ status: 'failure', taskId, approved: false, comments: [String(err)], prUrl })
+      return JSON.stringify({ status: 'failure', taskId: reviewTaskId, approved: false, comments: [String(err)], prUrl })
     }
   }
 
   private _getRunStatus(input: Record<string, unknown>): string {
     const { runId } = input as { runId: string }
-    const run = this._runs.get(runId)
-    if (!run) return JSON.stringify({ status: 'failure', error: 'run not found: ' + runId })
-    const tasks = Array.from(run.tasks.values()).map(t => ({
-      taskId: t.taskId,
-      name: t.name,
-      status: t.status,
-      prUrl: t.prUrl,
-      summary: t.summary,
-      diff: t.diff,
-      error: t.error,
+    const coordinator = this._coordinators.get(runId)
+    if (!coordinator) return JSON.stringify({ status: 'failure', error: 'run not found: ' + runId })
+    const tasks = coordinator.taskGraph().allNodes().map(node => ({
+      taskId: node.taskId,
+      name: node.name,
+      status: node.status === 'completed' ? 'success' : node.status === 'failed' ? 'failure' : node.status,
+      prUrl: undefined as string | undefined,
+      summary: node.summary,
+      diff: node.diff,
+      error: node.failureReason,
     }))
     return JSON.stringify({ status: 'success', tasks })
   }
@@ -221,18 +192,6 @@ export class ChanakayaStdioServer {
     const { getThreadEvents } = require('../memory/sqlite')
     const events = getThreadEvents(threadId)
     return JSON.stringify({ status: 'success', events })
-  }
-
-  // New method for spawn_improvement_run
-
-
-
-  private async _runOneTask(
-    runId: string, taskId: string, name: string, intent: string,
-    agentType: string, baseBranch: string, model?: string
-  ): Promise<SpawnAgentResult> {
-    const { dispatchOneTask } = await import('../core/dispatch-one-task')
-    return dispatchOneTask({ runId, taskId, name, intent, agentType, baseBranch, model })
   }
 
 }
