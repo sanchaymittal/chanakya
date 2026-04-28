@@ -8,29 +8,26 @@ title: Bus / Inter-Agent Communication
 
 **Plan:** `~/.claude/plans/chanakya-bus-comm-review.md` (post-Phase 37 review)
 
-## Top-3 recommendations — all merged 2026-04-28
+## Merged 2026-04-28
 
-| Rec | PR | Commit | Description |
+| Item | PR | Commit | Description |
 |---|---|---|---|
-| #1 — Inject RunBus into Session ctor | [#186](https://github.com/sanchaymittal/chanakya/pull/186) | `9da8522` | RunBus 3rd ctor param on Session; sub-agent `tool_call`/`tool_result`/state/`agent_stderr` events emit through bus after SQL+JSONL writes; JSONL bytes preserved; 10 new tests |
-| #2 — `claim_task` atomic + dual-store drift canary | [#187](https://github.com/sanchaymittal/chanakya/pull/187) | `a5d7221` | atomic SQL `UPDATE WHERE status='ready'`; loser gets refusal with current state; drift canary at `_finishRun` (SQL.task_count vs JSONL.task_complete count); 13 new tests |
-| #3 — Observer SSE sourced from RunBus | [#188](https://github.com/sanchaymittal/chanakya/pull/188) | `4e31b7b` | `GET /events` SSE on ObserverServer via wildcard `emit` override on RunBus; cleanup on disconnect + terminal state; 5 new tests |
+| Rec #1 — RunBus into Session ctor | [#186](https://github.com/sanchaymittal/chanakya/pull/186) | `9da8522` | RunBus 3rd ctor param; sub-agent events emit through bus; JSONL preserved; 10 tests |
+| Rec #2 — claim_task + drift canary | [#187](https://github.com/sanchaymittal/chanakya/pull/187) | `a5d7221` | atomic SQL ready→running; canary SQL vs JSONL count at `_finishRun`; 13 tests |
+| Rec #3 — Observer SSE from RunBus | [#188](https://github.com/sanchaymittal/chanakya/pull/188) | `4e31b7b` | `GET /events` SSE; wildcard `emit` override; cleanup on disconnect/terminal; 5 tests |
+| T7 — gate unknown-intent | [#190](https://github.com/sanchaymittal/chanakya/pull/190) | `73cd178` | `loadChanakyaConfig` in dispatchOneTask; `BlockerError` gated on populated `config.intents`; secondary expertRouter TypeError fix; 5 tests |
+| Rec #4 — `getEventsSince` cursor + SSE replay | [#191](https://github.com/sanchaymittal/chanakya/pull/191) | `eaf1e75` | SQL-canonical cursor; `?since=<id>` replay-then-live with subscribe-first dedup; 11 tests |
+| T0 — claude-code tool surface | [#189](https://github.com/sanchaymittal/chanakya/pull/189) | `0d32a57` | `CHANAKYA_REPO_ROOT: process.cwd()` in MCP env; smoke-verified `tool_call` events fire (run `ea90ffb4`, 35s); 1 test |
+| Naming standard | — | `e1203f8` | `<type>/p<N>-<id>-<slug>` branch + `<type>(p<N>/<id>):` commit/title; codified in skills/chanakya/SKILL.md |
 
-Net: 28 new tests, 470+ passing on main.
+Net so far: **6 PRs, 45 new tests, 480+ passing on main.**
 
-## Outstanding from plan (Recs #4-8)
+## Outstanding from plan
 
-- **#4** `getEventsSince(runId, sinceId)` cursor API — ~1h
-- **#5** Projections layer `src/runtime/projections/` (threadTree, spanTree, tokenRollup, stateTimeline) — ~half-day refactor
-- **#6** Pick one event store: SQL canonical, JSONL = derived projection short-term, drop long-term
-- **#7** `schema_version` in payloads + `docs/events.md` — ~1h
-- **#8** `shared_state` MCP tool — conditional on real demand
-
-## Independent backlog discovered today
-
-- **T0** chanakya dispatch broken: `claude-code` agent_started + 5min idle timeout, 0 tool_call events; `task_complete` absent from MCP tool surface in worker session. Per `feedback_claude_code_subagent_regression_2026_04_28.md`.
-- **T7** auto-selection blocker: `dispatchOneTask` passes `config:{}` → `selectModel` throws `BlockerError('unknown-intent')`. `--agent <name>` pin bypasses. Per `project_chanakya_phase37_dispatch.md` line 82-90.
-- ag + gemini both at 429 quota 2026-04-28. Need quota recovery or paid keys for those agents.
+- **Rec #5** Projections layer `src/runtime/projections/` (threadTree, spanTree, tokenRollup, stateTimeline) — ~half-day refactor
+- **Rec #6** Pick one event store: SQL canonical, JSONL = derived projection short-term, drop long-term once SSE replaces `chanakya run-stream` tail target
+- **Rec #7** `schema_version` in payloads + `docs/events.md` — ~1h
+- **Rec #8** `shared_state` MCP tool — conditional on real demand
 
 ## Dispatch path used today
 
