@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import { appendEvent } from '../memory/sqlite'
+import { appendEvent, CURRENT_SCHEMA_VERSION } from '../memory/sqlite'
 import type { RunBus } from './run-bus'
 
 function eventsDir(): string {
@@ -14,6 +14,7 @@ export interface SessionEvent {
   type: string
   payload: unknown
   ts: string
+  schema_version: number
 }
 
 /**
@@ -78,6 +79,7 @@ export class Session {
         type,
         payload,
         ts: new Date().toISOString(),
+        schema_version: CURRENT_SCHEMA_VERSION,
       }
       const file = path.join(dir, `${this.runId}.jsonl`)
       fs.appendFileSync(file, JSON.stringify(event) + '\n', 'utf8')
@@ -87,10 +89,11 @@ export class Session {
       // Sub-agent events that arrive via the per-run HTTP MCP server (mcp-server.ts) or the
       // stdio child process (subagent-mcp-stdio.ts) flow through Session.append in the
       // orchestrator process, so this emission reaches all in-process bus subscribers.
-      // The `id` field is the SQL row id — consumers can use it for deduplication at
-      // the replay→live boundary when using getEventsSince + SSE.
+      // The `id` and `schema_version` fields are envelope metadata — `id` is the SQL row id
+      // for deduplication at the replay→live boundary; `schema_version` lets consumers
+      // detect payload shape changes without inspecting the payload itself.
       if (this.bus) {
-        this.bus.emit(type, { id: eventId, taskId: this.taskId, threadId: this.threadId, payload })
+        this.bus.emit(type, { id: eventId, taskId: this.taskId, threadId: this.threadId, payload, schema_version: CURRENT_SCHEMA_VERSION })
       }
     } catch (error) {
       console.error(`Error appending event to session ${this.sessionId}:`, error)
