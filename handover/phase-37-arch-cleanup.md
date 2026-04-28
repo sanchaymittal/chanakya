@@ -1,27 +1,27 @@
 # Session Handover — Phase 37: Architecture Cleanup
 updated: 2026-04-28
 phase: 37
-status: active
-last_completed: plan + handover committed; Wave A dispatch in flight (T1 state machine, T2 decision cache)
-next_task: monitor Wave A; on green, dispatch T3 (unify CLI/MCP); then Wave C (T4+T5 parallel); then T6
-active_prs: TBD
-active_runs: TBD
+status: complete
+last_completed: All 6 tasks merged (PRs #173/#176/#177/#179/#180/#182); main 447 tests passing (was 403 pre-phase, +44 net)
+next_task: Phase 38 — fix T0 (chanakya dispatch broken: task_complete absent from sub-agent toolset) and T7 (auto-selection unknown-intent blocker)
+active_prs: none
+active_runs: none
 working_dir: `/Users/sanchaymittal/github/chanakya`
 
 ## TL;DR
 
 Architecture review on 2026-04-28 surfaced 5 high-leverage issues. Plan at `docs/superpowers/plans/2026-04-28-arch-cleanup.md`. Source review: `~/.claude/plans/chanakya-architecture-review.md`. Memory: `project_chanakya_arch_review_2026_04_28.md`. Most fixes are removals, not new code.
 
-## Tasks
+## Tasks (all merged)
 
-| # | Title | Wave | Status |
+| # | Title | PR | Headline |
 |---|---|---|---|
-| T1 | Collapse theatrical state machine | A | dispatched |
-| T2 | Fix decision-cache invalidation | A | dispatched |
-| T3 | Unify CLI/MCP orchestration | B | blocked on T1 |
-| T4 | Delete coordinator sandbox | C | blocked on T3 |
-| T5 | Retry/fallback ladder in dispatchOneTask | C | blocked on T3 |
-| T6 | Sub-agent decomposition via register_task | D | blocked on T4 |
+| T1 | Collapse theatrical state machine | #173 | RunState 13→5; orchestrator ceremony stripped |
+| T2 | Fix decision-cache invalidation | #176 | state-version token + `chanakya cache invalidate` + 10 byproduct test fixes |
+| T3 | Unify CLI/MCP orchestration | #177 | `RunCoordinator.initialize/spawnTask/taskGraph`; ChanakayaStdioServer routes through coordinator |
+| T4 | Delete coordinator sandbox | #179 | removed `_coordinatorSandbox` + `_mergeIntoCoordinator` (17 lines blocking `execFileSync`) |
+| T5 | Retry/fallback ladder in dispatchOneTask | #180 | `for(attempt=1..3)` loop + `excludeAgents` + `decisionChain` |
+| T6 | Sub-agent decomposition via register_task | #182 | wiring verified end-to-end + bootstrap hint + integration test + observer-server unhandled-rejection fix |
 
 ## Wave dependency graph
 
