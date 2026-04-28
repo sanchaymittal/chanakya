@@ -272,6 +272,48 @@ describe('computeQualityMetrics', () => {
     expect(m.toolErrorRate).toBe(0)
     expect(m.summaryLength).toBe(0)
   })
+
+  it("state:completed without task_complete → taskOutcome 'complete', summaryLength 0", () => {
+    const events: ChanakayaEvent[] = [
+      { runId: 'r1', type: 'run:created', payload: { intent: 'test' }, ts: '2024-01-01T00:00:00.000Z' },
+      { runId: 'r1', type: 'agent_started', payload: { agent: 'gemini' }, ts: '2024-01-01T00:00:01.000Z' },
+      { runId: 'r1', type: 'state:completed', payload: {}, ts: '2024-01-01T00:00:05.000Z' },
+    ]
+    const m = computeQualityMetrics(events)
+    expect(m.taskOutcome).toBe('complete')
+    expect(m.summaryLength).toBe(0)
+  })
+
+  it("state:merged without task_complete → taskOutcome 'complete'", () => {
+    const events: ChanakayaEvent[] = [
+      { runId: 'r2', type: 'run:created', payload: { intent: 'test' }, ts: '2024-01-01T00:00:00.000Z' },
+      { runId: 'r2', type: 'agent_started', payload: { agent: 'gemini' }, ts: '2024-01-01T00:00:01.000Z' },
+      { runId: 'r2', type: 'state:merged', payload: {}, ts: '2024-01-01T00:00:05.000Z' },
+    ]
+    const m = computeQualityMetrics(events)
+    expect(m.taskOutcome).toBe('complete')
+  })
+
+  it("state:failed without task_failed → taskOutcome 'failed'", () => {
+    const events: ChanakayaEvent[] = [
+      { runId: 'r3', type: 'run:created', payload: { intent: 'test' }, ts: '2024-01-01T00:00:00.000Z' },
+      { runId: 'r3', type: 'agent_started', payload: { agent: 'gemini' }, ts: '2024-01-01T00:00:01.000Z' },
+      { runId: 'r3', type: 'state:failed', payload: {}, ts: '2024-01-01T00:00:05.000Z' },
+    ]
+    const m = computeQualityMetrics(events)
+    expect(m.taskOutcome).toBe('failed')
+  })
+
+  it("task_complete + state:failed both present → taskOutcome 'complete' (task_* wins)", () => {
+    const events: ChanakayaEvent[] = [
+      { runId: 'r4', type: 'run:created', payload: { intent: 'test' }, ts: '2024-01-01T00:00:00.000Z' },
+      { runId: 'r4', taskId: 't1', type: 'agent_started', payload: { agent: 'gemini' }, ts: '2024-01-01T00:00:01.000Z' },
+      { runId: 'r4', taskId: 't1', type: 'task_complete', payload: { summary: 'done' }, ts: '2024-01-01T00:00:04.000Z' },
+      { runId: 'r4', type: 'state:failed', payload: {}, ts: '2024-01-01T00:00:05.000Z' },
+    ]
+    const m = computeQualityMetrics(events)
+    expect(m.taskOutcome).toBe('complete')
+  })
 })
 
 describe('buildRunSpan — quality attributes on root span', () => {
