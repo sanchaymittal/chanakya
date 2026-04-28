@@ -15,6 +15,7 @@ import { TaskGraph } from '../runtime/task-graph'
 import { ObserverServer } from '../runtime/observer-server'
 import { selectAgent } from '../agents/catalog'
 import { dispatchOneTask } from '../core/dispatch-one-task'
+import { bumpStateVersion } from '../agents/decision-cache'
 import type { WorkOutput } from '../types/artifacts'
 import type { TaskNode, ContextPacket, RunState } from '../types/task'
 import type { AgentName } from '../agents/catalog'
@@ -203,6 +204,11 @@ export class RunCoordinator {
     const task = this._graph.get(taskId)!
     this._graph.transition(taskId, 'completed')
 
+    // T2: bump state version on success with a non-empty diff (success signal for adaptive scorers)
+    if (task.diff && task.diff.length > 0) {
+      bumpStateVersion({ intent: task.spec.intent }).catch(() => {})
+    }
+
     const events = getThreadEvents(taskId)
     const taskCompleteEvent = events.find(e => e.type === 'task_complete')
     if (taskCompleteEvent) {
@@ -257,6 +263,9 @@ export class RunCoordinator {
     const task = this._graph.get(taskId)
     if (!task || task.status === 'failed') return
     if (this._runState !== 'running') return
+
+    // T2: bump state version so decision-cache key changes for the next select call
+    bumpStateVersion({ intent: task.spec.intent }).catch(() => {})
 
     this._graph.transition(taskId, 'failed')
     updateDagTaskStatus(taskId, 'failed', { failureReason: reason })

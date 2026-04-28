@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import * as fs from 'fs/promises';
+import * as path from 'path';
+import * as os from 'os';
 
 export interface Decision {
   agent: string;
@@ -8,6 +11,22 @@ export interface Decision {
 }
 
 export type DecisionCache = Record<string, { at: string; decision: Decision }>;
+
+/** Scope for state-version operations. All fields optional; omitting means global. */
+export interface VersionScope {
+  agent?: string;
+  model?: string;
+  intent?: string;
+}
+
+/** Stored state-version file shape */
+interface StateVersionStore {
+  global: number;
+  /** ISO timestamp of last global bump */
+  lastBumpedAt: string;
+  /** Optional per-scope bump records (informational) */
+  scopes: Array<{ scope: VersionScope; bumpedAt: string }>;
+}
 
 export function hashContext(obj: unknown): string {
   const canonical = JSON.stringify(obj, (key, value) => {
@@ -20,13 +39,18 @@ export function hashContext(obj: unknown): string {
 }
 
 function getCachePath(): string {
-  const home = process.env.CHANAKYA_HOME || require('node:path').join(require('node:os').homedir(), '.chanakya');
-  return require('node:path').join(home, 'decision-cache.json');
+  const home = process.env.CHANAKYA_HOME || path.join(os.homedir(), '.chanakya');
+  return path.join(home, 'decision-cache.json');
+}
+
+function getStateVersionPath(): string {
+  const home = process.env.CHANAKYA_HOME || path.join(os.homedir(), '.chanakya');
+  return path.join(home, 'decision-state.json');
 }
 
 export async function loadDecisions(): Promise<DecisionCache> {
   try {
-    const data = await require('node:fs/promises').readFile(getCachePath(), 'utf-8');
+    const data = await fs.readFile(getCachePath(), 'utf-8');
     return JSON.parse(data);
   } catch {
     return {};
@@ -35,8 +59,8 @@ export async function loadDecisions(): Promise<DecisionCache> {
 
 export async function saveDecisions(cache: DecisionCache): Promise<void> {
   const p = getCachePath();
-  await require('node:fs/promises').mkdir(require('node:path').dirname(p), { recursive: true });
-  await require('node:fs/promises').writeFile(p, JSON.stringify(cache, null, 2));
+  await fs.mkdir(path.dirname(p), { recursive: true });
+  await fs.writeFile(p, JSON.stringify(cache, null, 2));
 }
 
 export async function putDecision(key: string, decision: Decision): Promise<void> {
@@ -52,4 +76,55 @@ export async function getFreshDecision(key: string, ttlHours: number): Promise<D
   const age = (Date.now() - new Date(entry.at).getTime()) / (1000 * 60 * 60);
   if (age > ttlHours) return null;
   return entry.decision;
+}
+
+// ---------------------------------------------------------------------------
+// State-version API
+// ---------------------------------------------------------------------------
+
+async function loadStateVersion(): Promise<StateVersionStore> {
+  try {
+    const data = await fs.readFile(getStateVersionPath(), 'utf-8');
+    return JSON.parse(data);
+  } catch {
+    return { global: 0, lastBumpedAt: new Date(0).toISOString(), scopes: [] };
+  }
+}
+
+async function saveStateVersion(store: StateVersionStore): Promise<void> {
+  const p = getStateVersionPath();
+  await fs.mkdir(path.dirname(p), { recursive: true });
+  await fs.writeFile(p, JSON.stringify(store, null, 2));
+}
+
+/**
+ * Returns the current global state-version counter.
+ * The `scope` parameter is accepted for API symmetry but the counter is
+ * global — per-intent precision is not possible because the cache key uses
+ * structured intent categories while task failures carry natural-language
+ * intent strings.
+ */
+export async function getStateVersion(_scope?: VersionScope): Promise<number> {
+  const store = await loadStateVersion();
+  return store.global;
+}
+
+/**
+ * Bumps the global state-version counter.
+ * `scope` is recorded for informational / telemetry purposes.
+ * Returns the new version number.
+ */
+export async function bumpStateVersion(scope?: VersionScope): Promise<number> {
+  const store = await loadStateVersion();
+  store.global += 1;
+  store.lastBumpedAt = new Date().toISOString();
+  if (scope) {
+    store.scopes.push({ scope, bumpedAt: store.lastBumpedAt });
+    // Keep only the last 50 scope entries to avoid unbounded growth
+    if (store.scopes.length > 50) {
+      store.scopes = store.scopes.slice(-50);
+    }
+  }
+  await saveStateVersion(store);
+  return store.global;
 }
