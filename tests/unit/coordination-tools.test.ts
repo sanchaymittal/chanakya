@@ -286,11 +286,12 @@ describe('ToolRegistry.assembleWithCoordination', () => {
     const expected = [
       'read_file', 'write_file', 'run_command', 'git_diff', 'graphify_query', 'task_complete',
       'register_task', 'task_failed', 'get_task_status', 'get_task_result', 'get_run_graph', 'session_read', 'report_tokens',
+      'claim_task',
     ]
     for (const name of expected) {
       expect(names).toContain(name)
     }
-    expect(names.length).toBe(13)
+    expect(names.length).toBe(14)
 
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })

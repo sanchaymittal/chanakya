@@ -382,3 +382,21 @@ export function getDagTasksByRun(runId: string): TaskNode[] {
     .all(runId) as Record<string, unknown>[]
   return rows.map(rowToTaskNode)
 }
+
+/**
+ * Atomic ready → running claim. Returns true if this caller won the claim
+ * (task existed and was in 'ready' state), false otherwise.
+ */
+export function claimDagTask(taskId: string): boolean {
+  const result = getDb()
+    .prepare(`UPDATE dag_tasks SET status='running', updated_at=? WHERE task_id=? AND status='ready'`)
+    .run(Date.now(), taskId)
+  return result.changes === 1
+}
+
+export function countCompletedDagTasks(runId: string): number {
+  const row = getDb()
+    .prepare(`SELECT COUNT(*) as cnt FROM dag_tasks WHERE run_id=? AND status='completed'`)
+    .get(runId) as { cnt: number }
+  return row.cnt
+}

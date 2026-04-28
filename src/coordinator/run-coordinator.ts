@@ -15,6 +15,7 @@ import { ObserverServer } from '../runtime/observer-server'
 import { selectAgent } from '../agents/catalog'
 import { dispatchOneTask } from '../core/dispatch-one-task'
 import { bumpStateVersion } from '../agents/decision-cache'
+import { assertDriftCanary } from '../runtime/drift-canary'
 import type { WorkOutput } from '../types/artifacts'
 import type { TaskNode, ContextPacket, RunState } from '../types/task'
 import type { AgentName } from '../agents/catalog'
@@ -428,6 +429,7 @@ export class RunCoordinator {
     this._runState = 'completed'
     await this._cleanupAllSandboxes()
     if (this._observerServer) await this._observerServer.stop()
+    assertDriftCanary(this._runId)
     const finalStatus = this._deriveStatus()
     if (finalStatus === 'failure') {
       const failedNodes = this._graph.allNodes().filter(n => n.status === 'failed')
