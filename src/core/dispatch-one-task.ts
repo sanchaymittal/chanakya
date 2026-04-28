@@ -21,6 +21,7 @@ export interface DispatchOneTaskInput {
   /** Test-injection hooks. Production code leaves these undefined. */
   _harness?: { run: Harness['run'] }
   _sandboxFactory?: typeof Sandbox.create
+  _selectAgent?: typeof selectAgent
 }
 
 export interface DispatchOneTaskResult {
@@ -32,68 +33,127 @@ export interface DispatchOneTaskResult {
   artifacts: string[]
   error?: string
   _sandbox?: Sandbox
+  /** Ordered record of every agent attempt made during this dispatch. */
+  decisionChain?: Array<{ agent: string; model: string; reason: string }>
 }
+
+const MAX_ATTEMPTS = 3
+/** Per-attempt timeout in ms — matches harness default (5 min). */
+const PER_ATTEMPT_TIMEOUT_MS = 300_000
 
 export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<DispatchOneTaskResult> {
   const { runId, taskId, name, intent, agentType, baseBranch, model } = input
   const sandboxCreate = input._sandboxFactory ?? Sandbox.create
-  const sandbox = await sandboxCreate(runId, taskId, baseBranch)
-  const session = new Session(runId, taskId)
-  
-  const toolset = input.bus && input.graph
-    ? ToolRegistry.assembleWithCoordination(sandbox, session, input.bus, input.graph, runId)
-    : ToolRegistry.assemble(sandbox, session)
-  
-  // Scorer configuration for auto-selection
-  const agent = await selectAgent(agentType, model, {
-    intent,
-    effort: 'medium',
-    config: {},
-    benchProvider: { 
-      name: 'mock', 
-      fetchBenches: async () => [], 
-      listCategories: async () => [] 
-    },
-  })
-  
+  const _selectAgentFn = input._selectAgent ?? selectAgent
   const harness = input._harness ?? new Harness()
-  const output = await harness.run(agent, toolset, session, sandbox, {
-    runGoal: intent,
-    taskName: name,
+
+  const decisionChain: Array<{ agent: string; model: string; reason: string }> = []
+  const excludeAgents: string[] = []
+  let lastFailureSummary = ''
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    // Create a fresh sandbox for each attempt. Include attempt number to avoid branch collisions
+    // when the same (runId, taskId) pair is retried.
+    const attemptTaskId = attempt === 1 ? taskId : `${taskId}-a${attempt}`
+    let sandbox: Sandbox
+    try {
+      sandbox = await sandboxCreate(runId, attemptTaskId, baseBranch)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      lastFailureSummary = `Failed to create sandbox on attempt ${attempt}: ${msg}`
+      break
+    }
+
+    const session = new Session(runId, taskId)
+    const toolset = input.bus && input.graph
+      ? ToolRegistry.assembleWithCoordination(sandbox, session, input.bus, input.graph, runId)
+      : ToolRegistry.assemble(sandbox, session)
+
+    // Select agent, respecting excluded agents from prior failed attempts.
+    let agent: Awaited<ReturnType<typeof selectAgent>>
+    try {
+      agent = await _selectAgentFn(agentType, model, {
+        intent,
+        effort: 'medium',
+        config: {},
+        benchProvider: {
+          name: 'mock',
+          fetchBenches: async () => [],
+          listCategories: async () => [],
+        },
+        excludeAgents: [...excludeAgents],
+      })
+    } catch (err) {
+      // selectAgent threw (e.g. unknown-intent blocker, no agents left) — record failure and stop
+      const msg = err instanceof Error ? err.message : String(err)
+      lastFailureSummary = msg
+      decisionChain.push({ agent: '(unknown)', model: '', reason: `attempt ${attempt}: selectAgent threw: ${msg}` })
+      await sandbox.remove().catch(() => {})
+      break
+    }
+
+    decisionChain.push({
+      agent: agent.name,
+      model: (agent as any).model ?? '',
+      reason: `attempt ${attempt}`,
+    })
+
+    const output = await harness.run(agent, toolset, session, sandbox, {
+      runGoal: intent,
+      taskName: name,
+      taskId,
+      taskIntent: intent,
+    }, PER_ATTEMPT_TIMEOUT_MS)
+
+    const isSuccess = output.status === 'success' || (output.status === 'partial' && !!output.diff)
+
+    if (isSuccess) {
+      // Commit + push + PR on the successful sandbox
+      await sandbox.commitAll(`chanakya: ${name} (${taskId.slice(0, 8)})`)
+      const diff = await sandbox.diffSinceBase().catch(() => '')
+
+      let prUrl: string | undefined
+      try {
+        await sandbox.push()
+        prUrl = await sandbox.createPR(
+          `chanakya: ${name}`,
+          `Automated task by chanakya\n\n**Intent:** ${intent}\n\n**Summary:** ${output.summary}`
+        )
+      } catch (e) {
+        console.error(`Failed to create PR for task ${taskId}:`, e)
+      }
+
+      if (!input.keepSandbox) {
+        await sandbox.remove().catch(() => {})
+      }
+
+      return {
+        taskId,
+        status: 'success',
+        prUrl,
+        diff,
+        summary: output.summary,
+        artifacts: output.artifacts ?? [],
+        _sandbox: input.keepSandbox ? sandbox : undefined,
+        decisionChain,
+      }
+    }
+
+    // Attempt failed — record, clean up, try next agent
+    lastFailureSummary = output.summary
+    decisionChain[decisionChain.length - 1].reason += ` (failed: ${output.summary})`
+    excludeAgents.push(agent.name)
+    await sandbox.remove().catch(() => {})
+  }
+
+  // All attempts exhausted
+  return {
     taskId,
-    taskIntent: intent,
-  })
-
-  if (output.status === 'failure' || (output.status === 'partial' && !output.diff)) {
-    await sandbox.remove().catch(() => {})
-    return { taskId, status: 'failure', diff: '', summary: output.summary, artifacts: [], error: output.summary }
-  }
-
-  await sandbox.commitAll(`chanakya: ${name} (${taskId.slice(0, 8)})`)
-  const diff = await sandbox.diffSinceBase().catch(() => '')
-
-  let prUrl: string | undefined
-  try {
-    await sandbox.push()
-    prUrl = await sandbox.createPR(
-      `chanakya: ${name}`,
-      `Automated task by chanakya\n\n**Intent:** ${intent}\n\n**Summary:** ${output.summary}`
-    )
-  } catch (e) {
-    console.error(`Failed to create PR for task ${taskId}:`, e)
-  }
-
-  if (!input.keepSandbox) {
-    await sandbox.remove().catch(() => {})
-  }
-  
-  return { 
-    taskId, 
-    status: 'success', 
-    prUrl, 
-    diff, 
-    summary: output.summary, 
-    artifacts: output.artifacts ?? [],
-    _sandbox: input.keepSandbox ? sandbox : undefined
+    status: 'failure',
+    diff: '',
+    summary: lastFailureSummary,
+    artifacts: [],
+    error: lastFailureSummary,
+    decisionChain,
   }
 }

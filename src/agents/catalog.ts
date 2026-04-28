@@ -107,16 +107,31 @@ function _makeAgent(name: AgentName, model?: string): CodingAgent {
 export async function selectAgent(
   agentFlag: string | undefined,
   modelFlag: string | undefined,
-  ctx: { intent: string; effort: string; config: any; benchProvider: BenchProvider },
+  ctx: { intent: string; effort: string; config: any; benchProvider: BenchProvider; excludeAgents?: string[] },
 ): Promise<CodingAgent> {
+  const excludeSet = new Set(ctx.excludeAgents ?? [])
   let agentName: string | undefined = agentFlag === 'auto' ? undefined : agentFlag
   let modelName: string | undefined = modelFlag
 
-  // If both flags are missing, use autonomous selection
+  // If the explicitly requested agent is excluded, clear it to force auto-selection
+  if (agentName && excludeSet.has(agentName)) {
+    agentName = undefined
+    modelName = undefined
+  }
+
+  // If both flags are missing (or cleared due to exclusion), use autonomous selection
   if (!agentName && !modelName) {
+    // Build a filtered agent list excluding already-failed agents
+    const { agents: registryAgents } = await (await import('./registry')).loadRegistry()
+    const filteredAgents = registryAgents.filter(a => !excludeSet.has(a.name))
+    if (filteredAgents.length === 0) {
+      throw new Error(
+        `No agents available after excluding: ${[...excludeSet].join(', ')}`,
+      )
+    }
     const decision = await selectModel(
       { intent: ctx.intent, effort: ctx.effort },
-      { benchProvider: ctx.benchProvider, config: ctx.config },
+      { benchProvider: ctx.benchProvider, config: ctx.config, agents: filteredAgents },
     )
     agentName = decision.agent
     modelName = decision.model
