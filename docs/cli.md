@@ -231,6 +231,17 @@ Print every (agent, model) pair the catalog × drop-ins resolve to. Useful when 
 
 ---
 
+## `chanakya observe`
+
+Stream chanakya event logs to [Arize Phoenix](https://arize.com/phoenix) as OpenInference-compliant OTel spans. See [`docs/observability.md`](./observability.md) for the full Phoenix walkthrough (start the container, configure the endpoint, custom model pricing).
+
+```bash
+chanakya observe                    # ship all .chanakya/events/*.jsonl files
+chanakya observe --run-id <id>      # ship one run
+```
+
+---
+
 ## `chanakya serve`
 
 Start Chanakya as an MCP server. Host agents (Claude Code, etc.) can call Chanakya's orchestration tools directly.
