@@ -11,6 +11,7 @@ export interface OrchestratorOptions {
   agent?: AgentName | 'auto'
   model?: string
   baseBranch?: string
+  /** Reserved for future reviewer wiring — gates the 'reviewing' state when a real reviewer is dispatched. */
   skipReview?: boolean
 }
 
@@ -40,11 +41,7 @@ export async function run(intent: string, opts: OrchestratorOptions = {}): Promi
   }
 
   try {
-    // queued → planning → decomposed → scheduled → context_built → executing
-    advance('start_planning')
-    advance('planning_done')
-    advance('schedule')
-    advance('build_context')
+    // queued → executing
     advance('start_execution')
 
     const coordinator = new RunCoordinator()
@@ -61,11 +58,7 @@ export async function run(intent: string, opts: OrchestratorOptions = {}): Promi
       return { runId, finalState: state, status: 'failure', summary: intent }
     }
 
-    // executing → reviewing → approved → merged → learning → completed
-    advance('start_review')
-    advance('approve')
-    advance('merge')
-    advance('start_learning')
+    // executing → completed (reviewing fires only when a real reviewer is dispatched)
     advance('complete')
 
     return {
@@ -111,27 +104,14 @@ export async function resume(runId: string, opts: Pick<OrchestratorOptions, 'ski
       return { runId, finalState: state, status: 'failure', summary: existing.intent }
     }
 
-    // Advance from wherever we paused to completed
-    if (state === 'executing' || state === 'queued' || state === 'planning' || state === 'scheduled' || state === 'context_built') {
-      state = 'executing' // normalize pre-review states
-      advance('start_review')
-      advance('approve')
-      advance('merge')
-      advance('start_learning')
+    // Advance from wherever we paused to completed.
+    // Acceptable resume pre-states: queued, executing, reviewing.
+    if (state === 'queued') {
+      advance('start_execution')
+      advance('complete')
+    } else if (state === 'executing') {
       advance('complete')
     } else if (state === 'reviewing') {
-      advance('approve')
-      advance('merge')
-      advance('start_learning')
-      advance('complete')
-    } else if (state === 'approved') {
-      advance('merge')
-      advance('start_learning')
-      advance('complete')
-    } else if (state === 'merged') {
-      advance('start_learning')
-      advance('complete')
-    } else if (state === 'learning') {
       advance('complete')
     }
     // if already completed/failed, leave as-is
