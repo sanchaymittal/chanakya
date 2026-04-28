@@ -19,6 +19,17 @@ import { registerDecisions } from './commands/decisions'
 import { registerCache } from './commands/cache'
 import { preflight } from './preflight'
 
+function parseFiniteFloat(name: string) {
+  return (val: string) => {
+    const n = parseFloat(val)
+    if (!Number.isFinite(n)) {
+      console.error(`Error: Invalid ${name} "${val}". Must be a finite number.`)
+      process.exit(1)
+    }
+    return n
+  }
+}
+
 const program = new Command()
 
 program
@@ -39,8 +50,8 @@ program
   .option('--model <name>', 'Model override for the selected agent')
   .option('--effort <tier>', 'Effort tier: low|medium|high|xhigh|max (feeds the decision tree)')
   .option('--intent-category <cat>', 'Bench category: coding|reasoning|reviewing|text|image')
-  .option('--max-input-price <n>', 'Reject models above this $/M input tokens', parseFloat)
-  .option('--max-output-price <n>', 'Reject models above this $/M output tokens', parseFloat)
+  .option('--max-input-price <n>', 'Reject models above this $/M input tokens', parseFiniteFloat('--max-input-price'))
+  .option('--max-output-price <n>', 'Reject models above this $/M output tokens', parseFiniteFloat('--max-output-price'))
   .action(async (intent: string, opts: {
     skipReview: boolean
     agent?: AgentName | 'auto'

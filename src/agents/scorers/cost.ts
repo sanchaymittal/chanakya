@@ -7,10 +7,10 @@ import type { ParamScorer } from './types'
  *   ignored entirely for this candidate, rather than penalising it).
  * - Score is `1 - blendedPrice/maxBlendedPrice`, where blendedPrice is the mean of
  *   `input_price_per_m` and `output_price_per_m` (only the side(s) that exist).
- * - The denominator (max blended price across the candidate set) is stashed on
- *   `ctx.constraints._costMax` by the caller via `prepareCostContext` below;
- *   absent that, the scorer falls back to a `1 / (1 + price)` curve so it still
- *   produces a sensible monotonic ordering on its own.
+ * - The denominator (max blended price across the candidate set) is computed
+ *   inline by `selectModel()` in `src/agents/select.ts` and stashed on
+ *   `ctx.costMax`; absent that, the scorer falls back to a `1 / (1 + price)`
+ *   curve so it still produces a sensible monotonic ordering on its own.
  *
  * This is distinct from the `priority` scorer's hard-filter price ceilings — that
  * one *excludes* candidates over a budget; this one *prefers* the cheaper among

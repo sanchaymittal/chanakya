@@ -130,7 +130,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         agent: decision.agent,
         model: decision.model,
         effort: input.effort ?? 'medium',
-        intentCategory: input.intentCategory ?? null,
+        intentCategory: input.intentCategory ?? 'coding',
         constraints: input.constraints ?? null,
       })
     }

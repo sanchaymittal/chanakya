@@ -8,7 +8,7 @@ describe('scorers registry', () => {
     expect(SCORERS[1].name).toBe('quota');
     expect(SCORERS[2].name).toBe('constraints');
     expect(SCORERS[3].name).toBe('effort');
-    expect(SCORERS[4].name).toBe('benchScorer');
+    expect(SCORERS[4].name).toBe('bench');
     expect(SCORERS[5].name).toBe('priority');
     expect(SCORERS[6].name).toBe('cost');
   });
