@@ -4,6 +4,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import type { RunState, TaskNode } from '../types/task'
 import type { RunBus, AnyListener } from './run-bus'
+import { getEventsSince } from '../memory/sqlite'
 
 /** Terminal bus events — when either fires, open SSE streams are closed. */
 const TERMINAL_EVENTS = new Set(['run:finished', 'run:failed'])
@@ -32,12 +33,14 @@ export class ObserverServer {
           return
         }
 
-        if (req.url === '/events') {
+        const reqPath = req.url ? new URL(req.url, 'http://localhost').pathname : '/'
+
+        if (reqPath === '/events') {
           this._handleSSE(req, res)
           return
         }
 
-        if (req.url !== '/') {
+        if (reqPath !== '/') {
           res.writeHead(404)
           res.end()
           return
@@ -101,7 +104,17 @@ export class ObserverServer {
     })
   }
 
-  /** Handle GET /events — Server-Sent Events stream sourced from the RunBus. */
+  /** Handle GET /events — Server-Sent Events stream sourced from the RunBus.
+   *
+   * Accepts an optional `?since=<id>` query parameter. When present:
+   *  1. Subscribe to the bus first (buffer live events so none are missed).
+   *  2. Replay all SQL events with id > sinceId in id-ascending order.
+   *  3. Flush buffered live events whose id > maxReplayId (deduplicates overlap).
+   *  4. Forward subsequent live events as normal.
+   *
+   * The id in live bus payloads is the SQL row id written by Session.append —
+   * guaranteed > any previously replayed id because SQL is written before emit.
+   */
   private _handleSSE(req: http.IncomingMessage, res: http.ServerResponse): void {
     if (!this.bus) {
       // No bus injected — not available in this configuration
@@ -109,6 +122,11 @@ export class ObserverServer {
       res.end('SSE not available: no bus attached to ObserverServer')
       return
     }
+
+    // Parse ?since=<id> from the URL
+    const url = new URL(req.url ?? '/events', 'http://localhost')
+    const sinceParam = url.searchParams.get('since')
+    const sinceId = sinceParam !== null ? parseInt(sinceParam, 10) : undefined
 
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -118,15 +136,32 @@ export class ObserverServer {
     // Flush headers immediately so the client sees the 200 + headers before any events arrive
     res.flushHeaders()
 
-    const listener: AnyListener = (event: string, ...args: unknown[]) => {
-      const payload = { event, args }
+    const writeSse = (payload: unknown): boolean => {
       const line = `data: ${JSON.stringify(payload)}\n\n`
       try {
         res.write(line)
+        return true
       } catch {
-        // res may have been closed concurrently — clean up
-        cleanup()
+        return false
       }
+    }
+
+    // Buffer live events from the bus while we replay historical events.
+    // Once replay is done, bufferedLive is set to null and we emit directly.
+    let bufferedLive: Array<{ event: string; args: unknown[] }> | null =
+      sinceId !== undefined ? [] : null
+
+    let replayMaxId = 0
+
+    const listener: AnyListener = (event: string, ...args: unknown[]) => {
+      if (bufferedLive !== null) {
+        // Still in replay phase — buffer this live event
+        bufferedLive.push({ event, args })
+        return
+      }
+
+      const ok = writeSse({ event, args })
+      if (!ok) cleanup()
 
       // Close the stream on terminal events
       if (TERMINAL_EVENTS.has(event)) {
@@ -144,6 +179,43 @@ export class ObserverServer {
       cleanup()
     })
 
+    // Subscribe first — captures live events from this point forward
     this.bus.onAny(listener)
+
+    if (sinceId !== undefined) {
+      // Replay historical events from SQL, then flush buffered live events
+      try {
+        const rows = getEventsSince(this.runId, sinceId)
+        for (const row of rows) {
+          if (row.id > replayMaxId) replayMaxId = row.id
+          let payloadParsed: unknown
+          try { payloadParsed = JSON.parse(row.payload) } catch { payloadParsed = row.payload }
+          writeSse({ event: row.type, args: [{ id: row.id, runId: row.run_id, threadId: row.thread_id, payload: payloadParsed, ts: row.ts }], replayed: true })
+        }
+      } catch (err) {
+        console.error('ObserverServer: getEventsSince failed during replay:', err)
+      }
+
+      // Flush buffered live events whose id > replayMaxId (dedup overlap)
+      const toFlush = bufferedLive!
+      bufferedLive = null // switch to direct emit
+
+      for (const { event, args } of toFlush) {
+        // Extract id from the first arg if Session.append set it
+        const firstArg = args[0] as Record<string, unknown> | undefined
+        const liveId = typeof firstArg?.id === 'number' ? firstArg.id : undefined
+        if (liveId !== undefined && liveId <= replayMaxId) {
+          // Already replayed from SQL — skip to avoid duplicate
+          continue
+        }
+        const ok = writeSse({ event, args })
+        if (!ok) { cleanup(); return }
+        if (TERMINAL_EVENTS.has(event)) {
+          cleanup()
+          res.end()
+          return
+        }
+      }
+    }
   }
 }

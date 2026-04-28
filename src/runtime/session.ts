@@ -58,9 +58,12 @@ export class Session {
 
   append(type: string, payload: unknown): void {
     try {
-      // Sync to SQLite for cross-agent querying
+      // Sync to SQLite for cross-agent querying.
+      // appendEvent returns the autoincrement id — include it in bus payloads so
+      // observers can use it as a cursor and deduplicate replay-vs-live at reconnect.
+      let eventId = 0
       try {
-        appendEvent(this.runId, type, payload, this.threadId)
+        eventId = appendEvent(this.runId, type, payload, this.threadId)
       } catch (sqliteError) {
         // Log but don't block the primary JSONL storage if SQLite fails (e.g. in unit tests)
         console.error(`SQLite appendEvent failed for session ${this.sessionId}:`, sqliteError)
@@ -84,8 +87,10 @@ export class Session {
       // Sub-agent events that arrive via the per-run HTTP MCP server (mcp-server.ts) or the
       // stdio child process (subagent-mcp-stdio.ts) flow through Session.append in the
       // orchestrator process, so this emission reaches all in-process bus subscribers.
+      // The `id` field is the SQL row id — consumers can use it for deduplication at
+      // the replay→live boundary when using getEventsSince + SSE.
       if (this.bus) {
-        this.bus.emit(type, { taskId: this.taskId, threadId: this.threadId, payload })
+        this.bus.emit(type, { id: eventId, taskId: this.taskId, threadId: this.threadId, payload })
       }
     } catch (error) {
       console.error(`Error appending event to session ${this.sessionId}:`, error)

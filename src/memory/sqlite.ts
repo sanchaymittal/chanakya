@@ -178,10 +178,39 @@ export function getRunTasks(runId: string): TaskRow[] {
   return getDb().prepare('SELECT * FROM tasks WHERE run_id = ? ORDER BY created_at').all(runId) as TaskRow[]
 }
 
-export function appendEvent(runId: string, type: string, payload: unknown, threadId?: string): void {
-  getDb()
+/**
+ * Append an event to the events table.
+ * Returns the autoincrement id of the inserted row (monotonically increasing,
+ * stable, usable as a cursor for getEventsSince).
+ */
+export function appendEvent(runId: string, type: string, payload: unknown, threadId?: string): number {
+  const result = getDb()
     .prepare('INSERT INTO events (run_id, thread_id, type, payload, ts) VALUES (?, ?, ?, ?, ?)')
     .run(runId, threadId ?? null, type, JSON.stringify(payload), new Date().toISOString())
+  return Number(result.lastInsertRowid)
+}
+
+export interface EventRow {
+  id: number
+  run_id: string
+  thread_id: string | null
+  type: string
+  payload: string
+  ts: string
+}
+
+/**
+ * Cursor-based event read for a single run.
+ *
+ * Returns all events for `runId` with `id > sinceId`, ordered by id ascending.
+ * If `sinceId` is omitted (or 0), returns all events from the beginning.
+ *
+ * Cross-run isolation is guaranteed by the `run_id = ?` predicate.
+ */
+export function getEventsSince(runId: string, sinceId = 0): EventRow[] {
+  return getDb()
+    .prepare('SELECT * FROM events WHERE run_id = ? AND id > ? ORDER BY id ASC')
+    .all(runId, sinceId) as EventRow[]
 }
 
 export function createThread(id: string, runId: string, parentId: string | null, agentName: string): void {
