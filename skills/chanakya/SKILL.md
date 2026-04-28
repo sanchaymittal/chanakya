@@ -85,30 +85,39 @@ Tool reference: `docs/mcp-server.md`. Capability matrix: `docs/harness.md`.
 
 ## Branch and PR Naming Convention
 
-**Branch:** `<type>/p<N>-<slug>`
-Examples: `feat/p13-plugin-discovery`, `fix/p14-worktree-script`, `chore/p11-pr-template`
-Non-phase work: `feat/<slug>`, `fix/<slug>` (no phase number)
+**Branch:** `<type>/p<N>-<id>-<slug>`
+- `<type>` ∈ `feat | fix | chore | test | docs | refactor`
+- `<N>` = phase number
+- `<id>` = `tN` (phase task) OR `rN` (plan recommendation) — pick whichever the work maps to. Always include one.
+- `<slug>` = 2–3 word kebab-case
 
-**PR title:** conventional commits
-- `feat(<scope>): <what>` — new feature
-- `fix(<scope>): <what>` — bug fix
-- `test(<scope>): <what>` — tests only
-- `docs: <what>` — documentation
+Examples:
+- `feat/p38-r1-bus-inject`
+- `feat/p38-r4-events-cursor`
+- `fix/p38-t0-claude-tools`
+- `fix/p38-t7-unknown-intent`
+
+Non-phase work (rare): `feat/<slug>`, `fix/<slug>` — no phase number, no id.
+
+**Commit subject + PR title (identical):** `<type>(p<N>/<id>): <what>`
+- `feat(p38/r4): getEventsSince cursor API + SSE replay`
+- `fix(p38/t0): restore claude-code worker tool surface`
+- `docs(p38): handover summary` — handover/index commits skip the `<id>` (no specific task)
 
 **PR body template:**
 ```
 ## Task
-Phase 6 / Task N — <task name>
+Phase <N> / <Id> — <task or rec name>
 
 ## Changes
 - <bullet 1>
 - <bullet 2>
 
 ## Plan reference
-docs/superpowers/plans/<plan-file>.md — Task N
+<plan path> — <Id>
 ```
 
-**Why:** UUID-based branches (`chanakya/<runId>/<taskId>`) are unreadable in PR lists. Human-readable branches make review, status tracking, and history navigation possible.
+**Why:** UUID-based branches (`chanakya/<runId>/<taskId>`) are unreadable in PR lists. The `<id>` segment links every artifact (branch, commit, title, body) back to a specific phase task or plan recommendation, so cross-references survive in `git log`, `gh pr list`, and grep. Mixing or omitting the id (as Phase 38 PRs #186/#187/#188 did) is the failure mode this convention prevents.
 
 ### Task File Pattern (large tasks)
 
