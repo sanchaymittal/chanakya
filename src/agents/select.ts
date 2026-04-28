@@ -4,7 +4,7 @@ import { SCORERS } from './scorers/registry'
 import type { EnrichedModel, ParamScorer, PriorityRule, SelectionCtx } from './scorers/types'
 import { HARD_FILTER_WEIGHT } from './scorers/types'
 import { askExpert } from './router-expert'
-import { hashContext, putDecision, getFreshDecision, type Decision } from './decision-cache'
+import { hashContext, putDecision, getFreshDecision, getStateVersion, type Decision } from './decision-cache'
 import { BlockerError } from './blockers'
 import { getBenches } from '../bench'
 import type { BenchProvider } from '../bench/types'
@@ -103,13 +103,15 @@ export async function selectModel(
     throw new BlockerError('expert-and-deterministic-both-fail', {})
   }
 
+  const stateVersion = await getStateVersion()
   const cacheKey = hashContext({
     intent: input.intent, effort: input.effort,
     constraints: input.constraints ?? {},
     agents: agents.map(a => `${a.name}:${a.models.map(m => m.id).sort().join(',')}`).sort(),
     benchVersions: Object.entries(cache).map(([k, v]) => `${k}@${v.fetchedAt}`).sort(),
+    stateVersion,
   })
-  const ttl = config.decisionCache?.ttlHours ?? 24
+  const ttl = config.decisionCache?.ttlHours ?? 4
   if (config.decisionCache?.enabled !== false) {
     const cached = await getFreshDecision(cacheKey, ttl)
     if (cached) return cached

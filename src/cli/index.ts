@@ -16,6 +16,7 @@ import { observeCommand } from './commands/observe'
 import { registerBench } from './commands/bench'
 import { registerSelect } from './commands/select'
 import { registerDecisions } from './commands/decisions'
+import { registerCache } from './commands/cache'
 import { preflight } from './preflight'
 
 const program = new Command()
@@ -28,6 +29,7 @@ program
 registerBench(program)
 registerSelect(program)
 registerDecisions(program)
+registerCache(program)
 
 program
   .command('run <intent>')
