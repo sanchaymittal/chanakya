@@ -1,9 +1,81 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { dispatchOneTask } from '../../src/core/dispatch-one-task'
 
 const makeAgent = (name = 'gemini') => ({ name, available: vi.fn().mockResolvedValue(true) })
 const makeSelectAgent = (agentName = 'gemini') =>
   vi.fn().mockResolvedValue(makeAgent(agentName))
+
+describe('dispatchOneTask — config loading (T7 regression)', () => {
+  let tmpHome: string
+
+  beforeEach(async () => {
+    tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-dispatch-'))
+    process.env.CHANAKYA_HOME = tmpHome
+  })
+
+  afterEach(async () => {
+    delete process.env.CHANAKYA_HOME
+    await fs.rm(tmpHome, { recursive: true, force: true })
+  })
+
+  it('passes loaded config (not {}) to _selectAgent when config.json is absent', async () => {
+    // No config.json written — loadChanakyaConfig should return {} and NOT throw.
+    const selectAgentSpy = vi.fn().mockResolvedValue(makeAgent())
+    const harness = { run: vi.fn().mockResolvedValue({ status: 'success', summary: 'ok', artifacts: [] }) }
+    const sandboxFactory = vi.fn().mockResolvedValue({
+      commitAll: vi.fn().mockResolvedValue(undefined),
+      diffSinceBase: vi.fn().mockResolvedValue(''),
+      push: vi.fn().mockResolvedValue(undefined),
+      createPR: vi.fn().mockResolvedValue('https://pr-url'),
+      remove: vi.fn().mockResolvedValue(undefined),
+      root: '/tmp/sandbox',
+      branch: 'feat/x',
+    })
+    const result = await dispatchOneTask({
+      runId: 'r1', taskId: 't1', name: 'task', intent: 'fix the login page',
+      agentType: 'auto', baseBranch: 'main',
+      _harness: harness as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: selectAgentSpy as any,
+    })
+    expect(result.status).toBe('success')
+    // _selectAgent was called with an object where config is {} (no intents map) — not with a
+    // thrown unknown-intent error.
+    expect(selectAgentSpy).toHaveBeenCalledOnce()
+    const callCtx = selectAgentSpy.mock.calls[0][2]
+    // config should be {} when no config.json exists
+    expect(callCtx.config).toEqual({})
+  })
+
+  it('passes populated config to _selectAgent when config.json exists', async () => {
+    const myConfig = { intents: { coding: { benchCategories: ['coding'] } } }
+    await fs.writeFile(path.join(tmpHome, 'config.json'), JSON.stringify(myConfig), 'utf-8')
+
+    const selectAgentSpy = vi.fn().mockResolvedValue(makeAgent())
+    const harness = { run: vi.fn().mockResolvedValue({ status: 'success', summary: 'ok', artifacts: [] }) }
+    const sandboxFactory = vi.fn().mockResolvedValue({
+      commitAll: vi.fn().mockResolvedValue(undefined),
+      diffSinceBase: vi.fn().mockResolvedValue(''),
+      push: vi.fn().mockResolvedValue(undefined),
+      createPR: vi.fn().mockResolvedValue('https://pr-url'),
+      remove: vi.fn().mockResolvedValue(undefined),
+      root: '/tmp/sandbox',
+      branch: 'feat/x',
+    })
+    await dispatchOneTask({
+      runId: 'r1', taskId: 't1', name: 'task', intent: 'coding',
+      agentType: 'auto', baseBranch: 'main',
+      _harness: harness as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: selectAgentSpy as any,
+    })
+    const callCtx = selectAgentSpy.mock.calls[0][2]
+    expect(callCtx.config).toEqual(myConfig)
+  })
+})
 
 describe('dispatchOneTask — single-attempt happy path', () => {
   it('returns success + diff + summary on harness success', async () => {

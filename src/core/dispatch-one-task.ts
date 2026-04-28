@@ -1,3 +1,6 @@
+import * as fs from 'node:fs/promises'
+import * as path from 'node:path'
+import * as os from 'node:os'
 import { Sandbox } from '../runtime/sandbox'
 import { Session } from '../runtime/session'
 import { Harness } from '../runtime/harness'
@@ -5,6 +8,17 @@ import { ToolRegistry } from '../runtime/tool-registry'
 import { selectAgent } from '../agents/catalog'
 import type { RunBus } from '../runtime/run-bus'
 import type { TaskGraph } from '../runtime/task-graph'
+
+/** Load ~/.chanakya/config.json, silently returning {} on missing / malformed file. */
+async function loadChanakyaConfig(): Promise<Record<string, unknown>> {
+  const home = process.env.CHANAKYA_HOME ?? path.join(os.homedir(), '.chanakya')
+  try {
+    const raw = await fs.readFile(path.join(home, 'config.json'), 'utf-8')
+    return JSON.parse(raw) as Record<string, unknown>
+  } catch {
+    return {}
+  }
+}
 
 export interface DispatchOneTaskInput {
   runId: string
@@ -51,6 +65,9 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
   const excludeAgents: string[] = []
   let lastFailureSummary = ''
 
+  // Load user config once; fall back to {} when the file is absent or malformed.
+  const chanakyaConfig = await loadChanakyaConfig()
+
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     // Create a fresh sandbox for each attempt. Include attempt number to avoid branch collisions
     // when the same (runId, taskId) pair is retried.
@@ -75,7 +92,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
       agent = await _selectAgentFn(agentType, model, {
         intent,
         effort: 'medium',
-        config: {},
+        config: chanakyaConfig,
         benchProvider: {
           name: 'mock',
           fetchBenches: async () => [],
