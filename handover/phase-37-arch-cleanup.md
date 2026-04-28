@@ -1,0 +1,64 @@
+# Session Handover — Phase 37: Architecture Cleanup
+updated: 2026-04-28
+phase: 37
+status: active
+last_completed: plan + handover committed; Wave A dispatch in flight (T1 state machine, T2 decision cache)
+next_task: monitor Wave A; on green, dispatch T3 (unify CLI/MCP); then Wave C (T4+T5 parallel); then T6
+active_prs: TBD
+active_runs: TBD
+working_dir: `/Users/sanchaymittal/github/chanakya`
+
+## TL;DR
+
+Architecture review on 2026-04-28 surfaced 5 high-leverage issues. Plan at `docs/superpowers/plans/2026-04-28-arch-cleanup.md`. Source review: `~/.claude/plans/chanakya-architecture-review.md`. Memory: `project_chanakya_arch_review_2026_04_28.md`. Most fixes are removals, not new code.
+
+## Tasks
+
+| # | Title | Wave | Status |
+|---|---|---|---|
+| T1 | Collapse theatrical state machine | A | dispatched |
+| T2 | Fix decision-cache invalidation | A | dispatched |
+| T3 | Unify CLI/MCP orchestration | B | blocked on T1 |
+| T4 | Delete coordinator sandbox | C | blocked on T3 |
+| T5 | Retry/fallback ladder in dispatchOneTask | C | blocked on T3 |
+| T6 | Sub-agent decomposition via register_task | D | blocked on T4 |
+
+## Wave dependency graph
+
+```
+A (T1, T2 — parallel)
+   │
+   ▼
+B (T3 — sequential, needs T1's state-machine shape)
+   │
+   ▼
+C (T4 || T5 — parallel, both touch files T3 unified)
+   │
+   ▼
+D (T6 — sequential, needs T4's clean coordinator)
+```
+
+## Source material
+
+- Plan: `docs/superpowers/plans/2026-04-28-arch-cleanup.md`
+- Review (local): `~/.claude/plans/chanakya-architecture-review.md`
+- User framing memory: `feedback_chanakya_framing.md`
+- Review memory: `project_chanakya_arch_review_2026_04_28.md`
+
+## Pre-flight state (2026-04-28)
+
+- Branch: main, clean
+- Build: green
+- Tests: 403/404 passing (1 setup error in `phase23-threads.test.ts` — pre-existing, not blocking)
+- Last commit: 5390066 (docs cleanup, p36)
+
+## Resume notes
+
+If picking this up fresh:
+
+1. Read `docs/superpowers/plans/2026-04-28-arch-cleanup.md`
+2. Check `gh pr list` for any p37 PRs in flight
+3. Wave A = T1 + T2 in parallel via `chanakya run` (different files, no conflicts)
+4. After both Wave A PRs merge → dispatch T3 (single task)
+5. After T3 → T4 + T5 parallel
+6. After T4 → T6
