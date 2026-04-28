@@ -17,6 +17,8 @@ export interface SelectionCtx {
   constraints?: Record<string, unknown>
   intentBenchCategories: string[]
   priorityRules: PriorityRule[]
+  /** Max blended ($/M tokens) across the candidate set; cost scorer uses this to normalise. */
+  costMax?: number
 }
 
 export interface PriorityRule {

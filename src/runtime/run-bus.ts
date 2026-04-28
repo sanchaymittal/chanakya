@@ -5,6 +5,7 @@ export type BusEvent =
   | 'task:registered'
   | 'task:ready'
   | 'task:running'
+  | 'task:decision'
   | 'task:complete'
   | 'task:failed'
 

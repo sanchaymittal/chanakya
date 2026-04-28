@@ -6,6 +6,7 @@ import { writeRunState } from '../artifacts/store'
 import { RunCoordinator } from '../coordinator/run-coordinator'
 import type { RunState } from '../types/state'
 import type { AgentName } from '../agents/catalog'
+import type { Effort, IntentCategory, SelectionConstraints } from '../types/task'
 
 export interface OrchestratorOptions {
   agent?: AgentName | 'auto'
@@ -13,6 +14,9 @@ export interface OrchestratorOptions {
   baseBranch?: string
   /** Reserved for future reviewer wiring — gates the 'reviewing' state when a real reviewer is dispatched. */
   skipReview?: boolean
+  effort?: Effort
+  intentCategory?: IntentCategory
+  constraints?: SelectionConstraints
 }
 
 export interface RunResult {
@@ -51,6 +55,9 @@ export async function run(intent: string, opts: OrchestratorOptions = {}): Promi
       agent: opts.agent,
       model: opts.model,
       baseBranch: opts.baseBranch,
+      effort: opts.effort,
+      intentCategory: opts.intentCategory,
+      constraints: opts.constraints,
     })
 
     if (coordResult.finalStatus === 'failure') {

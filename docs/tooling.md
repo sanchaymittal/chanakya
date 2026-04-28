@@ -35,15 +35,18 @@ Full reference: [`docs/cli.md`](./cli.md).
 
 ## Model & agent selection (decision tree)
 
-When you call `chanakya run "..."` (or `spawn_agent` via MCP) with `--agent auto` (the default), chanakya scores every available agent × model pair and picks the highest-scoring combination. Five scorers compose the decision:
+When you call `chanakya run "..."` (or `spawn_agent` via MCP) with `--agent auto` (the default), chanakya scores every available agent × model pair and picks the highest-scoring combination. Six scorers compose the decision:
 
-| Scorer       | Source                                | What it weights                                              |
-|--------------|---------------------------------------|--------------------------------------------------------------|
-| `effort`     | `src/agents/scorers/effort.ts`        | Token-budget tier: low / medium / high / xhigh / max.        |
-| `bench`      | `src/agents/scorers/bench.ts`         | ZeroEval (llm-stats) benchmark scores per model × intent category. |
-| `priority`   | `src/agents/scorers/priority.ts`      | User-supplied `--priority` flag (default medium).            |
-| `quota`      | `src/agents/scorers/quota.ts`         | Marks an agent unavailable when its API quota is exhausted (e.g. Gemini free tier). |
-| `availability`| `src/agents/scorers/availability.ts` | Binary: agent CLI installed and probe-able on this machine.  |
+| Scorer        | Source                                 | What it weights                                              |
+|---------------|----------------------------------------|--------------------------------------------------------------|
+| `effort`      | `src/agents/scorers/effort.ts`         | Token-budget tier: low / medium / high / xhigh / max.        |
+| `bench`       | `src/agents/scorers/bench.ts`          | ZeroEval (llm-stats) benchmark scores per model × intent category. |
+| `priority`    | `src/agents/scorers/priority.ts`       | User-supplied priority rules (price ceilings, modality, org filters, etc.). |
+| `cost`        | `src/agents/scorers/cost.ts`           | Soft preference: cheaper $/M-token blended price ranks higher (normalised against the candidate set). |
+| `quota`       | `src/agents/scorers/quota.ts`          | Marks an agent unavailable when its API quota is exhausted (e.g. Gemini free tier). |
+| `availability`| `src/agents/scorers/availability.ts`   | Binary: agent CLI installed and probe-able on this machine.  |
+
+`availability` and `quota` are **hard filters**; the other four are weighted soft scores summed by `selectModel()` (`src/agents/select.ts`). Default weights (overridable via `~/.chanakya/config.json` → `scorers.<name>.weight`): `effort=1`, `bench=2`, `priority=1.5`, `cost=1`.
 
 Agent catalog: `src/agents/catalog.ts` (`AGENT_CATALOG`). Drop-in extensions: see [Agent registry drop-ins](#agent-registry-drop-ins) below.
 
@@ -58,6 +61,17 @@ Prints the chosen agent + model + the score breakdown that produced it.
 **Cache:** decisions are cached for 24h keyed by `(intent-hash, effort, priority, available-agents)`. Clear via `chanakya decisions clear` if you change agents.d configuration mid-day.
 
 **Override:** pass `--agent <name>` (`gemini`, `claude-code`, `antigravity`, `opencode`) and optionally `--model <id>` to bypass the tree entirely.
+
+**Per-task hints (right model, right task, right cost):** `chanakya run` accepts:
+
+| Flag                  | Effect                                                                          |
+|-----------------------|---------------------------------------------------------------------------------|
+| `--effort <tier>`     | Drives the `effort` scorer (default `medium`).                                  |
+| `--intent-category <c>` | Drives the `bench` scorer; one of `coding|reasoning|reviewing|text|image`.    |
+| `--max-input-price <n>`  | Hard-filter via `priority` rules: skip models above `$<n>/M` input tokens.   |
+| `--max-output-price <n>` | Same for output tokens.                                                      |
+
+Harness planners can attach the same fields per subtask via `register_task({ spec: { …, effort, intentCategory, constraints } })`. The `dispatchOneTask()` layer then calls `selectModel({ intent: intentCategory, effort, constraints })` per attempt, and the resulting `(agent, model)` is emitted as a `task:decision` event (visible in `chanakya replay <run-id>`).
 
 Full design: [`docs/superpowers/specs/2026-04-20-model-decision-tree-design.md`](./superpowers/specs/2026-04-20-model-decision-tree-design.md).
 

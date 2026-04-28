@@ -86,16 +86,41 @@ export async function selectModel(
   const cache = await getBenches(benchProvider, aliases, (config.cacheTtlDays ?? 7) * 24)
   for (const m of allModels) m.bench = cache[m.benchAlias ?? m.id] ?? null
 
+  // Compute the candidate-set max blended price so the cost scorer can normalise
+  // (cheapest -> 1, most expensive -> 0). Skips models lacking pricing metadata.
+  // Only considers hard-filter survivors (available + quotaOk) so that expensive
+  // unavailable models don't distort the spread (Bug A fix).
+  let costMax = 0
+  let costMin = Infinity
+  for (const m of allModels) {
+    if (!m.available || !m.quotaOk) continue  // ignore hard-filtered models
+    const meta: { input_price_per_m?: number; output_price_per_m?: number } | undefined = m.bench?.meta
+    if (!meta) continue
+    const parts: number[] = []
+    if (typeof meta.input_price_per_m === 'number') parts.push(meta.input_price_per_m)
+    if (typeof meta.output_price_per_m === 'number') parts.push(meta.output_price_per_m)
+    if (parts.length === 0) continue
+    const blended = parts.reduce((a, b) => a + b, 0) / parts.length
+    if (blended > costMax) costMax = blended
+    if (blended < costMin) costMin = blended
+  }
+  // Only pass costMax when there is genuine spread so the cost scorer can normalise.
+  // When all priced candidates are tied (or there is only one), leave costMax undefined
+  // so cost.ts falls back to the 1/(1+price) curve instead of scoring everyone 0 (Bug B fix).
+  const hasPriceSpread = costMin < costMax
+
   const ctx: SelectionCtx = {
     intent: input.intent, effort: input.effort, constraints: input.constraints,
     intentBenchCategories: input.intent ? (intents[input.intent]?.benchCategories ?? []) : [],
     priorityRules: (config.priority?.rules ?? []) as PriorityRule[],
+    costMax: hasPriceSpread ? costMax : undefined,
   }
 
   const weights = {
     effort: config.scorers?.effort?.weight ?? 1,
     bench: config.scorers?.bench?.weight ?? 2,
     priority: config.scorers?.priority?.weight ?? 1.5,
+    cost: config.scorers?.cost?.weight ?? 1,
   }
 
   const scored = allModels

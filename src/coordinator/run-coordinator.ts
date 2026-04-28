@@ -72,6 +72,9 @@ export class RunCoordinator {
     agentType?: AgentName | 'auto'
     model?: string
     parentThreadId?: string
+    effort?: import('../types/task').Effort
+    intentCategory?: import('../types/task').IntentCategory
+    constraints?: import('../types/task').SelectionConstraints
   }): Promise<{
     taskId: string
     status: 'success' | 'failure'
@@ -89,6 +92,9 @@ export class RunCoordinator {
       intent: args.intent,
       agent: agentType,
       model: args.model,
+      effort: args.effort,
+      intentCategory: args.intentCategory,
+      constraints: args.constraints,
     }
     this._graph.add(taskId, spec, [])
     this._graph.transition(taskId, 'ready')
@@ -109,6 +115,9 @@ export class RunCoordinator {
       agentType,
       baseBranch: this._baseBranch,
       model: args.model,
+      effort: args.effort,
+      intentCategory: args.intentCategory,
+      constraints: args.constraints,
       keepSandbox: true,
       bus: this._bus,
       graph: this._graph,
@@ -162,6 +171,9 @@ export class RunCoordinator {
     baseBranch?: string
     agent?: AgentName | 'auto'
     model?: string
+    effort?: import('../types/task').Effort
+    intentCategory?: import('../types/task').IntentCategory
+    constraints?: import('../types/task').SelectionConstraints
   }): Promise<{ runId: string; finalStatus: 'success' | 'partial' | 'failure' }> {
     this._runId = options.runId ?? uuidv4()
     this._runState = 'running'
@@ -191,6 +203,9 @@ export class RunCoordinator {
       name: 'root',
       intent: options.intent,
       agent: agentType,
+      effort: options.effort,
+      intentCategory: options.intentCategory,
+      constraints: options.constraints,
     }
     this._graph.add(rootTaskId, rootSpec, [])
     this._graph.transition(rootTaskId, 'ready')
@@ -302,6 +317,9 @@ export class RunCoordinator {
       agentType,
       baseBranch: this._baseBranch,
       model,
+      effort: task.spec.effort,
+      intentCategory: task.spec.intentCategory,
+      constraints: task.spec.constraints,
       keepSandbox: true,
       bus: this._bus,
       graph: this._graph

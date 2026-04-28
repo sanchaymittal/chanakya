@@ -1,7 +1,7 @@
 import { EnrichedModel, SelectionCtx, ParamScorer } from "./types"
 
 export const benchScorer: ParamScorer = {
-  name: "benchScorer",
+  name: "bench",
   weight: 1.0, // Weight TBD by context if needed, but per plan "mean of ... scores"
   score(model: EnrichedModel, ctx: SelectionCtx): number | null {
     if (!model.bench || !ctx.intentBenchCategories || ctx.intentBenchCategories.length === 0) {
