@@ -14,7 +14,7 @@ Chanakya is symmetric: the same binary plays *harness* (orchestrator, dispatches
 | Agent        | Harness mode                | Sub-agent mode | Install ref                           |
 |--------------|-----------------------------|----------------|---------------------------------------|
 | Claude Code  | host-MCP via stdio          | yes            | [`.claude-plugin/INSTALL.md`](../.claude-plugin/INSTALL.md) |
-| Gemini CLI   | host-MCP via stdio          | yes (default)  | [`GEMINI.md`](../GEMINI.md) (root)    |
+| Gemini CLI   | host-MCP via stdio          | yes (default)  | [`GEMINI.md`](../GEMINI.md)           |
 | OpenCode     | host-MCP via stdio          | yes            | [`.opencode/INSTALL.md`](../.opencode/INSTALL.md) |
 | Antigravity  | host-MCP via stdio          | yes            | [`.ag/INSTALL.md`](../.ag/INSTALL.md) |
 | Codex        | host-MCP via stdio          | not yet wired  | [`.codex/INSTALL.md`](../.codex/INSTALL.md) |

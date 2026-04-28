@@ -1,34 +1,49 @@
-# Codex Skill Installation for Chanakya
+# Codex harness install for Chanakya
 
-This document outlines how to install Chanakya skills for use with Codex. Codex expects skills to be available in a specific directory structure.
+Use OpenAI Codex CLI as a chanakya harness — Codex dispatches sub-agents via the chanakya MCP server.
 
-## Installation Steps
+> **Status:** Codex *harness* mode is supported (Codex calls chanakya over stdio MCP). Codex *sub-agent* mode (chanakya dispatching Codex) is **not yet wired** — there is no `codex-agent.ts` adapter in `src/agents/`. See `docs/harness.md`.
 
-1.  **Locate your Codex skills directory:**
-    This is usually `~/.codex/skills/` or a similar path. You can often find this in your Codex configuration.
+## Prerequisites
 
-2.  **Create a dedicated directory for Chanakya skills:**
-    It's recommended to keep Chanakya skills organized within their own directory inside the Codex skills folder.
-    ```bash
-    mkdir -p ~/.codex/skills/chanakya
-    ```
+- Codex CLI on PATH.
+- chanakya built: `cd /path/to/chanakya && npm install && npm run build`.
 
-3.  **Symlink or copy Chanakya skill directories:**
-    For each Chanakya skill, create a symbolic link or copy the skill directory into the newly created `~/.codex/skills/chanakya/` directory.
+## Register Chanakya as an MCP server
 
-    **Option A: Symlinking (Recommended for Development)**
-    ```bash
-    ln -s /path/to/your/chanakya/skills/chanakya ~/.codex/skills/chanakya/chanakya
-    ln -s /path/to/your/chanakya/skills/session-handover ~/.codex/skills/chanakya/session-handover
-    ```
-    (Replace `/path/to/your/chanakya/` with the actual absolute path to your Chanakya project.)
+Codex reads MCP server config from `~/.codex/config.toml`. Add a `[mcp_servers.chanakya]` section:
 
-    **Option B: Copying Files**
-    ```bash
-    cp -r /path/to/your/chanakya/skills/chanakya ~/.codex/skills/chanakya/
-    cp -r /path/to/your/chanakya/skills/session-handover ~/.codex/skills/chanakya/
-    ```
+```toml
+[mcp_servers.chanakya]
+command = "node"
+args = ["/abs/path/to/chanakya/dist/cli/index.js", "serve", "--stdio"]
+```
 
-## Verify Installation
+> If your Codex install reads MCP config from a different path or expects a different schema, follow Codex's own MCP docs — the only requirements are `command = "node"` and the same `args` array pointing at chanakya's built CLI with `serve --stdio`.
 
-After placing the skill files, restart Codex. The Chanakya skills should now be discoverable and usable within your Codex environment. Consult your Codex documentation for how to manage and activate skills.
+## Install the chanakya skills
+
+The orchestrator discipline (when to dispatch vs. when not to) lives in the chanakya skills. Codex picks up skills from `~/.codex/skills/`:
+
+```bash
+mkdir -p ~/.codex/skills/chanakya
+ln -s /abs/path/to/chanakya/skills/chanakya          ~/.codex/skills/chanakya/chanakya
+ln -s /abs/path/to/chanakya/skills/session-handover  ~/.codex/skills/chanakya/session-handover
+```
+
+(Use `cp -r` instead of `ln -s` if you prefer copies.)
+
+## Verify
+
+Restart Codex, then:
+
+```bash
+codex "list chanakya tools"
+```
+
+Expected: model lists `start_run`, `spawn_agent`, `spawn_agents_parallel`, `spawn_reviewer`, `get_run_status`, `get_thread_events`.
+
+## Notes
+
+- Stdio transport is required: `chanakya serve` only speaks stdio.
+- Chanakya's per-run sub-agent MCP server uses HTTP, but that is the inverse direction and only matters once Codex sub-agent mode is wired.
