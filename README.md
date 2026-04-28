@@ -62,15 +62,22 @@ chanakya run-parallel \
 
 ---
 
-## Two ways to use chanakya
+## Any coding agent can be the harness
 
-Same engine, two entry points. Both call the same dispatcher (`src/core/dispatch-one-task.ts`); pick by *who is the harness*.
+Chanakya is symmetric: any supported coding agent can drive Chanakya as harness, and any supported coding agent can be dispatched as a sub-agent. Same engine, two doors — pick by *who is calling whom*.
 
-### As the orchestrator CLI — `chanakya run`
-**Use when:** you are typing in a terminal, running CI, scripting, or have no other coding-agent CLI installed. `chanakya` itself is the harness; sub-agents run in worktrees. This is the quick-demo flow above.
+| Agent        | Harness mode                  | Sub-agent mode | Install ref                                                 |
+|--------------|-------------------------------|----------------|-------------------------------------------------------------|
+| Claude Code  | host-MCP via stdio            | yes            | [`.claude-plugin/INSTALL.md`](./.claude-plugin/INSTALL.md)  |
+| Gemini CLI   | host-MCP via stdio            | yes (default)  | [`GEMINI.md`](./GEMINI.md)                                  |
+| OpenCode     | host-MCP via stdio            | yes            | [`.opencode/INSTALL.md`](./.opencode/INSTALL.md)            |
+| Antigravity  | host-MCP via stdio            | yes            | [`.ag/INSTALL.md`](./.ag/INSTALL.md)                        |
+| Codex        | host-MCP via stdio            | not yet wired  | [`.codex/INSTALL.md`](./.codex/INSTALL.md)                  |
+| chanakya CLI | CLI-driver (the orchestrator) | n/a            | [Quick demo above](#quick-demo)                             |
 
-### As an MCP server inside your existing coding agent — `chanakya serve --stdio`
-**Use when:** your harness is *itself* a coding-agent CLI (Claude Code, Gemini, OpenCode, `ag run`, Codex). Register chanakya as an MCP server; the host agent then calls `start_run` and `spawn_agent` from inside its own session.
+**CLI-driver mode** — `chanakya run "intent"`. Chanakya itself is the harness; a sub-agent is auto-selected and runs in a worktree. Use this from a terminal, CI, or a script.
+
+**Host-MCP mode** — `chanakya serve --stdio`. Register Chanakya as an MCP server inside Claude Code, Gemini, OpenCode, `ag run`, or Codex. The host agent then calls `start_run`, `spawn_agent`, and friends from inside its own session.
 
 ```json
 {
@@ -83,9 +90,7 @@ Same engine, two entry points. Both call the same dispatcher (`src/core/dispatch
 }
 ```
 
-Your host agent then calls `start_run` and `spawn_agent` to dispatch sub-agents in the same way `chanakya run` does. See [docs/harness.md](./docs/harness.md) for the per-host install matrix.
-
-> Both surfaces share `dispatchOneTask()` in `src/core/`. Any feature on one surface lands on the other automatically. There are not two tools — there is one tool with two doors.
+> Both surfaces share `dispatchOneTask()` in `src/core/`. Any feature on one surface lands on the other automatically. There are not two tools — there is one tool with two doors. Full per-host wiring: [docs/harness.md](./docs/harness.md).
 
 ---
 

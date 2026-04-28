@@ -1,36 +1,59 @@
-# Claude Plugin Skill Installation for Chanakya
+# Claude Code harness install for Chanakya
 
-To install Chanakya skills as a Claude plugin, follow these steps. This setup leverages the `plugin.json` to define and expose the skills to your Claude environment.
+Use Claude Code as a chanakya harness — Claude Code dispatches sub-agents via the chanakya MCP server, and the chanakya skills give the orchestrator session lean dispatch discipline.
 
-## Installation Steps
+## Prerequisites
 
-1.  **Locate your Claude Plugin directory:**
-    This is typically where your Claude plugins are stored. The exact location can vary based on your Claude Code or environment setup.
+- Claude Code on PATH (`claude --version`).
+- chanakya built: `cd /path/to/chanakya && npm install && npm run build`.
 
-2.  **Copy the `.claude-plugin/` directory:**
-    Copy the entire `.claude-plugin/` directory from your Chanakya project into your Claude Plugin directory.
+## Register Chanakya as an MCP server
 
-    ```bash
-    cp -r /path/to/your/chanakya/.claude-plugin /path/to/your/claude/plugins/
-    ```
-    (Replace `/path/to/your/chanakya/` and `/path/to/your/claude/plugins/` with the actual absolute paths.)
+Add chanakya to `~/.claude/settings.json` (global) or `.claude/settings.json` (per-project):
 
-3.  **Ensure Skill Files are Accessible:**
-    The `plugin.json` references skill files located relative to the plugin's root (`../skills/`). Ensure that the `skills/` directory in your Chanakya project is accessible at the expected relative path from the copied `.claude-plugin` directory. If you are copying the `.claude-plugin` directory to a new location, you might need to adjust the paths in `plugin.json` or ensure the `skills/` directory is also moved/symlinked appropriately.
+```json
+{
+  "mcpServers": {
+    "chanakya": {
+      "command": "node",
+      "args": ["/abs/path/to/chanakya/dist/cli/index.js", "serve", "--stdio"]
+    }
+  }
+}
+```
 
-    **Recommended Structure:**
-    If your Claude plugins are in `/path/to/claude/plugins/`, you might want a structure like this:
-    ```
-    /path/to/claude/plugins/
-    ├── chanakya-skills/
-    │   ├── .claude-plugin/
-    │   │   └── plugin.json
-    │   └── skills/
-    │       ├── chanakya/SKILL.md
-    │       └── session-handover/SKILL.md
-    ```
-    In this case, you would copy the entire Chanakya project (or relevant parts) into a `chanakya-skills` sub-directory within your plugins folder.
+Restart Claude Code so it picks up the new server.
 
-## Verify Installation
+## Install the chanakya skills (plugin form)
 
-After installation, restart your Claude Code environment. The skills defined in `plugin.json` should now be available and recognized by Claude.
+The chanakya orchestrator discipline (when to dispatch vs. when not to) ships as a Claude plugin. Install:
+
+1. **Locate your Claude plugins directory.** Path varies by environment; consult Claude Code's plugin docs.
+
+2. **Copy this `.claude-plugin/` directory** into the plugins directory, keeping the sibling `skills/` directory accessible at the relative path referenced in `plugin.json` (`../skills/`):
+   ```bash
+   cp -r /abs/path/to/chanakya/.claude-plugin /path/to/claude/plugins/chanakya-skills
+   cp -r /abs/path/to/chanakya/skills         /path/to/claude/plugins/chanakya-skills/skills
+   ```
+   Resulting layout:
+   ```
+   /path/to/claude/plugins/chanakya-skills/
+   ├── .claude-plugin/plugin.json
+   └── skills/
+       ├── chanakya/SKILL.md
+       └── session-handover/SKILL.md
+   ```
+
+3. **Restart Claude Code.** The `chanakya` and `session-handover` skills should now be discoverable.
+
+## Verify
+
+```bash
+claude "list chanakya tools"
+```
+
+Expected: model lists `start_run`, `spawn_agent`, `spawn_agents_parallel`, `spawn_reviewer`, `get_run_status`, `get_thread_events`.
+
+## Sub-agent mode
+
+Claude Code also works as a chanakya sub-agent (the inverse direction). The adapter at `src/agents/claude-agent.ts` wires a stdio MCP transport via `subagent-mcp-stdio.js` (bypasses an upstream Claude CLI 2.1.x StreamableHTTP issue, see `docs/cli.md` § `--agent claude-code`). No extra config needed.

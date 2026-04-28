@@ -11,9 +11,9 @@ jobs:
       - name: Check Branch Name
         run: |
           BRANCH_NAME="${{ github.head_ref }}"
-          # Allow tooling branches (chanakya/<uuid>/...) and human branches (type/description)
+          # Allow tooling branches (chanakya/..., claude/...) and human branches (type/description)
           HUMAN_PATTERN="^(feat|fix|chore|docs|refactor|test|perf|ci|build|revert)/[a-z0-9][a-z0-9-]*$"
-          TOOLING_PATTERN="^chanakya/.+"
+          TOOLING_PATTERN="^(chanakya|claude)/.+"
 
           if [[ ! "$BRANCH_NAME" =~ $HUMAN_PATTERN ]] && [[ ! "$BRANCH_NAME" =~ $TOOLING_PATTERN ]]; then
             echo "::error file=.github/workflows/pr-lint.yml::Branch name does not follow the required pattern."
@@ -25,7 +25,8 @@ jobs:
             echo "  feat/add-retry-logic"
             echo "  fix/auth-timeout"
             echo "Tooling branches (auto-created, pass-through):"
-            echo "  chanakya/<uuid>/<task-id>"
+            echo "  chanakya/<uuid>/<task-id>     # chanakya orchestrator"
+            echo "  claude/<session-slug>         # Claude Code on the web"
             echo "Actual branch name: ${BRANCH_NAME}"
             exit 1
           fi
