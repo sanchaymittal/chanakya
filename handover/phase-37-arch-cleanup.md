@@ -52,6 +52,23 @@ D (T6 — sequential, needs T4's clean coordinator)
 - Tests: 403/404 passing (1 setup error in `phase23-threads.test.ts` — pre-existing, not blocking)
 - Last commit: 5390066 (docs cleanup, p36)
 
+## T0 candidate — chanakya sub-agent dispatch broken end-to-end
+
+**2026-04-28:** four parallel dispatches (T1+T2 × claude-code, T1+T2 × antigravity) all failed identically:
+- `agent_started` event fires, then 5-min timeout with **0 `tool_call` events**
+- `run_complete` payload: `status:failure, exit_code:null, signal:null`
+- Claude stderr empty; ag stderr says `Running...` (process alive, looping, doing nothing useful)
+
+Common factor is chanakya, not the agent — same shape across two transports (claude=stdio MCP, ag=HTTP MCP). Bootstrap content (`src/agents/bootstrap-content.ts`) is clean (PR #124 split worker vs orchestrator). Recent commits don't obviously touch the dispatch path. Suspects:
+
+1. Per-run HTTP MCP server unreachable from sub-agent (`src/runtime/mcp-server.ts`)
+2. Claude CLI 2.x flag-set drift breaking `subagent-mcp-stdio.js`
+3. ag `.ag/mcp.json` not pointing the agent at the right URL
+
+**Workaround for Wave A:** dispatch via Claude Code Agent tool (`isolation: "worktree"`), per memory `feedback_claude_agent_worktree_impl.md`. T1 + T2 implemented through that path; PRs and main merge proceed normally.
+
+**T0 fix:** queued as the *next* phase task (after Wave A lands, before Wave B). Inline diagnosis carve-out applies — sub-agents can't fix the thing that prevents sub-agents from working.
+
 ## Discovered during dispatch (2026-04-28)
 
 **T7 candidate (not yet dispatched):** `src/core/dispatch-one-task.ts:48-57` passes `config: {}` to `selectAgent`. Without `~/.chanakya/config.json` providing an `intents` map, `selectModel` at `src/agents/select.ts:50` throws `BlockerError('unknown-intent')` for any free-form prompt — auto-selection is currently broken end-to-end. Workaround used in Wave A dispatches: pin `--agent claude-code`. Real fix: load chanakya home config in `dispatchOneTask` (or accept `config` as input from the orchestrator), and gate the unknown-intent check behind `config.intents` actually being populated.
