@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { appendEvent } from '../memory/sqlite'
+import type { RunBus } from './run-bus'
 
 function eventsDir(): string {
   return process.env.CHANAKYA_EVENTS_DIR ?? path.resolve('.chanakya/events')
@@ -36,9 +37,20 @@ export class Session {
   private _failed = false
   private _failureReason = ''
 
+  /**
+   * @param runId   - The run identifier
+   * @param taskId  - The task (thread) identifier
+   * @param bus     - Optional RunBus for in-process event emission. Pass when Session runs
+   *                  inside the orchestrator process (e.g. dispatchOneTask). Leave undefined
+   *                  for sub-agent-stdio child processes: the bus is an in-memory EventEmitter
+   *                  scoped to the orchestrator process and is not reachable across the
+   *                  process boundary. Sub-agent events reach the orchestrator via JSONL/SQLite
+   *                  polling until a cross-process transport (e.g. SSE observer) replaces it.
+   */
   constructor(
     readonly runId: string,
-    readonly taskId: string
+    readonly taskId: string,
+    private readonly bus?: RunBus
   ) {
     this.threadId = taskId
     this.sessionId = `${runId}:${taskId}`
@@ -66,6 +78,15 @@ export class Session {
       }
       const file = path.join(dir, `${this.runId}.jsonl`)
       fs.appendFileSync(file, JSON.stringify(event) + '\n', 'utf8')
+
+      // Emit on the bus (in-process only, orchestrator path).
+      // Use EventEmitter.emit directly — NOT bus.emitTask — to avoid a second SQLite write.
+      // Sub-agent events that arrive via the per-run HTTP MCP server (mcp-server.ts) or the
+      // stdio child process (subagent-mcp-stdio.ts) flow through Session.append in the
+      // orchestrator process, so this emission reaches all in-process bus subscribers.
+      if (this.bus) {
+        this.bus.emit(type, { taskId: this.taskId, threadId: this.threadId, payload })
+      }
     } catch (error) {
       console.error(`Error appending event to session ${this.sessionId}:`, error)
     }

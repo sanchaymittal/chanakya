@@ -64,7 +64,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
       break
     }
 
-    const session = new Session(runId, taskId)
+    const session = new Session(runId, taskId, input.bus)
     const toolset = input.bus && input.graph
       ? ToolRegistry.assembleWithCoordination(sandbox, session, input.bus, input.graph, runId)
       : ToolRegistry.assemble(sandbox, session)
