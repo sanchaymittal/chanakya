@@ -146,6 +146,24 @@ describe('ClaudeAgent', () => {
       expect(chanakya.env['CHANAKYA_TASK_ID']).toBe('task4')
     })
 
+    it('passes CHANAKYA_REPO_ROOT in MCP env so subagent-mcp-stdio validates paths correctly', async () => {
+      const cp = await import('child_process')
+      const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
+
+      const agent = new ClaudeAgent()
+      await agent.start('runA:taskA', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
+
+      const [, args] = spawnSpy.mock.calls[0]
+      const mcpConfigIdx = args.indexOf('--mcp-config')
+      expect(mcpConfigIdx).toBeGreaterThan(-1)
+      const mcpConfig = JSON.parse(args[mcpConfigIdx + 1]) as { mcpServers: Record<string, unknown> }
+      const chanakya = mcpConfig.mcpServers['chanakya'] as { env: Record<string, string> }
+      // CHANAKYA_REPO_ROOT must be set so the MCP server can resolve worktreesBase against
+      // the repo root rather than the sandbox cwd (which breaks the path-traversal guard).
+      expect(chanakya.env['CHANAKYA_REPO_ROOT']).toBeDefined()
+      expect(path.isAbsolute(chanakya.env['CHANAKYA_REPO_ROOT'])).toBe(true)
+    })
+
     it('does NOT inject mempalace into --mcp-config (Claude handles it via plugin system)', async () => {
       const cp = await import('child_process')
       const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
