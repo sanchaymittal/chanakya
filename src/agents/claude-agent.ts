@@ -60,6 +60,11 @@ export class ClaudeAgent implements CodingAgent {
             CHANAKYA_SANDBOX_ROOT: workdir ?? process.cwd(),
             CHANAKYA_EVENTS_DIR: eventsDir,
             CHANAKYA_DB_PATH: dbPath,
+            // Pass the repo root so subagent-mcp-stdio can validate CHANAKYA_SANDBOX_ROOT
+            // against the correct worktrees base path. Without this, the MCP server inherits
+            // cwd = sandboxRoot and computes worktreesBase relative to itself — causing the
+            // path-traversal guard to die() before any tools are served.
+            CHANAKYA_REPO_ROOT: process.cwd(),
           },
         },
       },
