@@ -1,6 +1,5 @@
 // src/coordinator/run-coordinator.ts
 import { v4 as uuidv4 } from 'uuid'
-import { execFileSync } from 'child_process'
 import {
   createRun, createThread, updateThreadStatus, getRunThreads,
   insertDagTask, updateDagTaskStatus, getDagTasksByRun, getThreadEvents,
@@ -26,7 +25,6 @@ export class RunCoordinator {
   private _bus: RunBus = new RunBus('')
   private _graph: TaskGraph = new TaskGraph()
   private _sandboxes: Map<string, Sandbox> = new Map()
-  private _coordinatorSandbox!: Sandbox
   private _observerServer?: ObserverServer
   /** When true, _finishRun() does NOT emit run:finished/run:failed — MCP path manages lifecycle explicitly */
   private _headless: boolean = false
@@ -49,8 +47,6 @@ export class RunCoordinator {
     this._headless = true
     this._bus = new RunBus(this._runId)
     this._graph = new TaskGraph()
-
-    this._coordinatorSandbox = await Sandbox.create(this._runId, 'coordinator', this._baseBranch)
 
     const coordThreadId = `coordinator:${this._runId}`
     createThread(coordThreadId, this._runId, null, 'coordinator')
@@ -110,7 +106,7 @@ export class RunCoordinator {
       name: args.name,
       intent: args.intent,
       agentType,
-      baseBranch: this._coordinatorSandbox.branch,
+      baseBranch: this._baseBranch,
       model: args.model,
       keepSandbox: true,
       bus: this._bus,
@@ -174,9 +170,9 @@ export class RunCoordinator {
     if (!options.runId) createRun(this._runId, options.intent)
 
     const baseBranch = options.baseBranch ?? 'main'
+    this._baseBranch = baseBranch
     const agentType: AgentName | 'auto' = options.agent ?? 'auto'
     const coordThreadId = `coordinator:${this._runId}`
-    this._coordinatorSandbox = await Sandbox.create(this._runId, 'coordinator', baseBranch)
     createThread(coordThreadId, this._runId, null, 'coordinator')
 
     this._observerServer = new ObserverServer(this._runId, () => ({
@@ -230,7 +226,7 @@ export class RunCoordinator {
 
     // Use the stored base branch from DB (back-compat: defaults to 'main' if column missing)
     const baseBranch = run.base_branch ?? 'main'
-    this._coordinatorSandbox = await Sandbox.create(this._runId, 'coordinator', baseBranch)
+    this._baseBranch = baseBranch
 
     this._observerServer = new ObserverServer(this._runId, () => ({
       status: this._runState,
@@ -303,7 +299,7 @@ export class RunCoordinator {
       name: task.name,
       intent: task.spec.intent,
       agentType,
-      baseBranch: this._coordinatorSandbox.branch,
+      baseBranch: this._baseBranch,
       model,
       keepSandbox: true,
       bus: this._bus,
@@ -365,12 +361,8 @@ export class RunCoordinator {
 
     const taskSandbox = this._sandboxes.get(taskId)
     if (taskSandbox) {
-      try {
-        await this._mergeIntoCoordinator(taskSandbox)
-      } finally {
-        this._sandboxes.delete(taskId)
-        await taskSandbox.remove().catch(() => {})
-      }
+      this._sandboxes.delete(taskId)
+      await taskSandbox.remove().catch(() => {})
     }
 
     for (const t of this._graph.allNodes()) {
@@ -450,13 +442,12 @@ export class RunCoordinator {
     const entries = Array.from(this._sandboxes.entries())
     this._sandboxes.clear()
     await Promise.allSettled(entries.map(([, sb]) => sb.remove()))
-    if (this._coordinatorSandbox) await this._coordinatorSandbox.remove().catch(() => {})
   }
 
   private _subscribeToBus(): void {
     this._bus.on('task:complete', (taskId: string) => {
       this._handleTaskComplete(taskId).catch(err => {
-        this._bus.emitTask('task:failed', taskId, { reason: `merge failed: ${err.message}` })
+        this._bus.emitTask('task:failed', taskId, { reason: `task:complete handler failed: ${err.message}` })
       })
     })
 
@@ -465,21 +456,5 @@ export class RunCoordinator {
     })
   }
 
-  private async _mergeIntoCoordinator(taskSandbox: Sandbox): Promise<void> {
-    const taskBranch = taskSandbox.branch
-    try {
-      execFileSync('git', ['merge', '--no-commit', '--no-ff', taskBranch], {
-        cwd: this._coordinatorSandbox.root,
-        stdio: 'pipe',
-      })
-      execFileSync('git', ['commit', '-m', `merge: ${taskBranch}`, '--allow-empty'], {
-        cwd: this._coordinatorSandbox.root,
-        stdio: 'pipe',
-      })
-    } catch (err) {
-      const msg = (err as { stderr?: Buffer }).stderr?.toString('utf8') ?? String(err)
-      throw new Error(`merge conflict in: ${msg.slice(0, 200)}`)
-    }
-  }
 }
 

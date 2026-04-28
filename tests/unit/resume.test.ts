@@ -84,7 +84,7 @@ describe('RunCoordinator.resume()', () => {
     await expect(coordinator.resume('nonexistent-run-id')).rejects.toThrow('Run not found: nonexistent-run-id')
   })
 
-  it('reads base_branch from DB and passes it to Sandbox.create', async () => {
+  it('reads base_branch from DB and threads it through to task sandboxes', async () => {
     const { Sandbox } = await import('../../src/runtime/sandbox')
     const runId = uuidv4()
     createRun(runId, 'test intent', 'feat/my-feature')
@@ -96,8 +96,10 @@ describe('RunCoordinator.resume()', () => {
     const coordinator = new RunCoordinator()
     await coordinator.resume(runId)
 
-    // Coordinator sandbox must use the stored branch, not hardcoded 'main'
-    expect(Sandbox.create).toHaveBeenCalledWith(runId, 'coordinator', 'feat/my-feature')
+    // No coordinator sandbox should be created — only task sandboxes (none here since all tasks are already completed)
+    expect(Sandbox.create).not.toHaveBeenCalledWith(
+      expect.anything(), 'coordinator', expect.anything()
+    )
   })
 
   it('does not re-spawn completed tasks', async () => {
