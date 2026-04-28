@@ -52,6 +52,10 @@ D (T6 — sequential, needs T4's clean coordinator)
 - Tests: 403/404 passing (1 setup error in `phase23-threads.test.ts` — pre-existing, not blocking)
 - Last commit: 5390066 (docs cleanup, p36)
 
+## Discovered during dispatch (2026-04-28)
+
+**T7 candidate (not yet dispatched):** `src/core/dispatch-one-task.ts:48-57` passes `config: {}` to `selectAgent`. Without `~/.chanakya/config.json` providing an `intents` map, `selectModel` at `src/agents/select.ts:50` throws `BlockerError('unknown-intent')` for any free-form prompt — auto-selection is currently broken end-to-end. Workaround used in Wave A dispatches: pin `--agent claude-code`. Real fix: load chanakya home config in `dispatchOneTask` (or accept `config` as input from the orchestrator), and gate the unknown-intent check behind `config.intents` actually being populated.
+
 ## Resume notes
 
 If picking this up fresh:
