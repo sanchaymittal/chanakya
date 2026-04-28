@@ -88,8 +88,12 @@ export async function selectModel(
 
   // Compute the candidate-set max blended price so the cost scorer can normalise
   // (cheapest -> 1, most expensive -> 0). Skips models lacking pricing metadata.
+  // Only considers hard-filter survivors (available + quotaOk) so that expensive
+  // unavailable models don't distort the spread (Bug A fix).
   let costMax = 0
+  let costMin = Infinity
   for (const m of allModels) {
+    if (!m.available || !m.quotaOk) continue  // ignore hard-filtered models
     const meta: { input_price_per_m?: number; output_price_per_m?: number } | undefined = m.bench?.meta
     if (!meta) continue
     const parts: number[] = []
@@ -98,13 +102,18 @@ export async function selectModel(
     if (parts.length === 0) continue
     const blended = parts.reduce((a, b) => a + b, 0) / parts.length
     if (blended > costMax) costMax = blended
+    if (blended < costMin) costMin = blended
   }
+  // Only pass costMax when there is genuine spread so the cost scorer can normalise.
+  // When all priced candidates are tied (or there is only one), leave costMax undefined
+  // so cost.ts falls back to the 1/(1+price) curve instead of scoring everyone 0 (Bug B fix).
+  const hasPriceSpread = costMin < costMax
 
   const ctx: SelectionCtx = {
     intent: input.intent, effort: input.effort, constraints: input.constraints,
     intentBenchCategories: input.intent ? (intents[input.intent]?.benchCategories ?? []) : [],
     priorityRules: (config.priority?.rules ?? []) as PriorityRule[],
-    costMax: costMax || undefined,
+    costMax: hasPriceSpread ? costMax : undefined,
   }
 
   const weights = {

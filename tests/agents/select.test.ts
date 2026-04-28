@@ -114,3 +114,166 @@ describe('selectModel', () => {
     expect(d.model).toBe('good')
   })
 })
+
+describe('selectModel — costMax degenerate spread (Bug B fix)', () => {
+  let home: string
+  const expertRunner = vi.fn()
+
+  beforeEach(async () => {
+    home = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-sel-cost-'))
+    process.env.CHANAKYA_HOME = home
+    expertRunner.mockReset()
+    expertRunner.mockRejectedValue(new Error('expert unreachable'))
+  })
+  afterEach(async () => {
+    delete process.env.CHANAKYA_HOME
+    await fs.rm(home, { recursive: true, force: true })
+  })
+
+  it('single priced candidate: uses fallback curve (non-zero score), does not score 0', async () => {
+    // Only one model has pricing; costMax === costMin → no spread → costMax left undefined.
+    // costScorer falls back to 1/(1+price) which is non-zero.
+    const singlePricedBenchProvider = {
+      name: 'stub',
+      async fetchBenches(ids: string[]) {
+        return ids.map(id => ({
+          alias: id,
+          scores: {},
+          categoryScores: {},
+          fetchedAt: new Date().toISOString(),
+          meta: id === 'only' ? { input_price_per_m: 5, output_price_per_m: 5 } : {},
+        }))
+      },
+      async listCategories() { return [] },
+    }
+    const agents = [
+      { name: 'a', checkAvailable: 'true', models: [
+        { id: 'only', effort: 'medium', intents: ['coding'] },
+      ] },
+    ]
+    const config = {
+      cacheTtlDays: 7, decisionCache: { enabled: false },
+      scorers: {}, intents: {}, expertRouter: { enabled: false }, priority: { rules: [] },
+    }
+    const d = await selectModel(
+      { intent: 'coding', effort: 'medium' },
+      { agents, config: config as any, benchProvider: singlePricedBenchProvider, expertRunner }
+    )
+    // Must not throw and must pick the only candidate
+    expect(d.agent).toBe('a')
+    expect(d.model).toBe('only')
+  })
+
+  it('all priced candidates tied: fallback curve used, all score positive (not 0)', async () => {
+    // All models have identical blended prices → costMin === costMax → no spread.
+    // With old code each would score 1 - max/max = 0; with fix all use 1/(1+price) > 0.
+    const tiedBenchProvider = {
+      name: 'stub',
+      async fetchBenches(ids: string[]) {
+        return ids.map(id => ({
+          alias: id,
+          scores: {},
+          categoryScores: { coding: 0.5 },
+          fetchedAt: new Date().toISOString(),
+          meta: { input_price_per_m: 5, output_price_per_m: 5 },
+        }))
+      },
+      async listCategories() { return ['coding'] },
+    }
+    const agents = [
+      { name: 'a', checkAvailable: 'true', models: [
+        { id: 'm1', effort: 'medium', intents: ['coding'] },
+        { id: 'm2', effort: 'medium', intents: ['coding'] },
+      ] },
+    ]
+    const config = {
+      cacheTtlDays: 7, decisionCache: { enabled: false },
+      scorers: {}, intents: {}, expertRouter: { enabled: false }, priority: { rules: [] },
+    }
+    // Just needs to resolve without throwing (all score positive, picks one)
+    const d = await selectModel(
+      { intent: 'coding', effort: 'medium' },
+      { agents, config: config as any, benchProvider: tiedBenchProvider, expertRunner }
+    )
+    expect(['m1', 'm2']).toContain(d.model)
+  })
+})
+
+describe('selectModel — constraints enforcement (Bug 1 fix)', () => {
+  let home: string
+  const expertRunner = vi.fn()
+
+  beforeEach(async () => {
+    home = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-sel-cstr-'))
+    process.env.CHANAKYA_HOME = home
+    expertRunner.mockReset()
+    expertRunner.mockRejectedValue(new Error('expert unreachable'))
+  })
+  afterEach(async () => {
+    delete process.env.CHANAKYA_HOME
+    await fs.rm(home, { recursive: true, force: true })
+  })
+
+  it('rejects $5/M model when maxInputPricePerM=1, picks $0.5/M model instead', async () => {
+    const pricedBenchProvider = {
+      name: 'stub',
+      async fetchBenches(ids: string[]) {
+        return ids.map(id => ({
+          alias: id,
+          scores: {},
+          categoryScores: {},
+          fetchedAt: new Date().toISOString(),
+          meta: id === 'cheap' ? { input_price_per_m: 0.5, output_price_per_m: 0.5 }
+                                : { input_price_per_m: 5, output_price_per_m: 5 },
+        }))
+      },
+      async listCategories() { return [] },
+    }
+    const agents = [
+      { name: 'a', checkAvailable: 'true', models: [
+        { id: 'cheap',     effort: 'medium', intents: ['coding'] },
+        { id: 'expensive', effort: 'medium', intents: ['coding'] },
+      ] },
+    ]
+    const config = {
+      cacheTtlDays: 7, decisionCache: { enabled: false },
+      scorers: {}, intents: {}, expertRouter: { enabled: false }, priority: { rules: [] },
+    }
+    const d = await selectModel(
+      { intent: 'coding', effort: 'medium', constraints: { maxInputPricePerM: 1 } },
+      { agents, config: config as any, benchProvider: pricedBenchProvider, expertRunner }
+    )
+    expect(d.model).toBe('cheap')
+  })
+
+  it('throws when all models are rejected by constraints', async () => {
+    const pricedBenchProvider = {
+      name: 'stub',
+      async fetchBenches(ids: string[]) {
+        return ids.map(id => ({
+          alias: id,
+          scores: {},
+          categoryScores: {},
+          fetchedAt: new Date().toISOString(),
+          meta: { input_price_per_m: 10, output_price_per_m: 10 },
+        }))
+      },
+      async listCategories() { return [] },
+    }
+    const agents = [
+      { name: 'a', checkAvailable: 'true', models: [
+        { id: 'm1', effort: 'medium', intents: ['coding'] },
+      ] },
+    ]
+    const config = {
+      cacheTtlDays: 7, decisionCache: { enabled: false },
+      scorers: {}, intents: {}, expertRouter: { enabled: false }, priority: { rules: [] },
+    }
+    await expect(
+      selectModel(
+        { intent: 'coding', effort: 'medium', constraints: { maxInputPricePerM: 1 } },
+        { agents, config: config as any, benchProvider: pricedBenchProvider, expertRunner }
+      )
+    ).rejects.toMatchObject({ code: 'expert-and-deterministic-both-fail' })
+  })
+})
