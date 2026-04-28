@@ -34,7 +34,12 @@ export interface QualityMetrics {
   runExitCode?: number
   /** Wall-clock duration spanning the first and last event, in ms. */
   durationMs: number
-  /** Task-level outcome derived from terminal task event. */
+  /**
+   * Task-level outcome derived from terminal task event.
+   * Primary: `task_complete` → `'complete'`, `task_failed` → `'failed'`.
+   * Fallback (when no `task_*` event present): `state:completed` or `state:merged` → `'complete'`,
+   * `state:failed` → `'failed'`. Falls back to `'no_terminal'` when neither is present.
+   */
   taskOutcome: 'complete' | 'failed' | 'no_terminal'
   /** Total number of `tool_call` events. */
   toolCalls: number
@@ -66,11 +71,17 @@ export function computeQualityMetrics(events: ChanakayaEvent[]): QualityMetrics 
 
   const completeEv = sorted.find(e => e.type === 'task_complete')
   const failedEv = sorted.find(e => e.type === 'task_failed')
+  const stateCompleteEv = sorted.find(e => e.type === 'state:completed' || e.type === 'state:merged')
+  const stateFailedEv = sorted.find(e => e.type === 'state:failed')
   const taskOutcome: QualityMetrics['taskOutcome'] = completeEv
     ? 'complete'
     : failedEv
       ? 'failed'
-      : 'no_terminal'
+      : stateCompleteEv
+        ? 'complete'
+        : stateFailedEv
+          ? 'failed'
+          : 'no_terminal'
 
   const toolCalls = sorted.filter(e => e.type === 'tool_call').length
   const toolErrors = sorted.filter(
