@@ -77,4 +77,40 @@ describe('selectModel', () => {
       { agents, config: baseConfig as any, benchProvider, expertRunner }
     )).rejects.toMatchObject({ code: 'unknown-intent' })
   })
+
+  it('falls through to default selection when config.intents is empty (no config file scenario)', async () => {
+    // This is the --agent auto with no config.json case:
+    // intents: {} must NOT throw unknown-intent; should succeed with deterministic fallback.
+    expertRunner.mockRejectedValue(new Error('down'))
+    const emptyIntentsConfig = { ...baseConfig, intents: {}, expertRouter: { enabled: false } }
+    const d = await selectModel(
+      { intent: 'fix the login page', effort: 'medium' },
+      { agents, config: emptyIntentsConfig as any, benchProvider, expertRunner }
+    )
+    expect(d.agent).toBe('a')
+    expect(d.source).toBe('deterministic-fallback')
+  })
+
+  it('falls through to default selection when config is empty object (no config file scenario)', async () => {
+    // config: {} — simulates loadChanakyaConfig() returning {} when file is absent.
+    // Must not throw unknown-intent regardless of the intent string.
+    expertRunner.mockRejectedValue(new Error('down'))
+    const d = await selectModel(
+      { intent: 'any free-form prompt here', effort: 'medium' },
+      { agents, config: {} as any, benchProvider, expertRunner }
+    )
+    expect(d.agent).toBe('a')
+    expect(d.source).toBe('deterministic-fallback')
+  })
+
+  it('routes to mapped intent when config.intents is populated and intent matches', async () => {
+    // When intents map is populated AND the intent matches a key, selection succeeds normally.
+    expertRunner.mockResolvedValue(JSON.stringify({ agent: 'a', model: 'good', reason: 'top' }))
+    const d = await selectModel(
+      { intent: 'coding', effort: 'medium' },
+      { agents, config: baseConfig as any, benchProvider, expertRunner }
+    )
+    expect(d.agent).toBe('a')
+    expect(d.model).toBe('good')
+  })
 })

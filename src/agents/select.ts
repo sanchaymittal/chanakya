@@ -47,7 +47,10 @@ export async function selectModel(
   const agents = opts.agents ?? (await loadRegistry()).agents
 
   const intents: Record<string, { benchCategories: string[] }> = config.intents ?? {}
-  if (input.intent && !intents[input.intent]) {
+  // Only enforce the intent gate when intents are explicitly configured.
+  // An empty / missing intents map means "no restrictions" — fall through to
+  // default model selection so that --agent auto works without a config file.
+  if (input.intent && Object.keys(intents).length > 0 && !intents[input.intent]) {
     throw new BlockerError('unknown-intent', { intent: input.intent, known: Object.keys(intents) })
   }
 
@@ -118,7 +121,7 @@ export async function selectModel(
   }
 
   const topN = scored.slice(0, 5).map(x => x.m)
-  if (config.expertRouter?.enabled !== false) {
+  if (config.expertRouter && config.expertRouter.enabled !== false) {
     const d = await askExpert({
       expert: config.expertRouter, candidates: topN, task: input, runner: opts.expertRunner,
     })
