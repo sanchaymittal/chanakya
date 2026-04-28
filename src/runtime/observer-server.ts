@@ -3,6 +3,10 @@ import * as http from 'http'
 import * as fs from 'fs'
 import * as path from 'path'
 import type { RunState, TaskNode } from '../types/task'
+import type { RunBus, AnyListener } from './run-bus'
+
+/** Terminal bus events — when either fires, open SSE streams are closed. */
+const TERMINAL_EVENTS = new Set(['run:finished', 'run:failed'])
 
 export class ObserverServer {
   private _server: http.Server | null = null
@@ -14,13 +18,26 @@ export class ObserverServer {
 
   constructor(
     private readonly runId: string,
-    private readonly getState: () => { status: RunState; tasks: TaskNode[]; threads: any[] }
+    private readonly getState: () => { status: RunState; tasks: TaskNode[]; threads: any[] },
+    /** Optional RunBus — when present, GET /events streams live bus events via SSE. */
+    private readonly bus?: RunBus
   ) {}
 
   start(): Promise<void> {
     return new Promise((resolve, reject) => {
       const server = http.createServer((req, res) => {
-        if (req.method !== 'GET' || req.url !== '/') {
+        if (req.method !== 'GET') {
+          res.writeHead(405)
+          res.end()
+          return
+        }
+
+        if (req.url === '/events') {
+          this._handleSSE(req, res)
+          return
+        }
+
+        if (req.url !== '/') {
           res.writeHead(404)
           res.end()
           return
@@ -82,5 +99,51 @@ export class ObserverServer {
         else resolve()
       })
     })
+  }
+
+  /** Handle GET /events — Server-Sent Events stream sourced from the RunBus. */
+  private _handleSSE(req: http.IncomingMessage, res: http.ServerResponse): void {
+    if (!this.bus) {
+      // No bus injected — not available in this configuration
+      res.writeHead(503, { 'Content-Type': 'text/plain' })
+      res.end('SSE not available: no bus attached to ObserverServer')
+      return
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive',
+    })
+    // Flush headers immediately so the client sees the 200 + headers before any events arrive
+    res.flushHeaders()
+
+    const listener: AnyListener = (event: string, ...args: unknown[]) => {
+      const payload = { event, args }
+      const line = `data: ${JSON.stringify(payload)}\n\n`
+      try {
+        res.write(line)
+      } catch {
+        // res may have been closed concurrently — clean up
+        cleanup()
+      }
+
+      // Close the stream on terminal events
+      if (TERMINAL_EVENTS.has(event)) {
+        cleanup()
+        res.end()
+      }
+    }
+
+    const cleanup = () => {
+      this.bus!.offAny(listener)
+    }
+
+    // Unsubscribe when the client disconnects
+    req.on('close', () => {
+      cleanup()
+    })
+
+    this.bus.onAny(listener)
   }
 }

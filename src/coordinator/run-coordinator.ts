@@ -56,7 +56,7 @@ export class RunCoordinator {
       status: this._runState,
       tasks: this._graph.allNodes(),
       threads: getRunThreads(this._runId),
-    }))
+    }), this._bus)
     await this._observerServer.start()
 
     this._subscribeToBus()
@@ -180,7 +180,7 @@ export class RunCoordinator {
       status: this._runState,
       tasks: this._graph.allNodes(),
       threads: getRunThreads(this._runId),
-    }))
+    }), this._bus)
     await this._observerServer.start()
 
     this._subscribeToBus()
@@ -233,7 +233,7 @@ export class RunCoordinator {
       status: this._runState,
       tasks: this._graph.allNodes(),
       threads: getRunThreads(this._runId),
-    }))
+    }), this._bus)
     await this._observerServer.start()
 
     this._subscribeToBus()
