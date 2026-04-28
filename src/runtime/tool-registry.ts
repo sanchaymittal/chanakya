@@ -15,6 +15,7 @@ import { makeGetTaskResult } from '../tools/get-task-result'
 import { makeGetRunGraph } from '../tools/get-run-graph'
 import { sessionRead } from '../tools/session-read'
 import { makeReportTokens } from '../tools/report-tokens'
+import { makeClaimTask } from '../tools/claim-task'
 import type { RunBus } from './run-bus'
 import type { TaskGraph } from './task-graph'
 
@@ -132,6 +133,7 @@ export class ToolRegistry {
       ['get_run_graph', { fn: makeGetRunGraph(runId), definition: { name: 'get_run_graph', description: 'Get the full DAG of all tasks in this run', inputSchema: { type: 'object', properties: {}, required: [] } } }],
       ['session_read', { fn: sessionRead, definition: { name: 'session_read', description: "Read another agent's session events", inputSchema: { type: 'object', properties: { sessionId: { type: 'string', description: 'Session ID (runId:taskId)' } }, required: ['sessionId'] } } }],
       ['report_tokens', { fn: makeReportTokens(runId), definition: { name: 'report_tokens', description: 'Record token usage for the harness orchestrator session. Call after a run completes.', inputSchema: { type: 'object', properties: { input_tokens: { type: 'number', description: 'Input tokens consumed' }, output_tokens: { type: 'number', description: 'Output tokens generated' }, cached_tokens: { type: 'number', description: 'Cached tokens read (optional, defaults to 0)' } }, required: ['input_tokens', 'output_tokens'] } } }],
+      ['claim_task', { fn: makeClaimTask(bus, graph), definition: { name: 'claim_task', description: 'Atomically claim a ready task (ready→running). Returns { ok: true, taskId } on success or { ok: false, reason, taskId } if already claimed or unknown.', inputSchema: { type: 'object', properties: { taskId: { type: 'string', description: 'Task ID to claim' } }, required: ['taskId'] } } }],
     ])
 
     return new ToolSet(tools, ctx)
