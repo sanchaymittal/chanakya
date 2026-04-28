@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { buildRunSpan } from '../../../src/observability/phoenix/eventToSpan'
+import { buildRunSpan, computeQualityMetrics } from '../../../src/observability/phoenix/eventToSpan'
 import type { ChanakayaEvent, TokenCounts } from '../../../src/observability/phoenix/eventToSpan'
 import fs from 'fs'
 import path from 'path'
@@ -219,5 +219,70 @@ describe('buildRunSpan — empty events list', () => {
     expect(span.spanId).toBeTruthy()
     expect(span.attributes['openinference.span.kind']).toBe('AGENT')
     expect(span.children).toHaveLength(0)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Quality metrics
+// ---------------------------------------------------------------------------
+
+describe('computeQualityMetrics', () => {
+  it('complete-run.jsonl: success, 2 tool calls, no errors, complete outcome', () => {
+    const events = loadFixture('complete-run.jsonl')
+    const m = computeQualityMetrics(events)
+    expect(m.runStatus).toBe('success')
+    expect(m.taskOutcome).toBe('complete')
+    expect(m.toolCalls).toBe(2)
+    expect(m.toolErrors).toBe(0)
+    expect(m.toolErrorRate).toBe(0)
+    expect(m.durationMs).toBeGreaterThan(0)
+    expect(m.summaryLength).toBe('file1.txt, file2.ts, file3.md'.length)
+  })
+
+  it('failed-run.jsonl: failed outcome and 100% tool error rate', () => {
+    const events = loadFixture('failed-run.jsonl')
+    const m = computeQualityMetrics(events)
+    expect(m.taskOutcome).toBe('failed')
+    expect(m.toolCalls).toBe(1)
+    expect(m.toolErrors).toBe(1)
+    expect(m.toolErrorRate).toBe(1)
+    // No run_complete in this fixture — runStatus should be empty.
+    expect(m.runStatus).toBe('')
+    expect(m.summaryLength).toBe(0)
+  })
+
+  it('no-usage-run.jsonl: minimal events still produce defaults without throwing', () => {
+    const events = loadFixture('no-usage-run.jsonl')
+    const m = computeQualityMetrics(events)
+    expect(m.taskOutcome).toBe('complete')
+    expect(m.runStatus).toBe('success')
+    expect(m.toolCalls).toBe(0)
+    expect(m.toolErrors).toBe(0)
+    expect(m.toolErrorRate).toBe(0)
+    expect(m.summaryLength).toBe('done'.length)
+  })
+
+  it('empty event list: zero defaults, no_terminal outcome', () => {
+    const m = computeQualityMetrics([])
+    expect(m.taskOutcome).toBe('no_terminal')
+    expect(m.runStatus).toBe('')
+    expect(m.durationMs).toBe(0)
+    expect(m.toolCalls).toBe(0)
+    expect(m.toolErrors).toBe(0)
+    expect(m.toolErrorRate).toBe(0)
+    expect(m.summaryLength).toBe(0)
+  })
+})
+
+describe('buildRunSpan — quality attributes on root span', () => {
+  it('attaches chanakya.* attributes from computeQualityMetrics', () => {
+    const events = loadFixture('complete-run.jsonl')
+    const span = buildRunSpan('test-run-001', events)
+    expect(span.attributes['chanakya.run.status']).toBe('success')
+    expect(span.attributes['chanakya.task.outcome']).toBe('complete')
+    expect(span.attributes['chanakya.tool.calls']).toBe(2)
+    expect(span.attributes['chanakya.tool.errors']).toBe(0)
+    expect(span.attributes['chanakya.tool.error_rate']).toBe(0)
+    expect(span.attributes['chanakya.run.duration_ms']).toBeGreaterThan(0)
   })
 })

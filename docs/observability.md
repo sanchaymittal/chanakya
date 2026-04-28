@@ -6,6 +6,9 @@ Chanakya ships agent-run events to [Arize Phoenix](https://arize.com/phoenix) as
 
 - **`chanakya tokens <run-id>`** — per-task token breakdown for one run. One row per `report_tokens` call.
 - **`chanakya usage [--last N]`** — cost rollup across recent runs. Applies per-model pricing (see [Token cost tracking](#token-cost-tracking)).
+- **`chanakya quality <run-id>`** — print derived quality metrics for a run as JSON (read-only; see [Quality signals](#quality-signals)).
+- **`chanakya analysis <run-id> [--judge]`** — same metrics as `quality`, but persisted to SQLite, with optional LLM-judge verdict (see [Analysis & LLM-judge feedback](#analysis--llm-judge-feedback)).
+- **`chanakya analysis list [--last N]`** — list persisted analyses, newest first.
 - **`chanakya observe`** — ship events to Phoenix as OTel spans (full setup below).
 
 Tokens are written to SQLite at `.chanakya/db/chanakya.db` (`token_usage` table). Sources:
@@ -133,6 +136,104 @@ The model name shown in Phoenix is the `agent` field from the `agent_started` ev
   Arize Phoenix
   http://localhost:6006
 ```
+
+## Quality signals
+
+Beyond cost, chanakya derives a set of per-run quality metrics from the event log
+and attaches them as `chanakya.*` attributes on the root AGENT span. They make
+runs filterable / sortable in Phoenix without any extra instrumentation in
+agents.
+
+| Span attribute | Source | Notes |
+|---|---|---|
+| `chanakya.run.status` | `run_complete.payload.status` | `success` / `failure` / `quota_exhausted`. Empty when no `run_complete` was emitted. |
+| `chanakya.run.exit_code` | `run_complete.payload.exit_code` | Subprocess exit code (number). |
+| `chanakya.run.duration_ms` | last event ts − first event ts | Wall-clock duration. |
+| `chanakya.task.outcome` | terminal task event | `complete` / `failed` / `no_terminal`. |
+| `chanakya.tool.calls` | count of `tool_call` | |
+| `chanakya.tool.errors` | count of `tool_result` with `payload.error` | |
+| `chanakya.tool.error_rate` | errors / calls | 0 when calls = 0. |
+| `chanakya.summary.length` | length of `task_complete.payload.summary` | A weak proxy for response substance. |
+
+The same metrics are available on the CLI:
+
+```bash
+chanakya quality <runId>
+```
+
+Emits JSON suitable for piping into `jq`, dashboards, or log aggregation.
+
+## Analysis & LLM-judge feedback
+
+`chanakya quality` is read-only — it computes metrics on demand and prints them.
+`chanakya analysis` is the persistent counterpart: it derives the same metrics
+and writes them to a `run_reviews` row in `.chanakya/db/chanakya.db`, so you can
+list and aggregate over many runs later. Pass `--judge` to additionally invoke
+an LLM-as-judge step that grades the run's outcome against its intent.
+
+```bash
+# Deterministic only — fast, free, no network
+chanakya analysis <runId>
+
+# Plus LLM-as-judge (requires ANTHROPIC_API_KEY)
+chanakya analysis <runId> --judge
+
+# Browse persisted analyses
+chanakya analysis list --last 20
+```
+
+### Schema (`run_reviews`)
+
+| Column | Source | Notes |
+|---|---|---|
+| `run_id` | argument | UNIQUE — one row per run; `INSERT … ON CONFLICT DO UPDATE` refreshes metrics. |
+| `metrics_json` | `computeQualityMetrics` | Always populated. |
+| `judge_verdict` | LLM judge | `pass` / `fail` / `partial`. NULL until `--judge` is used. |
+| `judge_score` | LLM judge | 0.0 – 1.0. |
+| `judge_reasoning` | LLM judge | One short paragraph. |
+| `judge_model` | LLM judge | Model used (default `claude-haiku-4-5`; override via `CHANAKYA_JUDGE_MODEL`). |
+| `judged_at` / `created_at` / `updated_at` | timestamps | ISO 8601. |
+
+Re-running `chanakya analysis <runId>` refreshes `metrics_json` but **preserves**
+existing `judge_*` columns — you only pay for a new judge call when you pass
+`--judge` again.
+
+### Why opt-in?
+
+Every `--judge` invocation makes one Anthropic API call (one cheap reasoning
+model request, ~1k input + ~200 output tokens per run). Default is no-judge so
+the persistence path is free. Turn judging on selectively for runs you actually
+want to grade — or wire it into a downstream cron / CI step.
+
+### Closed-loop scorer feedback (future)
+
+Once enough `judge_*` rows accumulate, a follow-up phase can aggregate
+per-(agent, intent-class) success rates and feed them back into
+`src/agents/scorers/`, which today rely on static benchmark numbers. The
+`run_reviews` table is the canonical store for that signal — see also the
+broader use cases below.
+
+### Use cases beyond cost
+
+The signals above (plus the existing `input.value` / `output.value` already on
+the AGENT span) unlock several uses we have not yet wired up — they are
+candidates for future phases:
+
+- **LLM-as-judge evals** — Phoenix's built-in evaluator can grade `output.value`
+  against `input.value`. No code change in chanakya is required, just a Phoenix
+  eval config.
+- **Per-agent / per-model success-rate dashboards** — group by `user.id` (the
+  agent name) and aggregate `chanakya.task.outcome`.
+- **Tool reliability tracking** — group TOOL spans by `tool.name`, sort by
+  error rate.
+- **Latency analysis & timeout detection** — `chanakya.run.duration_ms`
+  percentiles per intent / agent.
+- **Closed-loop scorer feedback** — feed measured per-(agent, intent-class)
+  success rates back into `src/agents/scorers/`, which today rely on static
+  benchmark numbers.
+- **Regression detection** — compare repeat runs of similar intents to flag
+  drops in success rate or spikes in tool errors.
+- **Replay & debug** — Phoenix span tree as a frozen reproduction of any run.
 
 ## Phoenix docs
 

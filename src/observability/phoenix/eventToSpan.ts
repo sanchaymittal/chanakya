@@ -22,6 +22,77 @@ export interface TokenCounts {
   totalTokens: number
 }
 
+/**
+ * Quality metrics derived purely from a run's event list. Surfaced as
+ * `chanakya.*` attributes on the AGENT span so they are filterable / sortable
+ * in Phoenix and consumable by `chanakya quality <runId>`.
+ */
+export interface QualityMetrics {
+  /** Status from `run_complete` payload (`success` | `failure` | `quota_exhausted`). Empty when no run_complete event seen. */
+  runStatus: string
+  /** exit_code from `run_complete` payload, when present. */
+  runExitCode?: number
+  /** Wall-clock duration spanning the first and last event, in ms. */
+  durationMs: number
+  /** Task-level outcome derived from terminal task event. */
+  taskOutcome: 'complete' | 'failed' | 'no_terminal'
+  /** Total number of `tool_call` events. */
+  toolCalls: number
+  /** Number of `tool_result` events whose payload includes an `error` field. */
+  toolErrors: number
+  /** toolErrors / toolCalls (0 when toolCalls === 0). */
+  toolErrorRate: number
+  /** Length of the `task_complete.payload.summary` string (0 when absent). */
+  summaryLength: number
+}
+
+/**
+ * Pure: walk a list of chanakya events and produce derived quality metrics.
+ * Never throws. Missing fields collapse to zero / empty defaults.
+ */
+export function computeQualityMetrics(events: ChanakayaEvent[]): QualityMetrics {
+  const sorted = [...events].sort((a, b) => new Date(a.ts).getTime() - new Date(b.ts).getTime())
+
+  const first = sorted[0]
+  const last = sorted[sorted.length - 1]
+  const durationMs = first && last
+    ? Math.max(0, new Date(last.ts).getTime() - new Date(first.ts).getTime())
+    : 0
+
+  const runComplete = sorted.find(e => e.type === 'run_complete')
+  const runStatus = (runComplete?.payload?.status as string | undefined) ?? ''
+  const runExitCodeRaw = runComplete?.payload?.exit_code
+  const runExitCode = typeof runExitCodeRaw === 'number' ? runExitCodeRaw : undefined
+
+  const completeEv = sorted.find(e => e.type === 'task_complete')
+  const failedEv = sorted.find(e => e.type === 'task_failed')
+  const taskOutcome: QualityMetrics['taskOutcome'] = completeEv
+    ? 'complete'
+    : failedEv
+      ? 'failed'
+      : 'no_terminal'
+
+  const toolCalls = sorted.filter(e => e.type === 'tool_call').length
+  const toolErrors = sorted.filter(
+    e => e.type === 'tool_result' && (e.payload?.error !== undefined)
+  ).length
+  const toolErrorRate = toolCalls === 0 ? 0 : toolErrors / toolCalls
+
+  const summary = (completeEv?.payload?.summary as string | undefined) ?? ''
+  const summaryLength = summary.length
+
+  return {
+    runStatus,
+    runExitCode,
+    durationMs,
+    taskOutcome,
+    toolCalls,
+    toolErrors,
+    toolErrorRate,
+    summaryLength,
+  }
+}
+
 export interface SpanData {
   /** Trace-level ID (same for all spans in one run) */
   traceId: string
@@ -116,6 +187,16 @@ export function buildRunSpan(
     rootAttributes['llm.token_count.completion'] = tokens.completionTokens
     rootAttributes['llm.token_count.total'] = tokens.totalTokens
   }
+
+  const quality = computeQualityMetrics(sorted)
+  if (quality.runStatus) rootAttributes['chanakya.run.status'] = quality.runStatus
+  if (quality.runExitCode !== undefined) rootAttributes['chanakya.run.exit_code'] = quality.runExitCode
+  rootAttributes['chanakya.run.duration_ms'] = quality.durationMs
+  rootAttributes['chanakya.task.outcome'] = quality.taskOutcome
+  rootAttributes['chanakya.tool.calls'] = quality.toolCalls
+  rootAttributes['chanakya.tool.errors'] = quality.toolErrors
+  rootAttributes['chanakya.tool.error_rate'] = quality.toolErrorRate
+  rootAttributes['chanakya.summary.length'] = quality.summaryLength
 
   // Collect state:* events as span events on the root
   const spanEvents = sorted

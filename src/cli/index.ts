@@ -9,6 +9,7 @@ import { runStreamCommand } from './commands/run-stream'
 import { serveCommand } from './commands/serve'
 import { runParallelCommand } from './commands/run-parallel'
 import { tokensCommand } from './commands/tokens'
+import { qualityCommand } from './commands/quality'
 import { usageCommand } from './commands/usage'
 import { listModelsCommand } from './commands/list-models'
 import { agentCommand } from './commands/agent'
@@ -17,6 +18,7 @@ import { registerBench } from './commands/bench'
 import { registerSelect } from './commands/select'
 import { registerDecisions } from './commands/decisions'
 import { registerCache } from './commands/cache'
+import { registerAnalysis } from './commands/analysis'
 import { preflight } from './preflight'
 
 const program = new Command()
@@ -30,6 +32,7 @@ registerBench(program)
 registerSelect(program)
 registerDecisions(program)
 registerCache(program)
+registerAnalysis(program)
 
 program
   .command('run <intent>')
@@ -128,6 +131,13 @@ program
   .description('Show detailed token usage breakdown for a run')
   .action((runId: string) => {
     tokensCommand(runId)
+  })
+
+program
+  .command('quality <run-id>')
+  .description('Print derived quality metrics for a run (JSON)')
+  .action((runId: string) => {
+    qualityCommand(runId)
   })
 
 program.addCommand(usageCommand())
