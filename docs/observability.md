@@ -6,7 +6,9 @@ Chanakya ships agent-run events to [Arize Phoenix](https://arize.com/phoenix) as
 
 - **`chanakya tokens <run-id>`** — per-task token breakdown for one run. One row per `report_tokens` call.
 - **`chanakya usage [--last N]`** — cost rollup across recent runs. Applies per-model pricing (see [Token cost tracking](#token-cost-tracking)).
-- **`chanakya quality <run-id>`** — print derived quality metrics for a run as JSON (see [Quality signals](#quality-signals)).
+- **`chanakya quality <run-id>`** — print derived quality metrics for a run as JSON (read-only; see [Quality signals](#quality-signals)).
+- **`chanakya analysis <run-id> [--judge]`** — same metrics as `quality`, but persisted to SQLite, with optional LLM-judge verdict (see [Analysis & LLM-judge feedback](#analysis--llm-judge-feedback)).
+- **`chanakya analysis list [--last N]`** — list persisted analyses, newest first.
 - **`chanakya observe`** — ship events to Phoenix as OTel spans (full setup below).
 
 Tokens are written to SQLite at `.chanakya/db/chanakya.db` (`token_usage` table). Sources:
@@ -160,6 +162,56 @@ chanakya quality <runId>
 ```
 
 Emits JSON suitable for piping into `jq`, dashboards, or log aggregation.
+
+## Analysis & LLM-judge feedback
+
+`chanakya quality` is read-only — it computes metrics on demand and prints them.
+`chanakya analysis` is the persistent counterpart: it derives the same metrics
+and writes them to a `run_reviews` row in `.chanakya/db/chanakya.db`, so you can
+list and aggregate over many runs later. Pass `--judge` to additionally invoke
+an LLM-as-judge step that grades the run's outcome against its intent.
+
+```bash
+# Deterministic only — fast, free, no network
+chanakya analysis <runId>
+
+# Plus LLM-as-judge (requires ANTHROPIC_API_KEY)
+chanakya analysis <runId> --judge
+
+# Browse persisted analyses
+chanakya analysis list --last 20
+```
+
+### Schema (`run_reviews`)
+
+| Column | Source | Notes |
+|---|---|---|
+| `run_id` | argument | UNIQUE — one row per run; `INSERT … ON CONFLICT DO UPDATE` refreshes metrics. |
+| `metrics_json` | `computeQualityMetrics` | Always populated. |
+| `judge_verdict` | LLM judge | `pass` / `fail` / `partial`. NULL until `--judge` is used. |
+| `judge_score` | LLM judge | 0.0 – 1.0. |
+| `judge_reasoning` | LLM judge | One short paragraph. |
+| `judge_model` | LLM judge | Model used (default `claude-haiku-4-5`; override via `CHANAKYA_JUDGE_MODEL`). |
+| `judged_at` / `created_at` / `updated_at` | timestamps | ISO 8601. |
+
+Re-running `chanakya analysis <runId>` refreshes `metrics_json` but **preserves**
+existing `judge_*` columns — you only pay for a new judge call when you pass
+`--judge` again.
+
+### Why opt-in?
+
+Every `--judge` invocation makes one Anthropic API call (one cheap reasoning
+model request, ~1k input + ~200 output tokens per run). Default is no-judge so
+the persistence path is free. Turn judging on selectively for runs you actually
+want to grade — or wire it into a downstream cron / CI step.
+
+### Closed-loop scorer feedback (future)
+
+Once enough `judge_*` rows accumulate, a follow-up phase can aggregate
+per-(agent, intent-class) success rates and feed them back into
+`src/agents/scorers/`, which today rely on static benchmark numbers. The
+`run_reviews` table is the canonical store for that signal — see also the
+broader use cases below.
 
 ### Use cases beyond cost
 

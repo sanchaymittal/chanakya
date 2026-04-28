@@ -113,6 +113,20 @@ function initSchema(db: Database.Database): void {
       FOREIGN KEY (run_id) REFERENCES runs(id)
     );
     CREATE INDEX IF NOT EXISTS idx_token_usage_run_id ON token_usage(run_id);
+
+    CREATE TABLE IF NOT EXISTS run_reviews (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id          TEXT    NOT NULL UNIQUE,
+      metrics_json    TEXT    NOT NULL,
+      judge_verdict   TEXT,
+      judge_score     REAL,
+      judge_reasoning TEXT,
+      judge_model     TEXT,
+      judged_at       TEXT,
+      created_at      TEXT    NOT NULL,
+      updated_at      TEXT    NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_run_reviews_run_id ON run_reviews(run_id);
   `)
 }
 
@@ -428,4 +442,72 @@ export function countCompletedDagTasks(runId: string): number {
     .prepare(`SELECT COUNT(*) as cnt FROM dag_tasks WHERE run_id=? AND status='completed'`)
     .get(runId) as { cnt: number }
   return row.cnt
+}
+
+// ---------------------------------------------------------------------------
+// Run reviews — derived quality metrics + optional LLM-judge verdict per run.
+// One row per run (UNIQUE run_id). The deterministic `metrics_json` column is
+// always populated; the judge_* columns are filled lazily by `chanakya analysis
+// <runId> --judge`.
+// ---------------------------------------------------------------------------
+
+export interface RunReviewRow {
+  id: number
+  run_id: string
+  metrics_json: string
+  judge_verdict: string | null
+  judge_score: number | null
+  judge_reasoning: string | null
+  judge_model: string | null
+  judged_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+/**
+ * Insert or update the deterministic-metrics part of a review for a run.
+ * Preserves any existing judge fields (verdict/score/reasoning/model/judged_at).
+ */
+export function upsertRunReviewMetrics(runId: string, metricsJson: string): void {
+  const now = new Date().toISOString()
+  getDb()
+    .prepare(`
+      INSERT INTO run_reviews (run_id, metrics_json, created_at, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(run_id) DO UPDATE SET
+        metrics_json = excluded.metrics_json,
+        updated_at   = excluded.updated_at
+    `)
+    .run(runId, metricsJson, now, now)
+}
+
+/** Update the LLM-judge fields for a run review. Row must already exist. */
+export function updateRunReviewJudge(
+  runId: string,
+  verdict: string,
+  score: number,
+  reasoning: string,
+  model: string,
+): void {
+  const now = new Date().toISOString()
+  getDb()
+    .prepare(`
+      UPDATE run_reviews
+      SET judge_verdict = ?, judge_score = ?, judge_reasoning = ?, judge_model = ?,
+          judged_at = ?, updated_at = ?
+      WHERE run_id = ?
+    `)
+    .run(verdict, score, reasoning, model, now, now, runId)
+}
+
+export function getRunReview(runId: string): RunReviewRow | undefined {
+  return getDb()
+    .prepare(`SELECT * FROM run_reviews WHERE run_id = ?`)
+    .get(runId) as RunReviewRow | undefined
+}
+
+export function listRunReviews(limit = 20): RunReviewRow[] {
+  return getDb()
+    .prepare(`SELECT * FROM run_reviews ORDER BY updated_at DESC LIMIT ?`)
+    .all(limit) as RunReviewRow[]
 }
