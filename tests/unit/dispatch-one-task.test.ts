@@ -106,6 +106,58 @@ describe('dispatchOneTask — single-attempt happy path', () => {
     expect(harness.run).toHaveBeenCalledTimes(1)
   })
 
+  it('forwards effort, intentCategory, and constraints to _selectAgent', async () => {
+    const selectAgentSpy = vi.fn().mockResolvedValue(makeAgent())
+    const harness = { run: vi.fn().mockResolvedValue({ status: 'success', summary: 'ok', artifacts: [] }) }
+    const sandboxFactory = vi.fn().mockResolvedValue({
+      commitAll: vi.fn().mockResolvedValue(undefined),
+      diffSinceBase: vi.fn().mockResolvedValue(''),
+      push: vi.fn().mockResolvedValue(undefined),
+      createPR: vi.fn().mockResolvedValue('https://pr-url'),
+      remove: vi.fn().mockResolvedValue(undefined),
+      root: '/tmp/sandbox', branch: 'feat/x',
+    })
+    await dispatchOneTask({
+      runId: 'r1', taskId: 't1', name: 'task', intent: 'plan a sharding strategy',
+      agentType: 'auto', baseBranch: 'main',
+      effort: 'max',
+      intentCategory: 'reasoning',
+      constraints: { maxInputPricePerM: 50, maxOutputPricePerM: 200 },
+      _harness: harness as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: selectAgentSpy as any,
+    })
+    expect(selectAgentSpy).toHaveBeenCalledOnce()
+    const callCtx = selectAgentSpy.mock.calls[0][2]
+    expect(callCtx.intent).toBe('reasoning')
+    expect(callCtx.effort).toBe('max')
+    expect(callCtx.constraints).toEqual({ maxInputPricePerM: 50, maxOutputPricePerM: 200 })
+  })
+
+  it('defaults to effort=medium and intent=coding when not provided', async () => {
+    const selectAgentSpy = vi.fn().mockResolvedValue(makeAgent())
+    const harness = { run: vi.fn().mockResolvedValue({ status: 'success', summary: 'ok', artifacts: [] }) }
+    const sandboxFactory = vi.fn().mockResolvedValue({
+      commitAll: vi.fn().mockResolvedValue(undefined),
+      diffSinceBase: vi.fn().mockResolvedValue(''),
+      push: vi.fn().mockResolvedValue(undefined),
+      createPR: vi.fn().mockResolvedValue('https://pr-url'),
+      remove: vi.fn().mockResolvedValue(undefined),
+      root: '/tmp/sandbox', branch: 'feat/x',
+    })
+    await dispatchOneTask({
+      runId: 'r1', taskId: 't1', name: 'task', intent: 'rename a thing',
+      agentType: 'auto', baseBranch: 'main',
+      _harness: harness as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: selectAgentSpy as any,
+    })
+    const callCtx = selectAgentSpy.mock.calls[0][2]
+    expect(callCtx.effort).toBe('medium')
+    expect(callCtx.intent).toBe('coding')
+    expect(callCtx.constraints).toBeUndefined()
+  })
+
   it('returns failure on harness failure, removes sandbox', async () => {
     const harness = { run: vi.fn().mockResolvedValue({ status: 'failure', summary: 'boom', artifacts: [] }) }
     const remove = vi.fn().mockResolvedValue(undefined)

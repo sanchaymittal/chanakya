@@ -107,7 +107,18 @@ function _makeAgent(name: AgentName, model?: string): CodingAgent {
 export async function selectAgent(
   agentFlag: string | undefined,
   modelFlag: string | undefined,
-  ctx: { intent: string; effort: string; config: any; benchProvider: BenchProvider; excludeAgents?: string[] },
+  ctx: {
+    intent: string
+    effort: string
+    constraints?: Record<string, unknown> | {
+      maxInputPricePerM?: number
+      maxOutputPricePerM?: number
+      minContextWindow?: number
+    }
+    config: any
+    benchProvider: BenchProvider
+    excludeAgents?: string[]
+  },
 ): Promise<CodingAgent> {
   const excludeSet = new Set(ctx.excludeAgents ?? [])
   let agentName: string | undefined = agentFlag === 'auto' ? undefined : agentFlag
@@ -130,7 +141,7 @@ export async function selectAgent(
       )
     }
     const decision = await selectModel(
-      { intent: ctx.intent, effort: ctx.effort },
+      { intent: ctx.intent, effort: ctx.effort, constraints: ctx.constraints as Record<string, unknown> | undefined },
       { benchProvider: ctx.benchProvider, config: ctx.config, agents: filteredAgents },
     )
     agentName = decision.agent

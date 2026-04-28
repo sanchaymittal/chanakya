@@ -33,6 +33,11 @@ function getDb(): Database.Database {
     if (!runsInfo.some(col => col.name === 'base_branch')) {
       _db.exec("ALTER TABLE runs ADD COLUMN base_branch TEXT NOT NULL DEFAULT 'main'")
     }
+    // Migration: add selection_meta to dag_tasks (JSON: { effort, intentCategory, constraints }) if not exists
+    const dagInfo = _db.prepare("PRAGMA table_info(dag_tasks)").all() as any[]
+    if (!dagInfo.some(col => col.name === 'selection_meta')) {
+      _db.exec("ALTER TABLE dag_tasks ADD COLUMN selection_meta TEXT")
+    }
   }
   return _db
 }
@@ -95,6 +100,7 @@ function initSchema(db: Database.Database): void {
       diff           TEXT,
       summary        TEXT,
       failure_reason TEXT,
+      selection_meta TEXT,
       created_at     INTEGER NOT NULL,
       updated_at     INTEGER NOT NULL
     );
@@ -321,12 +327,20 @@ export function getRunTokenDetail(runId: string): TokenUsageRow[] {
 }
 
 export function insertDagTask(task: TaskNode, runId: string): void {
+  const selectionMeta =
+    task.spec.effort || task.spec.intentCategory || task.spec.constraints
+      ? JSON.stringify({
+          effort: task.spec.effort,
+          intentCategory: task.spec.intentCategory,
+          constraints: task.spec.constraints,
+        })
+      : null
   getDb()
     .prepare(`
       INSERT INTO dag_tasks
         (task_id, run_id, name, intent, scope, agent, model, depends_on,
-         status, diff, summary, failure_reason, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         status, diff, summary, failure_reason, selection_meta, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `)
     .run(
       task.taskId,
@@ -341,6 +355,7 @@ export function insertDagTask(task: TaskNode, runId: string): void {
       task.diff ?? null,
       task.summary ?? null,
       task.failureReason ?? null,
+      selectionMeta,
       task.createdAt,
       task.updatedAt,
     )
@@ -370,6 +385,13 @@ export function updateDagTaskStatus(
 }
 
 function rowToTaskNode(row: Record<string, unknown>): TaskNode {
+  const meta = row.selection_meta
+    ? (JSON.parse(row.selection_meta as string) as {
+        effort?: TaskNode['spec']['effort']
+        intentCategory?: TaskNode['spec']['intentCategory']
+        constraints?: TaskNode['spec']['constraints']
+      })
+    : {}
   return {
     taskId: row.task_id as string,
     name: row.name as string,
@@ -380,6 +402,9 @@ function rowToTaskNode(row: Record<string, unknown>): TaskNode {
       // agent values are only written by insertDagTask which enforces the union at compile time
       agent: row.agent as TaskNode['spec']['agent'],
       model: row.model as string | undefined,
+      effort: meta.effort,
+      intentCategory: meta.intentCategory,
+      constraints: meta.constraints,
     },
     dependsOn: JSON.parse(row.depends_on as string),
     status: row.status as TaskStatus,

@@ -8,12 +8,27 @@ export type TaskStatus =
   | 'completed'
   | 'failed'
 
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export type IntentCategory = 'coding' | 'reasoning' | 'reviewing' | 'text' | 'image'
+
+export interface SelectionConstraints {
+  maxInputPricePerM?: number
+  maxOutputPricePerM?: number
+  minContextWindow?: number
+}
+
 export interface TaskSpec {
   name: string          // human-readable, unique within run; used in dependsOn[]
   intent: string        // what the agent should do
   scope?: string[]      // file-path prefixes (convention, not enforced)
   agent?: 'claude-code' | 'gemini' | 'antigravity' | 'opencode' | 'auto'
   model?: string
+  /** Token-budget tier; feeds the effort scorer. Defaults to 'medium' when absent. */
+  effort?: Effort
+  /** Bench category routed to the bench scorer (separate from free-text `intent`). */
+  intentCategory?: IntentCategory
+  /** Forwarded to selectModel as constraints (price ceilings, context window, etc.). */
+  constraints?: SelectionConstraints
 }
 
 export interface TaskNode {

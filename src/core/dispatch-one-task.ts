@@ -8,6 +8,7 @@ import { ToolRegistry } from '../runtime/tool-registry'
 import { selectAgent } from '../agents/catalog'
 import type { RunBus } from '../runtime/run-bus'
 import type { TaskGraph } from '../runtime/task-graph'
+import type { Effort, IntentCategory, SelectionConstraints } from '../types/task'
 
 /** Load ~/.chanakya/config.json, silently returning {} on missing / malformed file. */
 async function loadChanakyaConfig(): Promise<Record<string, unknown>> {
@@ -28,6 +29,12 @@ export interface DispatchOneTaskInput {
   agentType: string
   baseBranch: string
   model?: string
+  /** Token-budget tier passed to the effort scorer; defaults to 'medium' when absent. */
+  effort?: Effort
+  /** Bench category passed to selectModel (separate from the free-text `intent`). */
+  intentCategory?: IntentCategory
+  /** Price ceilings / context-window minimums forwarded to selectModel. */
+  constraints?: SelectionConstraints
   keepSandbox?: boolean
   // Coordination tools (optional)
   bus?: RunBus
@@ -90,8 +97,10 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
     let agent: Awaited<ReturnType<typeof selectAgent>>
     try {
       agent = await _selectAgentFn(agentType, model, {
-        intent,
-        effort: 'medium',
+        // Bench scorer keys off intent category, not the free-text brief.
+        intent: input.intentCategory ?? 'coding',
+        effort: input.effort ?? 'medium',
+        constraints: input.constraints,
         config: chanakyaConfig,
         benchProvider: {
           name: 'mock',
@@ -109,11 +118,22 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
       break
     }
 
-    decisionChain.push({
+    const decision = {
       agent: agent.name,
       model: (agent as any).model ?? '',
       reason: `attempt ${attempt}`,
-    })
+    }
+    decisionChain.push(decision)
+    if (input.bus) {
+      input.bus.emitTask('task:decision', taskId, {
+        attempt,
+        agent: decision.agent,
+        model: decision.model,
+        effort: input.effort ?? 'medium',
+        intentCategory: input.intentCategory ?? null,
+        constraints: input.constraints ?? null,
+      })
+    }
 
     const output = await harness.run(agent, toolset, session, sandbox, {
       runGoal: intent,

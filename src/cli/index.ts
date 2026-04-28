@@ -37,7 +37,19 @@ program
   .option('--skip-review', 'Skip the review phase', false)
   .option('--agent <type>', "Agent to use (see 'chanakya list' for options, default: auto)")
   .option('--model <name>', 'Model override for the selected agent')
-  .action(async (intent: string, opts: { skipReview: boolean; agent?: AgentName | 'auto'; model?: string }) => {
+  .option('--effort <tier>', 'Effort tier: low|medium|high|xhigh|max (feeds the decision tree)')
+  .option('--intent-category <cat>', 'Bench category: coding|reasoning|reviewing|text|image')
+  .option('--max-input-price <n>', 'Reject models above this $/M input tokens', parseFloat)
+  .option('--max-output-price <n>', 'Reject models above this $/M output tokens', parseFloat)
+  .action(async (intent: string, opts: {
+    skipReview: boolean
+    agent?: AgentName | 'auto'
+    model?: string
+    effort?: string
+    intentCategory?: string
+    maxInputPrice?: number
+    maxOutputPrice?: number
+  }) => {
     await preflight()
     if (intent === 'resume') {
       console.error('Error: "chanakya run resume" requires a run-id. Use "chanakya resume <run-id>"')
@@ -48,8 +60,29 @@ program
       console.error(`Error: Invalid agent type "${opts.agent}". Must be one of: ${[...validAgents, 'auto'].join(', ')}`);
       process.exit(1);
     }
+    const validEfforts = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+    if (opts.effort && !validEfforts.includes(opts.effort as any)) {
+      console.error(`Error: Invalid effort "${opts.effort}". Must be one of: ${validEfforts.join(', ')}`)
+      process.exit(1)
+    }
+    const validCategories = ['coding', 'reasoning', 'reviewing', 'text', 'image'] as const
+    if (opts.intentCategory && !validCategories.includes(opts.intentCategory as any)) {
+      console.error(`Error: Invalid intent category "${opts.intentCategory}". Must be one of: ${validCategories.join(', ')}`)
+      process.exit(1)
+    }
     const agent = opts.agent as AgentName | 'auto' | undefined
-    await runCommand(intent, { skipReview: opts.skipReview, agent, model: opts.model })
+    const constraints =
+      opts.maxInputPrice !== undefined || opts.maxOutputPrice !== undefined
+        ? { maxInputPricePerM: opts.maxInputPrice, maxOutputPricePerM: opts.maxOutputPrice }
+        : undefined
+    await runCommand(intent, {
+      skipReview: opts.skipReview,
+      agent,
+      model: opts.model,
+      effort: opts.effort as any,
+      intentCategory: opts.intentCategory as any,
+      constraints,
+    })
   })
 
 program
