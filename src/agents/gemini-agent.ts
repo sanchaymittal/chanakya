@@ -13,7 +13,7 @@ const _quotaProbeCache = new Map<string, Promise<boolean>>()
 export class GeminiAgent implements CodingAgent {
   name = 'gemini'
 
-  constructor(private model: string = 'gemini-2.5-flash') {} // CI-allow-literal
+  constructor(public readonly model: string = 'gemini-2.5-flash') {} // CI-allow-literal
 
   async available(): Promise<boolean> {
     try {

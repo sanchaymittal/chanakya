@@ -16,6 +16,7 @@ vi.mock('../../src/adapters/gemini-adapter')
 function makeMockGeminiAgent(): CodingAgent {
   return {
     name: 'gemini',
+    model: 'gemini-2.5-flash', // CI-allow-literal
     available: async () => true,
     bootstrap: async () => {},
     start: async (_sessionId, _mcpUrl, _intent, _workdir) => {

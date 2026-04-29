@@ -22,7 +22,7 @@
     "start": "node dist/cli/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prepublishOnly": "npm run build && npm test"
+    "prepublishOnly": "npm ci && npm run build && npm test"
   },
   "bin": {
     "chanakya": "dist/cli/index.js"

@@ -109,6 +109,7 @@ describe('Harness bootstrap enforcement', () => {
     const callOrder: string[] = []
     const fakeAgent: CodingAgent = {
       name: 'fake',
+      model: 'fake-model',
       available: async () => true,
       bootstrap: async () => { callOrder.push('bootstrap') },
       start: async () => {
@@ -126,6 +127,7 @@ describe('Harness bootstrap enforcement', () => {
   it('returns failure without spawning agent if bootstrap() throws', async () => {
     const fakeAgent: CodingAgent = {
       name: 'fake',
+      model: 'fake-model',
       available: async () => true,
       bootstrap: async () => { throw new Error('mempalace MCP not configured') },
       start: vi.fn(),

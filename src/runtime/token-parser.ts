@@ -83,7 +83,14 @@ export function parseClaudeTokens(stdout: string): TokenCounts {
  *
  * If opencode exposes token counts in a future version, inspect the "result" or
  * "assistant" event in --format json output and update this function.
+ *
+ * Audit ref: F-13 (2026-04-29 code audit)
  */
+let _opencodeWarnedOnce = false
 export function parseOpencodeTokens(_stdout: string): TokenCounts {
+  if (!_opencodeWarnedOnce) {
+    _opencodeWarnedOnce = true
+    console.warn('[chanakya] opencode token counts unavailable — cost roll-ups for opencode runs will show $0 (F-13)')
+  }
   return { ...ZERO }
 }

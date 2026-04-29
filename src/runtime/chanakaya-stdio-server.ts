@@ -155,14 +155,30 @@ export class ChanakayaStdioServer {
         agentType: 'auto',
         parentThreadId,
       })
+      // Audit ref: F-16 (2026-04-29) — result.summary is free-form natural language from task_complete.
+      // Agents do not reliably emit valid JSON. Use structured shape only when the shape
+      // exactly matches { approved: boolean, comments: string[] }; otherwise fall back to
+      // denied + raw summary so callers always get a defined verdict.
       let approved = false
       let comments: string[] = []
       try {
-        const parsed = JSON.parse(result.summary)
-        approved = Boolean(parsed.approved)
-        comments = Array.isArray(parsed.comments) ? parsed.comments : []
+        const parsed: unknown = JSON.parse(result.summary)
+        if (
+          parsed !== null &&
+          typeof parsed === 'object' &&
+          !Array.isArray(parsed) &&
+          typeof (parsed as Record<string, unknown>).approved === 'boolean' &&
+          Array.isArray((parsed as Record<string, unknown>).comments)
+        ) {
+          approved = (parsed as { approved: boolean; comments: string[] }).approved
+          comments = (parsed as { approved: boolean; comments: string[] }).comments
+        } else {
+          // Shape mismatch — deny by default and surface the raw summary as a comment
+          comments = [result.summary || '']
+        }
       } catch {
-        comments = [result.summary]
+        // Not JSON — deny by default
+        comments = [result.summary || '']
       }
       return JSON.stringify({ status: result.status, taskId: result.taskId, approved, comments, prUrl })
     } catch (err) {

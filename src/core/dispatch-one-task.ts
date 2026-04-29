@@ -120,7 +120,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
 
     const decision = {
       agent: agent.name,
-      model: (agent as any).model ?? '',
+      model: agent.model,
       reason: `attempt ${attempt}`,
     }
     decisionChain.push(decision)

@@ -9,7 +9,7 @@ import { WORKER_BOOTSTRAP_RULES } from './bootstrap-content'
 export class ClaudeAgent implements CodingAgent {
   name = 'claude-code' // CI-allow-literal
 
-  constructor(private model: string = 'claude-sonnet-4-6') {} // CI-allow-literal
+  constructor(public readonly model: string = 'claude-sonnet-4-6') {} // CI-allow-literal
 
   async available(): Promise<boolean> {
     try {
