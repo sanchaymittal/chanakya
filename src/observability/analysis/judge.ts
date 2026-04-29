@@ -19,7 +19,7 @@ export interface JudgeResult {
   model: string
 }
 
-const DEFAULT_MODEL = 'claude-haiku-4-5'
+const DEFAULT_MODEL = 'claude-haiku-4-5-20251001'
 
 const SYSTEM_PROMPT = `You are evaluating whether an autonomous coding agent successfully completed a requested task.
 
@@ -33,7 +33,7 @@ Judge whether the work plausibly satisfies the intent. Be strict about claims th
 You MUST respond with a JSON object matching the provided schema. No prose outside the JSON.`
 
 const VERDICT_SCHEMA = {
-  type: 'object',
+  type: 'object' as const,
   properties: {
     verdict: { type: 'string', enum: ['pass', 'fail', 'partial'] },
     score: { type: 'number' },
@@ -41,7 +41,7 @@ const VERDICT_SCHEMA = {
   },
   required: ['verdict', 'score', 'reasoning'],
   additionalProperties: false,
-} as const
+}
 
 function buildUserMessage(
   intent: string,
@@ -89,26 +89,34 @@ export async function runJudge(
   const response = await client.messages.create({
     model,
     max_tokens: 1024,
-    cache_control: { type: 'ephemeral' },
-    system: SYSTEM_PROMPT,
-    output_config: { format: { type: 'json_schema', schema: VERDICT_SCHEMA } },
+    system: [
+      { type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },
+    ],
+    tools: [
+      {
+        name: 'verdict',
+        description: 'Report your verdict on whether the agent completed the task.',
+        input_schema: VERDICT_SCHEMA as Anthropic.Tool.InputSchema,
+      },
+    ],
+    tool_choice: { type: 'tool', name: 'verdict' },
     messages: [
       { role: 'user', content: buildUserMessage(intent, summary, metrics) },
     ],
-  } as Anthropic.MessageCreateParamsNonStreaming)
+  })
 
-  const textBlock = response.content.find(
-    (b): b is Anthropic.TextBlock => b.type === 'text'
+  const toolUseBlock = response.content.find(
+    (b): b is Anthropic.ToolUseBlock => b.type === 'tool_use'
   )
-  if (!textBlock) {
-    throw new Error('Judge returned no text content')
+  if (!toolUseBlock) {
+    throw new Error('Judge returned no tool_use content')
   }
 
   let parsed: { verdict: string; score: number; reasoning: string }
   try {
-    parsed = JSON.parse(textBlock.text)
+    parsed = toolUseBlock.input as { verdict: string; score: number; reasoning: string }
   } catch (err) {
-    throw new Error(`Judge returned invalid JSON: ${textBlock.text.slice(0, 200)}`)
+    throw new Error(`Judge returned invalid tool input: ${JSON.stringify(toolUseBlock.input).slice(0, 200)}`)
   }
 
   const verdict = parsed.verdict
