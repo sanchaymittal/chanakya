@@ -28,6 +28,7 @@ import * as os from 'os'
 function makeHangingOneShotAgent(): CodingAgent {
   return {
     name: 'hanging-oneshot',
+    model: 'fake-model',
     available: async () => true,
     isOneShot: () => true,
     bootstrap: async () => {},
@@ -44,6 +45,7 @@ function makeHangingOneShotAgent(): CodingAgent {
 function makeOneShotAgent(stdout: string, exitCode = 0): CodingAgent {
   return {
     name: 'antigravity',
+    model: 'antigravity-claude-sonnet-4-6', // CI-allow-literal
     available: async () => true,
     isOneShot: () => true,
     bootstrap: async () => {},

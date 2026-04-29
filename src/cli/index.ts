@@ -20,6 +20,11 @@ import { registerDecisions } from './commands/decisions'
 import { registerCache } from './commands/cache'
 import { registerAnalysis } from './commands/analysis'
 import { preflight } from './preflight'
+import { parseEnum } from './parse-enum'
+import type { Effort, IntentCategory } from '../types/task'
+
+const VALID_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly Effort[]
+const VALID_CATEGORIES = ['coding', 'reasoning', 'reviewing', 'text', 'image'] as const satisfies readonly IntentCategory[]
 
 function parseFiniteFloat(name: string) {
   return (val: string) => {
@@ -51,16 +56,16 @@ program
   .option('--skip-review', 'Skip the review phase', false)
   .option('--agent <type>', "Agent to use (see 'chanakya list' for options, default: auto)")
   .option('--model <name>', 'Model override for the selected agent')
-  .option('--effort <tier>', 'Effort tier: low|medium|high|xhigh|max (feeds the decision tree)')
-  .option('--intent-category <cat>', 'Bench category: coding|reasoning|reviewing|text|image')
+  .option('--effort <tier>', 'Effort tier: low|medium|high|xhigh|max (feeds the decision tree)', parseEnum(VALID_EFFORTS, '--effort'))
+  .option('--intent-category <cat>', 'Bench category: coding|reasoning|reviewing|text|image', parseEnum(VALID_CATEGORIES, '--intent-category'))
   .option('--max-input-price <n>', 'Reject models above this $/M input tokens', parseFiniteFloat('--max-input-price'))
   .option('--max-output-price <n>', 'Reject models above this $/M output tokens', parseFiniteFloat('--max-output-price'))
   .action(async (intent: string, opts: {
     skipReview: boolean
     agent?: AgentName | 'auto'
     model?: string
-    effort?: string
-    intentCategory?: string
+    effort?: Effort
+    intentCategory?: IntentCategory
     maxInputPrice?: number
     maxOutputPrice?: number
   }) => {
@@ -74,16 +79,6 @@ program
       console.error(`Error: Invalid agent type "${opts.agent}". Must be one of: ${[...validAgents, 'auto'].join(', ')}`);
       process.exit(1);
     }
-    const validEfforts = ['low', 'medium', 'high', 'xhigh', 'max'] as const
-    if (opts.effort && !validEfforts.includes(opts.effort as any)) {
-      console.error(`Error: Invalid effort "${opts.effort}". Must be one of: ${validEfforts.join(', ')}`)
-      process.exit(1)
-    }
-    const validCategories = ['coding', 'reasoning', 'reviewing', 'text', 'image'] as const
-    if (opts.intentCategory && !validCategories.includes(opts.intentCategory as any)) {
-      console.error(`Error: Invalid intent category "${opts.intentCategory}". Must be one of: ${validCategories.join(', ')}`)
-      process.exit(1)
-    }
     const agent = opts.agent as AgentName | 'auto' | undefined
     const constraints =
       opts.maxInputPrice !== undefined || opts.maxOutputPrice !== undefined
@@ -93,8 +88,8 @@ program
       skipReview: opts.skipReview,
       agent,
       model: opts.model,
-      effort: opts.effort as any,
-      intentCategory: opts.intentCategory as any,
+      effort: opts.effort,
+      intentCategory: opts.intentCategory,
       constraints,
     })
   })

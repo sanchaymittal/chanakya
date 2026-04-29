@@ -24,6 +24,7 @@ const originalCwd = process.cwd()
 function makeFakeStderrAgent(stderrText: string, exitCode = 1): CodingAgent {
   return {
     name: 'fake-crash',
+    model: 'fake-model',
     available: async () => true,
     bootstrap: async () => {},
     start: async () => {
@@ -136,6 +137,7 @@ describe('Harness stderr capture to disk', () => {
     // Agent that writes nothing to stderr and exits.
     const silentAgent: CodingAgent = {
       name: 'fake-silent',
+      model: 'fake-model',
       available: async () => true,
       bootstrap: async () => {},
       start: async () => {
@@ -233,6 +235,7 @@ describe('Harness eager-create stderr.log — unconditional for all adapters (T6
   function makeSyncCrashAgent(agentName: string): CodingAgent {
     return {
       name: agentName,
+      model: 'fake-model',
       available: async () => true,
       bootstrap: async () => {},
       start: async () => {

@@ -9,7 +9,7 @@ import { AGENT_BOOTSTRAP_RULES } from './bootstrap-content'
 export class OpencodeAgent implements CodingAgent {
   name = 'opencode'
 
-  constructor(private model: string = 'opencode/claude-sonnet-4-6') {} // CI-allow-literal
+  constructor(public readonly model: string = 'opencode/claude-sonnet-4-6') {} // CI-allow-literal
 
   async available(): Promise<boolean> {
     try {

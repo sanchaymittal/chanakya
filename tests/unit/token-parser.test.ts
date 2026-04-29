@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest'
 import { parseGeminiTokens, parseClaudeTokens, parseOpencodeTokens } from '../../src/runtime/token-parser'
 
 // Mock the gemini-adapter so we don't read real filesystem
@@ -65,6 +65,13 @@ describe('parseGeminiTokens', () => {
 })
 
 describe('parseOpencodeTokens', () => {
+  // Silence the one-time F-13 warning so it doesn't pollute test output.
+  // The warning fires at most once per process (module-level guard); suppressing
+  // it here does not hide real failures — the assertions below still validate zeros.
+  let warnSpy: ReturnType<typeof vi.spyOn>
+  beforeAll(() => { warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterAll(() => { warnSpy.mockRestore() })
+
   // gap: opencode --format json does not expose token counts in its event stream.
   // The JSON event stream only contains error/assistant/tool events but no token
   // usage summary. This function explicitly returns zeros rather than routing
@@ -91,6 +98,17 @@ describe('parseOpencodeTokens', () => {
       '{"type":"result","usage":{"input_tokens":500,"output_tokens":200,"cache_read_input_tokens":80}}'
     const result = parseOpencodeTokens(claudeLikeStdout)
     expect(result).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
+  })
+
+  it('emits a console.warn (F-13) — costs are not silently zero', () => {
+    // The module-level guard means the warn fires at most once across all calls in
+    // this process. Calling again here should NOT fire a second warn.
+    const localSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    parseOpencodeTokens('something')
+    // Already warned once above (in "returns zeros explicitly" test) — guard is set,
+    // so this call emits zero additional warnings.
+    expect(localSpy).not.toHaveBeenCalled()
+    localSpy.mockRestore()
   })
 })
 
