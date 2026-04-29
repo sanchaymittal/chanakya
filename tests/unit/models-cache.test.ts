@@ -26,6 +26,15 @@ vi.mock('fs/promises', () => ({
     }
     memFs.delete(p)
   }),
+  rename: vi.fn(async (src: string, dest: string) => {
+    if (!memFs.has(src)) {
+      const err: any = new Error('ENOENT')
+      err.code = 'ENOENT'
+      throw err
+    }
+    memFs.set(dest, memFs.get(src)!)
+    memFs.delete(src)
+  }),
 }))
 
 // child_process.execFile — we feed stdout and optionally throw.

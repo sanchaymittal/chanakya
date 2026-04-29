@@ -4,6 +4,7 @@ import * as path from 'path'
 import * as os from 'os'
 import { AGENT_CATALOG } from './catalog'
 import type { AgentName, ModelEntry } from './catalog'
+import { atomicWriteJson } from './atomic-write'
 
 // Hand-rolled promisify — we do NOT use util.promisify here because
 // `vi.mock('child_process')` returns a bare vi.fn() without the
@@ -49,12 +50,11 @@ async function readCache(name: string): Promise<CacheFile | null> {
 }
 
 async function writeCache(name: string, models: ModelEntry[]): Promise<void> {
-  await fs.mkdir(cacheDir(), { recursive: true })
   const payload: CacheFile = {
     fetchedAt: new Date().toISOString(),
     models,
   }
-  await fs.writeFile(cachePath(name), JSON.stringify(payload, null, 2), 'utf-8')
+  await atomicWriteJson(cachePath(name), payload)
 }
 
 function parseModelLines(stdout: string): ModelEntry[] {

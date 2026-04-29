@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
+import { atomicWriteJson } from './atomic-write';
 
 export interface Decision {
   agent: string;
@@ -58,9 +59,7 @@ export async function loadDecisions(): Promise<DecisionCache> {
 }
 
 export async function saveDecisions(cache: DecisionCache): Promise<void> {
-  const p = getCachePath();
-  await fs.mkdir(path.dirname(p), { recursive: true });
-  await fs.writeFile(p, JSON.stringify(cache, null, 2));
+  await atomicWriteJson(getCachePath(), cache);
 }
 
 export async function putDecision(key: string, decision: Decision): Promise<void> {
@@ -92,9 +91,7 @@ async function loadStateVersion(): Promise<StateVersionStore> {
 }
 
 async function saveStateVersion(store: StateVersionStore): Promise<void> {
-  const p = getStateVersionPath();
-  await fs.mkdir(path.dirname(p), { recursive: true });
-  await fs.writeFile(p, JSON.stringify(store, null, 2));
+  await atomicWriteJson(getStateVersionPath(), store);
 }
 
 /**
