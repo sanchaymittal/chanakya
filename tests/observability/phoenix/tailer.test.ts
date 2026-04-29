@@ -139,3 +139,62 @@ describe('startTailer — token wiring', () => {
     expect(spanArg.attributes['llm.token_count.prompt']).toBeUndefined()
   })
 })
+
+describe('F-08 — Phoenix tailer terminal-event gate', () => {
+  it('does not export when no terminal event present in file', async () => {
+    vi.mocked(readGeminiRunTokens).mockResolvedValue(null)
+    vi.mocked(listClaudeSessions).mockResolvedValue([])
+    vi.mocked(exportSpanTree).mockReset()
+
+    // Write events WITHOUT a run_complete terminal event
+    const noTerminalEvents = [
+      JSON.stringify({ runId: 'no-terminal-run', type: 'run:created', payload: { runId: 'no-terminal-run', intent: 'test' }, ts: '2026-04-29T10:00:00.000Z' }),
+      JSON.stringify({ runId: 'no-terminal-run', taskId: 'task-a', type: 'agent_started', payload: { agent: 'gemini', mcpUrl: 'http://x' }, ts: '2026-04-29T10:00:01.000Z' }),
+      // No run_complete here
+    ].join('\n') + '\n'
+
+    vi.resetModules()
+    const noTerminalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chanakya-no-terminal-'))
+    try {
+      fs.writeFileSync(path.join(noTerminalDir, 'no-terminal-run.jsonl'), noTerminalEvents, 'utf8')
+
+      const { startTailer } = await import('../../../src/observability/phoenix/tailer')
+      const stop = await startTailer({ eventsDir: noTerminalDir, verbose: false })
+      await stop()
+
+      // Export should NOT have been called — no terminal event in the file
+      expect(exportSpanTree).not.toHaveBeenCalled()
+    } finally {
+      fs.rmSync(noTerminalDir, { recursive: true, force: true })
+    }
+  })
+
+  it('exports exactly once when terminal event (run_complete) is present', async () => {
+    vi.mocked(readGeminiRunTokens).mockResolvedValue(null)
+    vi.mocked(listClaudeSessions).mockResolvedValue([])
+    vi.mocked(exportSpanTree).mockReset()
+
+    // Events WITH run_complete terminal event
+    const withTerminalEvents = [
+      JSON.stringify({ runId: 'terminal-run', type: 'run:created', payload: { runId: 'terminal-run', intent: 'test' }, ts: '2026-04-29T10:00:00.000Z' }),
+      JSON.stringify({ runId: 'terminal-run', taskId: 'task-b', type: 'agent_started', payload: { agent: 'gemini', mcpUrl: 'http://x' }, ts: '2026-04-29T10:00:01.000Z' }),
+      JSON.stringify({ runId: 'terminal-run', taskId: 'task-b', type: 'task_complete', payload: { taskId: 'task-b', summary: 'done' }, ts: '2026-04-29T10:00:10.000Z' }),
+      JSON.stringify({ runId: 'terminal-run', taskId: 'task-b', type: 'run_complete', payload: { status: 'success' }, ts: '2026-04-29T10:00:11.000Z' }),
+    ].join('\n') + '\n'
+
+    vi.resetModules()
+    const terminalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chanakya-terminal-'))
+    try {
+      fs.writeFileSync(path.join(terminalDir, 'terminal-run.jsonl'), withTerminalEvents, 'utf8')
+
+      const { startTailer } = await import('../../../src/observability/phoenix/tailer')
+      const stop = await startTailer({ eventsDir: terminalDir, verbose: false })
+      await stop()
+
+      // Export should have been called exactly once
+      expect(exportSpanTree).toHaveBeenCalledOnce()
+    } finally {
+      fs.rmSync(terminalDir, { recursive: true, force: true })
+    }
+  })
+})

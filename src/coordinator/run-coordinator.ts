@@ -389,7 +389,7 @@ export class RunCoordinator {
         this._graph.transition(t.taskId, 'ready')
         updateDagTaskStatus(t.taskId, 'ready')
         this._bus.emitTask('task:ready', t.taskId)
-        this._spawnTask(t, 'auto').catch(err =>
+        this._spawnTask(t, t.spec.agent ?? 'auto', t.spec.model).catch(err =>
           this._bus.emitTask('task:failed', t.taskId, { reason: String(err) })
         )
       }

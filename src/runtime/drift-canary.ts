@@ -14,19 +14,22 @@ export function assertDriftCanary(runId: string): void {
   try {
     const sqlCount = countCompletedDagTasks(runId)
 
-    let jsonlCount = 0
+    const seenTaskIds = new Set<string>()
     const file = path.join(eventsDir(), `${runId}.jsonl`)
     if (fs.existsSync(file)) {
       const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)
       for (const line of lines) {
         try {
-          const event = JSON.parse(line) as { type: string }
-          if (event.type === 'task_complete') jsonlCount++
+          const event = JSON.parse(line) as { type: string; taskId?: string }
+          if (event.type === 'task_complete' && event.taskId) {
+            seenTaskIds.add(event.taskId)
+          }
         } catch {
           // skip malformed lines
         }
       }
     }
+    const jsonlCount = seenTaskIds.size
 
     if (sqlCount !== jsonlCount) {
       console.warn(`[drift-canary] run ${runId}: SQL completed=${sqlCount} JSONL task_complete=${jsonlCount} — stores have diverged`)
