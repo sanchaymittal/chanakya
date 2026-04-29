@@ -33,6 +33,30 @@ function writeTaskCompleteEvents(runId: string, eventsDir: string, count: number
   }
 }
 
+/**
+ * Write multiple task_complete events all sharing the same taskId.
+ * Used to test F-15 deduplication — these should count as 1 unique completion.
+ */
+function writeTaskCompleteEventsForSameId(
+  runId: string,
+  eventsDir: string,
+  taskId: string,
+  count: number
+): void {
+  const file = path.join(eventsDir, `${runId}.jsonl`)
+  for (let i = 0; i < count; i++) {
+    const event = {
+      runId,
+      threadId: uuidv4(),
+      taskId,
+      type: 'task_complete',
+      payload: {},
+      ts: new Date().toISOString(),
+    }
+    fs.appendFileSync(file, JSON.stringify(event) + '\n', 'utf8')
+  }
+}
+
 function insertCompletedDagTask(runId: string): void {
   const graph = new TaskGraph()
   const taskId = uuidv4()
@@ -129,6 +153,28 @@ describe('assertDriftCanary', () => {
     // 0 SQL completed, no JSONL file — 0==0, no mismatch
     assertDriftCanary(runId)
 
+    expect(warnSpy).not.toHaveBeenCalled()
+    warnSpy.mockRestore()
+  })
+
+  it('F-15: deduplicates by taskId — two task_complete for same taskId counts as 1', () => {
+    eventsDir = makeTmpEventsDir()
+    process.env.CHANAKYA_EVENTS_DIR = eventsDir
+    const runId = uuidv4()
+    createRun(runId, 'canary-dedup')
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    // SQL has 1 completed task
+    insertCompletedDagTask(runId)
+
+    // JSONL has 2 task_complete events for the same taskId (re-spawn scenario)
+    const sharedTaskId = uuidv4()
+    writeTaskCompleteEventsForSameId(runId, eventsDir, sharedTaskId, 2)
+
+    assertDriftCanary(runId)
+
+    // Should NOT warn: distinct taskId count = 1, SQL count = 1 → match
     expect(warnSpy).not.toHaveBeenCalled()
     warnSpy.mockRestore()
   })

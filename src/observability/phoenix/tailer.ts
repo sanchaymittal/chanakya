@@ -128,10 +128,35 @@ async function resolveTokensCached(
   return result
 }
 
+/**
+ * Returns true if events contain a terminal event:
+ *  - type === 'run_complete' (any status) written by the harness at run end
+ * This gates export so we emit one final flush per run rather than re-exporting
+ * partial traces on every JSONL append. See audit finding F-08 / option (a).
+ */
+function hasTerminalEvent(events: ChanakayaEvent[]): boolean {
+  return events.some(
+    e =>
+      e.type === 'run_complete'
+  )
+}
+
+// Tracks runIds that have already been exported so we only export once per run.
+const exportedRuns = new Set<string>()
+
 async function processFile(file: string, opts: TailerOptions): Promise<void> {
   const runId = runIdFromFile(file)
+
+  // Skip if already exported
+  if (exportedRuns.has(runId)) return
+
   const events = readEvents(file)
   if (events.length === 0) return
+
+  // Gate: only export once a terminal event has been written to the file
+  if (!hasTerminalEvent(events)) return
+
+  exportedRuns.add(runId)
 
   const { tokens, modelName } = await resolveTokensCached(runId, events)
 
@@ -197,22 +222,12 @@ export async function startTailer(opts: TailerOptions = {}): Promise<() => Promi
 
   // Watch for changes
   let watcher: fs.FSWatcher | undefined
-  const processedFiles = new Set<string>()
 
   if (fs.existsSync(eventsDir)) {
     watcher = fs.watch(eventsDir, (eventType, filename) => {
       if (!filename || !filename.endsWith('.jsonl')) return
       const file = path.join(eventsDir, filename)
-      // Debounce repeated events by tracking last-seen mtime
-      try {
-        const mtime = fs.statSync(file).mtimeMs
-        const key = `${file}:${mtime}`
-        if (processedFiles.has(key)) return
-        processedFiles.add(key)
-        setTimeout(() => processedFiles.delete(key), 5000)
-      } catch {
-        return
-      }
+      // processFile is idempotent: exportedRuns Set prevents double-export per run
       processFile(file, opts).catch(err => {
         process.stderr.write(`[phoenix] error processing ${filename}: ${err}\n`)
       })
