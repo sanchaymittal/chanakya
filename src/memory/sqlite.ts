@@ -28,6 +28,10 @@ function getDb(): Database.Database {
     if (!eventsInfo.some(col => col.name === 'thread_id')) {
       _db.exec("ALTER TABLE events ADD COLUMN thread_id TEXT")
     }
+    // Migration: add schema_version to events if not exists
+    if (!eventsInfo.some(col => col.name === 'schema_version')) {
+      _db.exec("ALTER TABLE events ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1")
+    }
     // Migration: add base_branch to runs if not exists
     const runsInfo = _db.prepare("PRAGMA table_info(runs)").all() as any[]
     if (!runsInfo.some(col => col.name === 'base_branch')) {
@@ -71,6 +75,7 @@ function initSchema(db: Database.Database): void {
       type TEXT NOT NULL,
       payload TEXT NOT NULL,
       ts TEXT NOT NULL,
+      schema_version INTEGER NOT NULL DEFAULT 1,
       FOREIGN KEY (run_id) REFERENCES runs(id)
     );
 
@@ -203,10 +208,13 @@ export function getRunTasks(runId: string): TaskRow[] {
  * Returns the autoincrement id of the inserted row (monotonically increasing,
  * stable, usable as a cursor for getEventsSince).
  */
+/** Current event schema version. Increment on breaking payload shape changes. */
+export const CURRENT_SCHEMA_VERSION = 1
+
 export function appendEvent(runId: string, type: string, payload: unknown, threadId?: string): number {
   const result = getDb()
-    .prepare('INSERT INTO events (run_id, thread_id, type, payload, ts) VALUES (?, ?, ?, ?, ?)')
-    .run(runId, threadId ?? null, type, JSON.stringify(payload), new Date().toISOString())
+    .prepare('INSERT INTO events (run_id, thread_id, type, payload, ts, schema_version) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(runId, threadId ?? null, type, JSON.stringify(payload), new Date().toISOString(), CURRENT_SCHEMA_VERSION)
   return Number(result.lastInsertRowid)
 }
 
@@ -217,6 +225,7 @@ export interface EventRow {
   type: string
   payload: string
   ts: string
+  schema_version: number
 }
 
 /**
@@ -258,10 +267,10 @@ export function getThreadEvents(threadId: string): any[] {
   return getDb().prepare('SELECT * FROM events WHERE thread_id = ? ORDER BY ts').all(threadId)
 }
 
-export function getRunEvents(runId: string, limit = 100): Array<{ id: number; run_id: string; thread_id: string | null; type: string; payload: string; ts: string }> {
+export function getRunEvents(runId: string, limit = 100): EventRow[] {
   return getDb()
     .prepare('SELECT * FROM events WHERE run_id = ? ORDER BY ts DESC LIMIT ?')
-    .all(runId, limit) as Array<{ id: number; run_id: string; thread_id: string | null; type: string; payload: string; ts: string }>
+    .all(runId, limit) as EventRow[]
 }
 
 export function closeDb(): void {

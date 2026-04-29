@@ -190,7 +190,7 @@ export class ObserverServer {
           if (row.id > replayMaxId) replayMaxId = row.id
           let payloadParsed: unknown
           try { payloadParsed = JSON.parse(row.payload) } catch { payloadParsed = row.payload }
-          writeSse({ event: row.type, args: [{ id: row.id, runId: row.run_id, threadId: row.thread_id, payload: payloadParsed, ts: row.ts }], replayed: true })
+          writeSse({ event: row.type, args: [{ id: row.id, runId: row.run_id, threadId: row.thread_id, payload: payloadParsed, ts: row.ts, schema_version: row.schema_version }], replayed: true })
         }
       } catch (err) {
         console.error('ObserverServer: getEventsSince failed during replay:', err)
