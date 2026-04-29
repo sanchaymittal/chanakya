@@ -93,6 +93,7 @@ describe('OpencodeAgent', () => {
     it('spawns `opencode` as the command', async () => {
       const cp = await import('child_process')
       const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
+      vi.spyOn(fs, 'writeFileSync').mockImplementation(() => {})
 
       const agent = new OpencodeAgent()
       await agent.start('sess-1', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
@@ -104,6 +105,7 @@ describe('OpencodeAgent', () => {
     it('uses `run` subcommand', async () => {
       const cp = await import('child_process')
       const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
+      vi.spyOn(fs, 'writeFileSync').mockImplementation(() => {})
 
       const agent = new OpencodeAgent()
       await agent.start('sess-2', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
@@ -115,6 +117,7 @@ describe('OpencodeAgent', () => {
     it('includes --format json in spawn args', async () => {
       const cp = await import('child_process')
       const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
+      vi.spyOn(fs, 'writeFileSync').mockImplementation(() => {})
 
       const agent = new OpencodeAgent()
       await agent.start('sess-3', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
@@ -127,6 +130,7 @@ describe('OpencodeAgent', () => {
     it('includes --dangerously-skip-permissions in spawn args', async () => {
       const cp = await import('child_process')
       const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
+      vi.spyOn(fs, 'writeFileSync').mockImplementation(() => {})
 
       const agent = new OpencodeAgent()
       await agent.start('sess-4', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
@@ -138,6 +142,7 @@ describe('OpencodeAgent', () => {
     it('passes the model to --model flag', async () => {
       const cp = await import('child_process')
       const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
+      vi.spyOn(fs, 'writeFileSync').mockImplementation(() => {})
 
       const agent = new OpencodeAgent()
       await agent.start('sess-5', 'http://127.0.0.1:5000', 'do work', '/tmp/workdir')
