@@ -1,6 +1,6 @@
 import http from 'http'
-import net from 'net'
 import { randomUUID } from 'crypto'
+import type { AddressInfo } from 'net'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import {
@@ -111,11 +111,11 @@ export class ChanakayMCPServer {
   }
 
   async start(): Promise<{ port: number; url: string }> {
-    const port = await freePort()
     await new Promise<void>((resolve, reject) => {
-      this._httpServer.listen(port, '127.0.0.1', () => resolve())
+      this._httpServer.listen(0, '127.0.0.1', () => resolve())
       this._httpServer.once('error', reject)
     })
+    const { port } = this._httpServer.address() as AddressInfo
     return { port, url: `http://127.0.0.1:${port}` }
   }
 
@@ -130,6 +130,10 @@ export class ChanakayMCPServer {
     await new Promise<void>((resolve) => this._httpServer.close(() => resolve()))
   }
 }
+
+// ---------------------------------------------------------------------------
+// Internals
+// ---------------------------------------------------------------------------
 
 const MAX_BODY_BYTES = 1_048_576 // 1 MB
 
@@ -151,13 +155,3 @@ function readBody(req: http.IncomingMessage): Promise<string> {
 }
 
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer()
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as net.AddressInfo
-      srv.close(() => resolve(port))
-    })
-    srv.on('error', reject)
-  })
-}

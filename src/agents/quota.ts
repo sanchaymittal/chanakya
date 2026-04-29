@@ -3,6 +3,7 @@ import * as path from 'path'
 import * as os from 'os'
 import { exec } from 'child_process'
 import type { AgentConfig } from './registry'
+import { atomicWriteJson } from './atomic-write'
 
 const QUOTA_CACHE_PATH = path.join(os.homedir(), '.chanakya', 'quota-cache.json')
 
@@ -25,8 +26,7 @@ export async function loadQuotaCache(): Promise<QuotaCache> {
 }
 
 export async function saveQuotaCache(cache: QuotaCache): Promise<void> {
-  await fs.mkdir(path.dirname(QUOTA_CACHE_PATH), { recursive: true })
-  await fs.writeFile(QUOTA_CACHE_PATH, JSON.stringify(cache, null, 2), 'utf-8')
+  await atomicWriteJson(QUOTA_CACHE_PATH, cache)
 }
 
 export function isCacheExpired(entry: QuotaCacheEntry, ttlHours: number): boolean {

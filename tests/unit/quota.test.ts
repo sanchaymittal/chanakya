@@ -55,9 +55,10 @@ describe('saveQuotaCache', () => {
     vi.resetAllMocks()
   })
 
-  it('writes cache as JSON to ~/.chanakya/quota-cache.json', async () => {
+  it('writes cache atomically via tmp file then rename to ~/.chanakya/quota-cache.json', async () => {
     vi.mocked(fs.mkdir).mockResolvedValueOnce(undefined as any)
     vi.mocked(fs.writeFile).mockResolvedValueOnce(undefined as any)
+    vi.mocked(fs.rename).mockResolvedValueOnce(undefined as any)
 
     const { saveQuotaCache } = await import('../../src/agents/quota')
     const cache = {
@@ -66,10 +67,16 @@ describe('saveQuotaCache', () => {
     await saveQuotaCache(cache)
 
     expect(fs.mkdir).toHaveBeenCalledWith(expect.stringContaining('.chanakya'), { recursive: true })
+    // Writes to .tmp first
     expect(fs.writeFile).toHaveBeenCalledWith(
-      expect.stringContaining('quota-cache.json'),
+      expect.stringContaining('quota-cache.json.tmp'),
       expect.stringContaining('"exhausted": false'),
       'utf-8'
+    )
+    // Then renames .tmp → final path
+    expect(fs.rename).toHaveBeenCalledWith(
+      expect.stringContaining('quota-cache.json.tmp'),
+      expect.stringContaining('quota-cache.json')
     )
   })
 })
@@ -168,6 +175,7 @@ describe('getCachedOrProbeQuota', () => {
     })
     vi.mocked(fs.mkdir).mockResolvedValueOnce(undefined as any)
     vi.mocked(fs.writeFile).mockResolvedValueOnce(undefined as any)
+    vi.mocked(fs.rename).mockResolvedValueOnce(undefined as any)
 
     const { getCachedOrProbeQuota } = await import('../../src/agents/quota')
     const old = new Date(Date.now() - 7 * 60 * 60 * 1000).toISOString()
@@ -185,11 +193,15 @@ describe('getCachedOrProbeQuota', () => {
     const result = await getCachedOrProbeQuota(agent, cache)
     // probe returned no quota error → not exhausted
     expect(result).toBe(false)
-    // cache should have been updated via saveQuotaCache
+    // cache should have been updated via saveQuotaCache (writes .tmp then renames)
     expect(fs.writeFile).toHaveBeenCalledWith(
-      expect.stringContaining('quota-cache.json'),
+      expect.stringContaining('quota-cache.json.tmp'),
       expect.any(String),
       'utf-8'
+    )
+    expect(fs.rename).toHaveBeenCalledWith(
+      expect.stringContaining('quota-cache.json.tmp'),
+      expect.stringContaining('quota-cache.json')
     )
   })
 })
