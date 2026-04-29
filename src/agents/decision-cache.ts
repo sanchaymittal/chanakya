@@ -7,7 +7,7 @@ export interface Decision {
   agent: string;
   model: string;
   reason: string;
-  source: 'expert' | 'deterministic-fallback';
+  source: 'deterministic-fallback';
 }
 
 export type DecisionCache = Record<string, { at: string; decision: Decision }>;

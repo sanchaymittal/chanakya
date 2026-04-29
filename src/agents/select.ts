@@ -3,7 +3,6 @@ import type { AgentConfig } from './registry'
 import { SCORERS } from './scorers/registry'
 import type { EnrichedModel, ParamScorer, PriorityRule, SelectionCtx } from './scorers/types'
 import { HARD_FILTER_WEIGHT } from './scorers/types'
-import { askExpert } from './router-expert'
 import { hashContext, putDecision, getFreshDecision, getStateVersion, type Decision } from './decision-cache'
 import { BlockerError } from './blockers'
 import { getBenches } from '../bench'
@@ -15,7 +14,6 @@ export interface SelectOptions {
   agents?: AgentConfig[]
   benchProvider: BenchProvider
   config: any
-  expertRunner?: any
 }
 
 function runCheck(cmd: string): Promise<boolean> {
@@ -145,22 +143,12 @@ export async function selectModel(
     if (cached) return cached
   }
 
-  const topN = scored.slice(0, 5).map(x => x.m)
-  if (config.expertRouter && config.expertRouter.enabled !== false) {
-    const d = await askExpert({
-      expert: config.expertRouter, candidates: topN, task: input, runner: opts.expertRunner,
-    })
-    if (d) {
-      await putDecision(cacheKey, d)
-      return d
-    }
-  }
-
   const top1 = scored[0].m
   const fallback: Decision = {
     agent: top1.agent, model: top1.id,
-    reason: 'deterministic-fallback (expert unreachable)',
+    reason: 'deterministic-fallback',
     source: 'deterministic-fallback',
   }
+  await putDecision(cacheKey, fallback)
   return fallback
 }

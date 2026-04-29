@@ -1,16 +1,15 @@
 import { execSync } from 'child_process'
 import type { ToolFn } from './index'
 
-const BLOCKED = [/rm\s+-rf\s+\//, /:\(\)\{.*\}/, /mkfs/, /dd\s+if=/, />\s*\/dev\/sd/]
+// run_command is unrestricted shell execution scoped to the sandbox cwd.
+// No blocklist is applied — regexes covering a handful of patterns provide a
+// false sense of security while missing obvious variants (extra spaces, bash -c
+// wrappers, exfiltration via curl, etc.).  Real isolation requires a proper
+// sandbox (firejail / bwrap / container).  The sandboxRoot cwd does NOT
+// confine absolute paths or `cd ..` escapes.
 
 export const runCommand: ToolFn = async (input, ctx) => {
   const { cmd } = input as { cmd: string }
-
-  for (const pattern of BLOCKED) {
-    if (pattern.test(cmd)) {
-      return `Error: command blocked by safety filter: ${cmd}`
-    }
-  }
 
   try {
     const output = execSync(cmd, {

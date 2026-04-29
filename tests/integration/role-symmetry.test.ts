@@ -36,10 +36,12 @@ vi.mock('../../src/memory/sqlite', () => ({
 }))
 
 // ---------------------------------------------------------------------------
-// Block 1: Expert-router role-rotation (original)
+// Block 1: Agent role symmetry — deterministic selection
+// Expert router was deleted (F-05 audit finding: askExpert called non-existent
+// CLI flags, the entire code path was dead in production).
 // ---------------------------------------------------------------------------
 
-describe('role symmetry — expert router', () => {
+describe('role symmetry — deterministic selection', () => {
   let home: string
   let mockAgents: Array<{
     name: string; cli: string; checkAvailable: string; quotaCheckCmd: null;
@@ -77,23 +79,28 @@ describe('role symmetry — expert router', () => {
     async listCategories() { return ['coding'] },
   }
 
-  it('each agent can serve as the expert while the other two are candidates', async () => {
-    for (const expertAgent of ['alpha', 'beta', 'gamma']) {
-      const config: { [key: string]: unknown } = {
-        cacheTtlDays: 7, decisionCache: { enabled: false },
-        scorers: { effort: { weight: 1 }, bench: { weight: 2 }, priority: { weight: 1.5 } },
-        intents: { coding: { benchCategories: ['coding'] } },
-        expertRouter: { enabled: true, agent: expertAgent, model: `${expertAgent}-m`, temperature: 0, timeoutMs: 1000, fallbacks: [] },
-        priority: { rules: [] },
-      }
-      const otherAgents = ['alpha', 'beta', 'gamma'].filter(a => a !== expertAgent)
-      const expertRunner = async (_cmd: string[]) => {
-        const picked = otherAgents[0]
-        return JSON.stringify({ agent: picked, model: `${picked}-m`, reason: 'role-test' })
-      }
-      const d = await selectModel({ intent: 'coding', effort: 'medium' }, { config, benchProvider: provider, expertRunner })
-      expect(otherAgents).toContain(d.agent)
+  it('deterministic selection always picks an agent from the registered set', async () => {
+    const config = {
+      cacheTtlDays: 7, decisionCache: { enabled: false },
+      scorers: { effort: { weight: 1 }, bench: { weight: 2 }, priority: { weight: 1.5 } },
+      intents: { coding: { benchCategories: ['coding'] } },
+      priority: { rules: [] },
     }
+    const allAgentNames = ['alpha', 'beta', 'gamma']
+    const d = await selectModel({ intent: 'coding', effort: 'medium' }, { config, benchProvider: provider })
+    expect(allAgentNames).toContain(d.agent)
+    expect(d.source).toBe('deterministic-fallback')
+  })
+
+  it('each agent name appears in the candidate set when models are registered', async () => {
+    // Verify that all three agents are reachable via the registry mock
+    const config = {
+      cacheTtlDays: 7, decisionCache: { enabled: false },
+      scorers: {}, intents: {}, priority: { rules: [] },
+    }
+    const d = await selectModel({ intent: 'coding', effort: 'medium' }, { config, benchProvider: provider })
+    const registeredNames = mockAgents.map(a => a.name)
+    expect(registeredNames).toContain(d.agent)
   })
 })
 

@@ -54,9 +54,11 @@ describe('run_command', () => {
     expect(result).toContain('hello')
   })
 
-  it('blocks dangerous commands', async () => {
+  // run_command is intentionally unrestricted — no blocklist.
+  // The false-security regex approach was removed (F-02 audit finding).
+  it('returns non-zero exit output for failing commands without filtering', async () => {
     const { runCommand } = await import('../../../src/tools/run-command')
-    const result = await runCommand({ cmd: 'rm -rf /' }, ctx)
-    expect(result).toContain('Error')
+    const result = await runCommand({ cmd: 'exit 1' }, ctx)
+    expect(result).toContain('Exit non-zero')
   })
 })
