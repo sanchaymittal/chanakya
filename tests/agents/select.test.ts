@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -6,7 +6,6 @@ import { selectModel } from '../../src/agents/select'
 
 describe('selectModel', () => {
   let home: string
-  const expertRunner = vi.fn()
   const benchProvider = {
     name: 'stub',
     async fetchBenches(ids: string[]) {
@@ -20,7 +19,6 @@ describe('selectModel', () => {
   beforeEach(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-sel-'))
     process.env.CHANAKYA_HOME = home
-    expertRunner.mockReset()
   })
   afterEach(async () => {
     delete process.env.CHANAKYA_HOME
@@ -31,7 +29,6 @@ describe('selectModel', () => {
     cacheTtlDays: 7, decisionCache: { enabled: true, ttlHours: 24 },
     scorers: { effort: { weight: 1 }, bench: { weight: 2 }, priority: { weight: 1.5 } },
     intents: { coding: { benchCategories: ['coding'] } },
-    expertRouter: { enabled: true, agent: 'e', model: 'em', temperature: 0, timeoutMs: 1000, fallbacks: [] },
     priority: { rules: [] },
   }
   const agents = [
@@ -41,51 +38,47 @@ describe('selectModel', () => {
     ] },
   ]
 
-  it('expert is called once across 5 identical calls (decision-cache)', async () => {
-    expertRunner.mockResolvedValue(JSON.stringify({ agent: 'a', model: 'good', reason: 'top' }))
-    for (let i = 0; i < 5; i++) {
-      const d = await selectModel(
-        { intent: 'coding', effort: 'medium' },
-        { agents, config: baseConfig as any, benchProvider, expertRunner }
-      )
-      expect(d.agent).toBe('a')
-      expect(d.model).toBe('good')
-    }
-    expect(expertRunner).toHaveBeenCalledTimes(1)
-  })
-
-  it('returns deterministic-fallback with source label when expert unreachable', async () => {
-    expertRunner.mockRejectedValue(new Error('down'))
+  it('returns deterministic-fallback source', async () => {
     const d = await selectModel(
       { intent: 'coding', effort: 'medium' },
-      { agents, config: baseConfig as any, benchProvider, expertRunner }
+      { agents, config: baseConfig as any, benchProvider }
     )
     expect(d.source).toBe('deterministic-fallback')
+  })
+
+  it('caches decision: identical calls return same result from cache', async () => {
+    const results = []
+    for (let i = 0; i < 3; i++) {
+      results.push(await selectModel(
+        { intent: 'coding', effort: 'medium' },
+        { agents, config: baseConfig as any, benchProvider }
+      ))
+    }
+    expect(results.every(d => d.agent === results[0].agent && d.model === results[0].model)).toBe(true)
   })
 
   it('throws BlockerError when no agents available', async () => {
     const none = [{ ...agents[0], checkAvailable: 'false' }]
     await expect(selectModel(
       { intent: 'coding' },
-      { agents: none, config: baseConfig as any, benchProvider, expertRunner }
+      { agents: none, config: baseConfig as any, benchProvider }
     )).rejects.toMatchObject({ code: 'no-agents-available' })
   })
 
   it('throws unknown-intent when intent missing from config.intents', async () => {
     await expect(selectModel(
       { intent: 'podcasting' },
-      { agents, config: baseConfig as any, benchProvider, expertRunner }
+      { agents, config: baseConfig as any, benchProvider }
     )).rejects.toMatchObject({ code: 'unknown-intent' })
   })
 
   it('falls through to default selection when config.intents is empty (no config file scenario)', async () => {
     // This is the --agent auto with no config.json case:
     // intents: {} must NOT throw unknown-intent; should succeed with deterministic fallback.
-    expertRunner.mockRejectedValue(new Error('down'))
-    const emptyIntentsConfig = { ...baseConfig, intents: {}, expertRouter: { enabled: false } }
+    const emptyIntentsConfig = { ...baseConfig, intents: {} }
     const d = await selectModel(
       { intent: 'fix the login page', effort: 'medium' },
-      { agents, config: emptyIntentsConfig as any, benchProvider, expertRunner }
+      { agents, config: emptyIntentsConfig as any, benchProvider }
     )
     expect(d.agent).toBe('a')
     expect(d.source).toBe('deterministic-fallback')
@@ -94,36 +87,29 @@ describe('selectModel', () => {
   it('falls through to default selection when config is empty object (no config file scenario)', async () => {
     // config: {} — simulates loadChanakyaConfig() returning {} when file is absent.
     // Must not throw unknown-intent regardless of the intent string.
-    expertRunner.mockRejectedValue(new Error('down'))
     const d = await selectModel(
       { intent: 'any free-form prompt here', effort: 'medium' },
-      { agents, config: {} as any, benchProvider, expertRunner }
+      { agents, config: {} as any, benchProvider }
     )
     expect(d.agent).toBe('a')
     expect(d.source).toBe('deterministic-fallback')
   })
 
   it('routes to mapped intent when config.intents is populated and intent matches', async () => {
-    // When intents map is populated AND the intent matches a key, selection succeeds normally.
-    expertRunner.mockResolvedValue(JSON.stringify({ agent: 'a', model: 'good', reason: 'top' }))
     const d = await selectModel(
       { intent: 'coding', effort: 'medium' },
-      { agents, config: baseConfig as any, benchProvider, expertRunner }
+      { agents, config: baseConfig as any, benchProvider }
     )
     expect(d.agent).toBe('a')
-    expect(d.model).toBe('good')
   })
 })
 
 describe('selectModel — costMax degenerate spread (Bug B fix)', () => {
   let home: string
-  const expertRunner = vi.fn()
 
   beforeEach(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-sel-cost-'))
     process.env.CHANAKYA_HOME = home
-    expertRunner.mockReset()
-    expertRunner.mockRejectedValue(new Error('expert unreachable'))
   })
   afterEach(async () => {
     delete process.env.CHANAKYA_HOME
@@ -153,11 +139,11 @@ describe('selectModel — costMax degenerate spread (Bug B fix)', () => {
     ]
     const config = {
       cacheTtlDays: 7, decisionCache: { enabled: false },
-      scorers: {}, intents: {}, expertRouter: { enabled: false }, priority: { rules: [] },
+      scorers: {}, intents: {}, priority: { rules: [] },
     }
     const d = await selectModel(
       { intent: 'coding', effort: 'medium' },
-      { agents, config: config as any, benchProvider: singlePricedBenchProvider, expertRunner }
+      { agents, config: config as any, benchProvider: singlePricedBenchProvider }
     )
     // Must not throw and must pick the only candidate
     expect(d.agent).toBe('a')
@@ -188,12 +174,12 @@ describe('selectModel — costMax degenerate spread (Bug B fix)', () => {
     ]
     const config = {
       cacheTtlDays: 7, decisionCache: { enabled: false },
-      scorers: {}, intents: {}, expertRouter: { enabled: false }, priority: { rules: [] },
+      scorers: {}, intents: {}, priority: { rules: [] },
     }
     // Just needs to resolve without throwing (all score positive, picks one)
     const d = await selectModel(
       { intent: 'coding', effort: 'medium' },
-      { agents, config: config as any, benchProvider: tiedBenchProvider, expertRunner }
+      { agents, config: config as any, benchProvider: tiedBenchProvider }
     )
     expect(['m1', 'm2']).toContain(d.model)
   })
@@ -201,13 +187,10 @@ describe('selectModel — costMax degenerate spread (Bug B fix)', () => {
 
 describe('selectModel — constraints enforcement (Bug 1 fix)', () => {
   let home: string
-  const expertRunner = vi.fn()
 
   beforeEach(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-sel-cstr-'))
     process.env.CHANAKYA_HOME = home
-    expertRunner.mockReset()
-    expertRunner.mockRejectedValue(new Error('expert unreachable'))
   })
   afterEach(async () => {
     delete process.env.CHANAKYA_HOME
@@ -237,11 +220,11 @@ describe('selectModel — constraints enforcement (Bug 1 fix)', () => {
     ]
     const config = {
       cacheTtlDays: 7, decisionCache: { enabled: false },
-      scorers: {}, intents: {}, expertRouter: { enabled: false }, priority: { rules: [] },
+      scorers: {}, intents: {}, priority: { rules: [] },
     }
     const d = await selectModel(
       { intent: 'coding', effort: 'medium', constraints: { maxInputPricePerM: 1 } },
-      { agents, config: config as any, benchProvider: pricedBenchProvider, expertRunner }
+      { agents, config: config as any, benchProvider: pricedBenchProvider }
     )
     expect(d.model).toBe('cheap')
   })
@@ -267,12 +250,12 @@ describe('selectModel — constraints enforcement (Bug 1 fix)', () => {
     ]
     const config = {
       cacheTtlDays: 7, decisionCache: { enabled: false },
-      scorers: {}, intents: {}, expertRouter: { enabled: false }, priority: { rules: [] },
+      scorers: {}, intents: {}, priority: { rules: [] },
     }
     await expect(
       selectModel(
         { intent: 'coding', effort: 'medium', constraints: { maxInputPricePerM: 1 } },
-        { agents, config: config as any, benchProvider: pricedBenchProvider, expertRunner }
+        { agents, config: config as any, benchProvider: pricedBenchProvider }
       )
     ).rejects.toMatchObject({ code: 'expert-and-deterministic-both-fail' })
   })

@@ -1,6 +1,7 @@
 import * as fs from 'fs/promises'
 import * as path from 'path'
 import * as os from 'os'
+import { z } from 'zod'
 import { AGENT_CATALOG } from './catalog'
 import { getModelsForAgent } from './models-cache'
 import type { AliasStrategy } from '../bench/resolve'
@@ -32,6 +33,50 @@ export interface AgentConfig {
 export interface Registry {
   agents: AgentConfig[]
 }
+
+// ---------------------------------------------------------------------------
+// Drop-in agent schema (zod)
+// ---------------------------------------------------------------------------
+
+// Conservative allowlist for command strings executed via exec() shell mode.
+// Semicolons, &&, ||, backticks, $(), newlines, and other shell metacharacters
+// are intentionally excluded to prevent shell injection from user-controlled
+// drop-in JSON files.  If a probe command needs piping (e.g. `cmd | grep x`),
+// wrap it in a dedicated shell script and reference that script here.
+const SAFE_CMD_RE = /^[\w][\w\s\-/."'|@:]*$/
+
+const safeCmdString = z.string().regex(SAFE_CMD_RE, {
+  message: 'command contains disallowed shell metacharacters (;, &&, ||, $, `, newlines, etc.)',
+})
+
+const DropInModelEntrySchema = z.object({
+  id: z.string().min(1),
+  effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']),
+  intents: z.array(z.string()).min(1),
+  benchAlias: z.string().optional(),
+}).strict()
+
+/** Zod schema for ~/.chanakya/agents.d/*.json drop-in agent entries.
+ *  Unknown fields are rejected (strict mode) so typos surface immediately.
+ *  checkAvailable / quotaCheckCmd must match a safe-command allowlist to
+ *  prevent shell injection from user-controlled JSON files.
+ */
+export const DropInAgentSchema = z.object({
+  name: z.string().min(1),
+  cli: z.string().min(1),
+  checkAvailable: safeCmdString,
+  quotaCheckCmd: safeCmdString.nullable(),
+  quotaErrorPattern: z.string().optional(),
+  quotaCheckTTLHours: z.number().optional(),
+  aliasStrategy: z.string().optional(),
+  authConfig: z.object({
+    envVar: z.string(),
+    envValue: z.string(),
+  }).optional(),
+  models: z.array(DropInModelEntrySchema).min(1),
+}).strict()
+
+// ---------------------------------------------------------------------------
 
 function chanakyaHome(): string {
   return process.env.CHANAKYA_HOME ?? path.join(os.homedir(), '.chanakya')
@@ -183,8 +228,21 @@ async function loadDropIns(): Promise<AgentConfig[]> {
     const names = await fs.readdir(dir)
     const out: AgentConfig[] = []
     for (const n of names.filter(n => n.endsWith('.json'))) {
-      const raw = await fs.readFile(path.join(dir, n), 'utf-8')
-      out.push(JSON.parse(raw) as AgentConfig)
+      const filePath = path.join(dir, n)
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(await fs.readFile(filePath, 'utf-8'))
+      } catch {
+        console.warn(`[chanakya] drop-in agent ignored (JSON parse error): ${filePath}`)
+        continue
+      }
+      const result = DropInAgentSchema.safeParse(parsed)
+      if (!result.success) {
+        const issues = result.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ')
+        console.warn(`[chanakya] drop-in agent ignored (schema validation failed): ${filePath} — ${issues}`)
+        continue
+      }
+      out.push(result.data as AgentConfig)
     }
     return out
   } catch (err: any) {

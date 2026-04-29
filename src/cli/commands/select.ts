@@ -15,11 +15,9 @@ export function registerSelect(program: Command) {
     .option('--effort <s>', 'effort tier')
     .option('--json', 'machine-readable output')
     .option('--refresh', 'bypass decision-cache')
-    .option('--no-expert', 'deterministic only')
     .action(async (opts) => {
       const cfg = await loadConfig()
       if (opts.refresh) cfg.decisionCache = { ...cfg.decisionCache, enabled: false }
-      if (opts.noExpert === false) cfg.expertRouter = { ...cfg.expertRouter, enabled: false }
       const provider = new ZeroevalProvider({
         name: cfg.benchProvider.name, baseUrl: cfg.benchProvider.baseUrl,
         apiKey: process.env.CHANAKYA_LLM_STATS_KEY ?? cfg.benchProvider.apiKey,
