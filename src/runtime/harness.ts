@@ -12,6 +12,38 @@ import { insertTokenUsage } from '../memory/sqlite'
 
 const POLL_MS = 500
 
+/**
+ * Rolling in-memory buffer that retains only the most recent `maxBytes` of data.
+ * Used to bound stdout/stderr memory regardless of sub-agent verbosity.
+ * Older chunks are dropped once the retained size would exceed the cap.
+ */
+export class RollingBuffer {
+  private chunks: Buffer[] = []
+  private totalBytes = 0
+  readonly maxBytes: number
+
+  constructor(maxBytes: number = 1024 * 1024 /* 1 MB */) {
+    this.maxBytes = maxBytes
+  }
+
+  push(chunk: Buffer): void {
+    this.chunks.push(chunk)
+    this.totalBytes += chunk.length
+    // Drop oldest chunks until we are within the cap.
+    while (this.totalBytes > this.maxBytes && this.chunks.length > 0) {
+      const dropped = this.chunks.shift()!
+      this.totalBytes -= dropped.length
+    }
+  }
+
+  concat(): Buffer {
+    return Buffer.concat(this.chunks)
+  }
+
+  get length(): number {
+    return this.totalBytes
+  }
+}
 
 function truncateWithEllipsis(str: string, maxLength: number): string {
   if (str.length > maxLength) {
@@ -62,15 +94,15 @@ export class Harness {
     fs.mkdirSync(runDir, { recursive: true })
     const stderrStream = fs.createWriteStream(path.join(runDir, 'stderr.log'), { flags: 'a' })
 
-    const errChunks: Buffer[] = []
+    const errBuffer = new RollingBuffer()
     proc.stderr?.on('data', (chunk: Buffer) => {
-      errChunks.push(chunk)
+      errBuffer.push(chunk)
       stderrStream.write(chunk)
     })
 
-    const outChunks: Buffer[] = []
+    const outBuffer = new RollingBuffer()
     proc.stdout?.on('data', (chunk: Buffer) => {
-      outChunks.push(chunk)
+      outBuffer.push(chunk)
     })
 
     const { reason, exit_code, signal } = await this._waitForSignal(session, proc, timeoutMs)
@@ -86,7 +118,7 @@ export class Harness {
     // Opencode: gap — --format json event stream does not expose token counts (see parseOpencodeTokens).
     // Antigravity: intentional — ag does not expose tokens via any CLI surface.
     try {
-      const stdout = Buffer.concat(outChunks).toString('utf8')
+      const stdout = outBuffer.concat().toString('utf8')
       let tokens: { input_tokens: number; output_tokens: number; cached_tokens: number }
       if (agent.name === 'gemini') {
         tokens = await parseGeminiTokens(session.runId)
@@ -127,7 +159,7 @@ export class Harness {
           }
         }
       }
-      const stderr = truncateWithEllipsis(Buffer.concat(errChunks).toString('utf8'), 500)
+      const stderr = truncateWithEllipsis(errBuffer.concat().toString('utf8'), 500)
       return {
         status: 'failure',
         summary: `Agent timed out after ${Math.round(timeoutMs / 1000)}s without calling task_complete. stderr: ${stderr}`,
@@ -142,7 +174,7 @@ export class Harness {
         // success: non-empty stdout OR at least one tool_call event recorded in the session.
         // If neither is present the agent exited immediately without doing any work (false
         // success) and we mark the run as failure — empty stdout + no tool activity means no work was done.
-        const stdout = Buffer.concat(outChunks).toString('utf8').trim()
+        const stdout = outBuffer.concat().toString('utf8').trim()
         const hasToolActivity = session.events().some(e => e.type === 'tool_call')
         if (stdout.length === 0 && !hasToolActivity) {
           // When exit is silent (empty stdout + no tool activity), probe for quota exhaustion
@@ -171,7 +203,7 @@ export class Harness {
           artifacts: [],
         }
       }
-      const stderr = truncateWithEllipsis(Buffer.concat(errChunks).toString('utf8'), 500)
+      const stderr = truncateWithEllipsis(errBuffer.concat().toString('utf8'), 500)
       return {
         status: 'failure',
         summary: `Agent exited without calling task_complete. stderr: ${stderr}`,

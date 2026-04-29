@@ -84,6 +84,13 @@ export class Session {
       const file = path.join(dir, `${this.runId}.jsonl`)
       fs.appendFileSync(file, JSON.stringify(event) + '\n', 'utf8')
 
+      // Cache task_complete immediately so isComplete() can short-circuit without
+      // re-reading the JSONL file on every poll.
+      if (type === 'task_complete' && !this._complete) {
+        this._complete = true
+        this._summary = (payload as { summary?: string } | null | undefined)?.summary ?? ''
+      }
+
       // Emit on the bus (in-process only, orchestrator path).
       // Use EventEmitter.emit directly — NOT bus.emitTask — to avoid a second SQLite write.
       // Sub-agent events that arrive via the per-run HTTP MCP server (mcp-server.ts) or the
