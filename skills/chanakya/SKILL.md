@@ -102,7 +102,6 @@ Non-phase work (rare): `feat/<slug>`, `fix/<slug>` — no phase number, no id.
 **Commit subject + PR title (identical):** `<type>(p<N>/<id>): <what>`
 - `feat(p38/r4): getEventsSince cursor API + SSE replay`
 - `fix(p38/t0): restore claude-code worker tool surface`
-- `docs(p38): handover summary` — handover/index commits skip the `<id>` (no specific task)
 
 **PR body template:**
 ```
@@ -168,9 +167,6 @@ If approved:
 ```bash
 gh pr merge <n> --merge && git pull
 ```
-
-Then invoke `/session-handover` to update the active phase file with current state.
-If context > 60%, exit after updating — start fresh session for next task.
 
 If not approved — dispatch fixer:
 ```bash

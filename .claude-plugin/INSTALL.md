@@ -40,11 +40,10 @@ The chanakya orchestrator discipline (when to dispatch vs. when not to) ships as
    /path/to/claude/plugins/chanakya-skills/
    ├── .claude-plugin/plugin.json
    └── skills/
-       ├── chanakya/SKILL.md
-       └── session-handover/SKILL.md
+       └── chanakya/SKILL.md
    ```
 
-3. **Restart Claude Code.** The `chanakya` and `session-handover` skills should now be discoverable.
+3. **Restart Claude Code.** The `chanakya` skill should now be discoverable.
 
 ## Verify
 

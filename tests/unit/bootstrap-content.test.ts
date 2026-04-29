@@ -10,10 +10,6 @@ describe('bootstrap-content', () => {
     it('excludes chanakya (orchestrator-only skill)', () => {
       expect(WORKER_BOOTSTRAP_RULES).not.toContain('@./skills/chanakya/SKILL.md')
     })
-
-    it('includes session-handover (worker-scoped skill)', () => {
-      expect(WORKER_BOOTSTRAP_RULES).toContain('@./skills/session-handover/SKILL.md')
-    })
   })
 
   describe('ORCHESTRATOR_BOOTSTRAP_RULES', () => {
@@ -23,10 +19,6 @@ describe('bootstrap-content', () => {
 
     it('includes chanakya (orchestrator skill)', () => {
       expect(ORCHESTRATOR_BOOTSTRAP_RULES).toContain('@./skills/chanakya/SKILL.md')
-    })
-
-    it('includes session-handover', () => {
-      expect(ORCHESTRATOR_BOOTSTRAP_RULES).toContain('@./skills/session-handover/SKILL.md')
     })
   })
 

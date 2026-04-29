@@ -56,8 +56,6 @@ describe('ClaudeAgent', () => {
         // Workers should NOT have orchestrator dispatch skills
         expect(content).not.toContain('@./skills/spawn-agent.md')
         expect(content).not.toContain('@./skills/chanakya/SKILL.md')
-        // Workers should have worker-scoped skills
-        expect(content).toContain('@./skills/session-handover/SKILL.md')
       } finally {
         fs.rmSync(dir, { recursive: true, force: true })
       }

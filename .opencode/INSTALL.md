@@ -14,7 +14,6 @@ Use OpenCode as a chanakya harness — OpenCode dispatches sub-agents via the ch
    ```bash
    mkdir -p ~/.config/opencode/skills/chanakya
    ln -s "$(pwd)/skills/chanakya" ~/.config/opencode/skills/chanakya/chanakya
-   ln -s "$(pwd)/skills/session-handover" ~/.config/opencode/skills/chanakya/session-handover
    ```
 
 3. Register chanakya in `~/.config/opencode/opencode.json`:

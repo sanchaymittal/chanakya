@@ -27,8 +27,7 @@ The orchestrator discipline (when to dispatch vs. when not to) lives in the chan
 
 ```bash
 mkdir -p ~/.codex/skills/chanakya
-ln -s /abs/path/to/chanakya/skills/chanakya          ~/.codex/skills/chanakya/chanakya
-ln -s /abs/path/to/chanakya/skills/session-handover  ~/.codex/skills/chanakya/session-handover
+ln -s /abs/path/to/chanakya/skills/chanakya  ~/.codex/skills/chanakya/chanakya
 ```
 
 (Use `cp -r` instead of `ln -s` if you prefer copies.)

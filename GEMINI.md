@@ -1,7 +1,5 @@
 See CLAUDE.md.
 
-@./skills/session-handover/SKILL.md
-
 # Gemini CLI as a Chanakya harness
 
 Use `gemini` as a chanakya harness — Gemini dispatches sub-agents via the chanakya MCP server.

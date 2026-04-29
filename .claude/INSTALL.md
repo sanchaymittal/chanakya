@@ -10,16 +10,11 @@ This method allows your Claude Code environment to use the Chanakya skills direc
     This is typically `~/.claude/skills/` or a custom path configured in your Claude Code settings.
 
 2.  **Create symlinks for each skill:**
-    For each Chanakya skill (e.g., `chanakya`, `session-handover`), create a symbolic link from its location in the Chanakya project to your Claude Code skills directory.
+    For each Chanakya skill (e.g., `chanakya`), create a symbolic link from its location in the Chanakya project to your Claude Code skills directory.
 
     Example for `chanakya`:
     ```bash
     ln -s /path/to/your/chanakya/skills/chanakya ~/.claude/skills/chanakya
-    ```
-
-    Example for `session-handover`:
-    ```bash
-    ln -s /path/to/your/chanakya/skills/session-handover ~/.claude/skills/session-handover
     ```
     (Replace `/path/to/your/chanakya/` with the actual absolute path to your Chanakya project.)
 
@@ -33,7 +28,6 @@ You can also directly copy the skill directories into your Claude Code skills di
 2.  **Copy skill directories:**
     ```bash
     cp -r /path/to/your/chanakya/skills/chanakya ~/.claude/skills/
-    cp -r /path/to/your/chanakya/skills/session-handover ~/.claude/skills/
     ```
     (Replace `/path/to/your/chanakya/` with the actual absolute path to your Chanakya project.)
 

@@ -39,7 +39,6 @@ All skills live in `skills/`. Load them in the relevant agent session:
 | Skill | Path | Purpose |
 |-------|------|---------|
 | `chanakya` | `skills/chanakya/SKILL.md` | Lean harness discipline — orchestrator delegates ALL impl to sub-agents |
-| `session-handover` | `skills/session-handover/SKILL.md` | Update active phase file; exit if context > 60% |
 | `spawn-agent` | `skills/spawn-agent.md` | Model catalog + how to dispatch a sub-agent run |
 | `chanakya-usage` | `skills/chanakya-usage/SKILL.md` | Token burn / run cost queries |
 | `model-router` | `skills/model-router.md` | Model routing rules and decision tree |
@@ -83,33 +82,6 @@ Add the following to `.claude/settings.local.json` (gitignored) for a warn-only 
 
 Sub-agents (Gemini, Claude via Agent tool) isolate into `.chanakya/worktrees/` or
 `.claude/worktrees/`. Only the orchestrator needs this convention.
-
-## Session Start
-
-Discover phases by scanning the `handover/` directory:
-
-```bash
-ls handover/phase-*.md | sort
-```
-
-Parse `phase:`, `status:`, and the title line from each file. Then:
-
-1. List all phases with their status
-2. One `active` phase → auto-load it
-3. Multiple `active` phases → ask user which to load
-4. No `active` phases → ask user for new phase name, auto-increment, create phase file
-5. Phase file modified recently (`stat` mtime) → warn: "Phase N was modified recently — another session may be active."
-
-After loading the phase file, read relevant memory files for full context.
-
-## session-handover Skill
-
-Skill at `skills/session-handover/SKILL.md`.
-
-- Trigger: `/session-handover` in Claude Code
-- Invoke after every PR merge to update the active phase file
-- If context > 60%, update active phase file then exit — start a fresh session
-- Stop hook auto-reminds at session end
 
 ## Local Dev
 
