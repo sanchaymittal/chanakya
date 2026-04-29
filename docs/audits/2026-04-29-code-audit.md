@@ -93,12 +93,14 @@ defend against that.
 
 - **Location:** `src/runtime/harness.ts:65-74`
 - **Issue:** `errChunks: Buffer[]` and `outChunks: Buffer[]` accumulate every
-  chunk from a 5-minute (default) sub-agent process. On chatty agents
-  (`gemini --yolo`, opencode `--format json`) that's hundreds of MB held in
-  memory per concurrent task. The full buffer is only used for tail
-  truncation (`harness.ts:130,174`) and the final-line token-parser
+  chunk from a 5-minute (default) sub-agent process. Tens of MB per task is
+  typical for chatty agents (`gemini --yolo`, opencode `--format json`);
+  hundreds of MB is reachable in pathological cases (sustained ≥300 KB/s of
+  stdout). The full buffer is only used for tail truncation
+  (`harness.ts:130,174`) and the final-line token-parser
   (`harness.ts:89,99`).
-- **Impact:** OOM under DAG runs with many parallel sub-agents.
+- **Impact:** Memory pressure under DAG runs with many parallel sub-agents;
+  OOM possible at the pathological end.
 - **Fix:** Replace `Buffer[]` with a rolling buffer that retains only the
   last ~1 MB. `parseClaudeTokens` only needs the final `result` event line,
   which is the tail; `parseOpencodeTokens` returns zeros today (see F-13).
@@ -178,8 +180,9 @@ defend against that.
   `Harness._waitForSignal` (`harness.ts:13,219-221`).
 - **Issue:** Every poll reads the whole `.chanakya/events/<runId>.jsonl`,
   splits, and JSON.parses every line. For a 10-minute run with 1k events,
-  that's 1 200 polls × 1k events ≈ 1.2M `JSON.parse` calls and gigabytes
-  of allocator churn just to detect completion.
+  that's 1 200 polls × 1k events ≈ 1.2M `JSON.parse` calls and tens to
+  low-hundreds of MB of cumulative allocations spread across the run, just
+  to detect completion. The shape is O(polls × events).
 - **Impact:** Silent CPU/IO load proportional to run length squared.
   Aggravates F-04 because the same buffer is re-read by Session and the
   in-memory chunk arrays at the same time.
@@ -294,19 +297,20 @@ defend against that.
 - **Fix:** Replace with a typed `parseEnum<T>(values, name)` helper that
   returns `T | never`. Mechanical change, low value.
 
-#### F-19 — MCP body limit too low for `write_file`
+#### F-19 — MCP body limit may be too low for `write_file` (preventive)
 
 - **Location:** `src/runtime/mcp-server.ts:134`
-- **Issue:** 1 MB cap on POST body. Agents writing a large fixture or
-  generated SQL dump hit 413.
+- **Issue:** 1 MB cap on POST body. No evidence any current agent has hit
+  it, but agents writing a large fixture or generated SQL dump would 413.
+  Flagged as preventive, not corrective.
 - **Fix:** Bump to 16 MB, or expose `CHANAKYA_MCP_MAX_BODY` env var.
 
 ### Build / hygiene
 
-`tsc` build fails locally (this audit ran without `npm install`); CI runs
-`npm ci` in `prepublishOnly`. Not a code issue, but worth confirming the
-release script invokes `npm ci` (not `npm install`) so lockfile drift
-doesn't ship.
+Confirm the release script (`prepublishOnly`) uses `npm ci` rather than
+`npm install` so lockfile drift can't ship — `package.json` currently
+reads `prepublishOnly: npm run build && npm test`, with no explicit
+install step.
 
 ## Out of scope
 
@@ -314,7 +318,7 @@ doesn't ship.
   control these.
 - Phoenix server itself.
 - Skills/* prompt content — not code.
-- Tests under `tests/` — assumed correct given the project's test density.
+- Tests under `tests/` — not audited.
 
 ## Re-audit checklist
 
