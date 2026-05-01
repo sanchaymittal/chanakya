@@ -26,6 +26,9 @@ vi.mock('fs/promises', () => ({
     memFs.set(p, data)
   }),
   mkdir: vi.fn(async () => undefined),
+  unlink: vi.fn(async (p: string) => {
+    memFs.delete(p)
+  }),
   rename: vi.fn(async (src: string, dest: string) => {
     if (!memFs.has(src)) {
       const err: any = new Error(`ENOENT: ${src}`)

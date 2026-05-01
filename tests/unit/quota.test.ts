@@ -2,7 +2,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as fs from 'fs/promises'
 import * as childProcess from 'child_process'
 
-vi.mock('fs/promises')
+vi.mock('fs/promises', () => ({
+  readFile: vi.fn(),
+  writeFile: vi.fn(),
+  mkdir: vi.fn(),
+  rename: vi.fn(),
+  unlink: vi.fn(async () => {}),
+}))
 vi.mock('child_process')
 
 describe('loadQuotaCache', () => {
@@ -67,15 +73,15 @@ describe('saveQuotaCache', () => {
     await saveQuotaCache(cache)
 
     expect(fs.mkdir).toHaveBeenCalledWith(expect.stringContaining('.chanakya'), { recursive: true })
-    // Writes to .tmp first
+    // Writes to .tmp first (unique suffix: <pid>.<hex>.tmp)
     expect(fs.writeFile).toHaveBeenCalledWith(
-      expect.stringContaining('quota-cache.json.tmp'),
+      expect.stringMatching(/quota-cache\.json\.\d+\.[0-9a-f]{12}\.tmp$/),
       expect.stringContaining('"exhausted": false'),
       'utf-8'
     )
     // Then renames .tmp → final path
     expect(fs.rename).toHaveBeenCalledWith(
-      expect.stringContaining('quota-cache.json.tmp'),
+      expect.stringMatching(/quota-cache\.json\.\d+\.[0-9a-f]{12}\.tmp$/),
       expect.stringContaining('quota-cache.json')
     )
   })
@@ -195,12 +201,12 @@ describe('getCachedOrProbeQuota', () => {
     expect(result).toBe(false)
     // cache should have been updated via saveQuotaCache (writes .tmp then renames)
     expect(fs.writeFile).toHaveBeenCalledWith(
-      expect.stringContaining('quota-cache.json.tmp'),
+      expect.stringMatching(/quota-cache\.json\.\d+\.[0-9a-f]{12}\.tmp$/),
       expect.any(String),
       'utf-8'
     )
     expect(fs.rename).toHaveBeenCalledWith(
-      expect.stringContaining('quota-cache.json.tmp'),
+      expect.stringMatching(/quota-cache\.json\.\d+\.[0-9a-f]{12}\.tmp$/),
       expect.stringContaining('quota-cache.json')
     )
   })

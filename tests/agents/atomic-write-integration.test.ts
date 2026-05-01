@@ -40,4 +40,29 @@ describe('atomicWriteJson — integration (real fs)', () => {
     const raw = await fs.readFile(target, 'utf-8')
     expect(JSON.parse(raw)).toEqual({ nested: true })
   })
+
+  it('concurrent writers', async () => {
+    const target = path.join(tmpDir, 'concurrent.json')
+
+    // Spawn 10 parallel writes to the same path
+    const payloads = Array.from({ length: 10 }, (_, i) => ({ writer: i, ts: Date.now() }))
+    const results = await Promise.allSettled(
+      payloads.map((p) => atomicWriteJson(target, p))
+    )
+
+    // None should throw (no ENOENT from rename collision)
+    for (const r of results) {
+      expect(r.status).toBe('fulfilled')
+    }
+
+    // Final file content matches one of the inputs
+    const raw = await fs.readFile(target, 'utf-8')
+    const final = JSON.parse(raw)
+    expect(payloads.some((p) => p.writer === final.writer)).toBe(true)
+
+    // No stray .tmp files remain in the directory
+    const entries = await fs.readdir(tmpDir)
+    const tmpFiles = entries.filter((e) => e.endsWith('.tmp'))
+    expect(tmpFiles).toHaveLength(0)
+  })
 })
