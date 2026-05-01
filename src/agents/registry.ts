@@ -127,7 +127,7 @@ async function buildDefaults(): Promise<Registry> {
     'opencode/gpt-5-nano': 'low',
     'opencode/gpt-5.1': 'high',
     'opencode/gpt-5.1-codex': 'high',
-    'opencode/gpt-5.1-codex-max': 'high',
+    'opencode/gpt-5.1-codex-max': 'max',
     'opencode/gpt-5.1-codex-mini': 'medium',
     'opencode/gpt-5.2': 'xhigh',
     'opencode/gpt-5.2-codex': 'xhigh',
