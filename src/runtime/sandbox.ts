@@ -58,6 +58,28 @@ export class Sandbox {
   }
 
   /**
+   * M.27 — Push branch only if every file changed since baseBranch is in the allowlist.
+   * Throws before pushing if any out-of-scope file is detected.
+   * Empty allowlist → any changed file triggers a throw.
+   * TODO M.27.1: wire harness to extract "Files in scope" from brief and pass here.
+   */
+  async pushWithAllowlist(branch: string, allowlist: string[]): Promise<string> {
+    const diffOutput = execFileSync(
+      'git', ['diff', '--name-only', `${this.baseBranch}..HEAD`],
+      { cwd: this.root, encoding: 'utf8', stdio: 'pipe' }
+    ).trim()
+    const changedFiles = diffOutput ? diffOutput.split('\n').filter(Boolean) : []
+    const oos = changedFiles.filter(
+      f => !allowlist.some(allow => f === allow || f.startsWith(allow + '/'))
+    )
+    if (oos.length > 0) {
+      throw new Error(`pushWithAllowlist: out-of-scope files: ${oos.join(', ')}`)
+    }
+    execFileSync('git', ['push', 'origin', branch], { cwd: this.root, stdio: 'pipe' })
+    return branch
+  }
+
+  /**
    * Create a GitHub PR. The `branch` parameter defaults to the sandbox's own branch.
    * Pass an explicit branch when the worker checked out a feature branch (M.13).
    */
