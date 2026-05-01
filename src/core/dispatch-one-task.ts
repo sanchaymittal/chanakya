@@ -1,6 +1,7 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import * as os from 'node:os'
+import { execFileSync } from 'node:child_process'
 import { Sandbox } from '../runtime/sandbox'
 import { Session } from '../runtime/session'
 import { Harness } from '../runtime/harness'
@@ -9,6 +10,26 @@ import { selectAgent } from '../agents/catalog'
 import type { RunBus } from '../runtime/run-bus'
 import type { TaskGraph } from '../runtime/task-graph'
 import type { Effort, IntentCategory, SelectionConstraints } from '../types/task'
+
+/** Regex matching conventional feature branch prefixes. */
+const FEATURE_BRANCH_RE = /^(feat|fix|chore|test|docs|refactor)\//
+
+/**
+ * M.13 — Detect the actual branch the worker is using in the sandbox worktree.
+ * If the worker created a conventional feature branch, returns it.
+ * Otherwise returns null (worker stayed on the chanakya UUID branch).
+ */
+function detectWorkerBranch(sandboxRoot: string): string | null {
+  try {
+    const branch = execFileSync('git', ['branch', '--show-current'], {
+      cwd: sandboxRoot,
+      encoding: 'utf8',
+    }).trim()
+    return FEATURE_BRANCH_RE.test(branch) ? branch : null
+  } catch {
+    return null
+  }
+}
 
 /** Load ~/.chanakya/config.json, silently returning {} on missing / malformed file. */
 async function loadChanakyaConfig(): Promise<Record<string, unknown>> {
@@ -173,8 +194,76 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
 
     const isSuccess = output.status === 'success' || (output.status === 'partial' && !!output.diff)
 
+    // M.13 + M.14 — Discriminate implicit-complete by the canonical summary prefix.
+    // _detectImplicitComplete always sets summary = '[implicit complete] PR: <url>'.
+    // Using the summary prefix avoids disk I/O (session.events() reads JSONL from disk
+    // and can be polluted across tests sharing the same runId).
+    const isImplicit = isSuccess && output.summary.startsWith('[implicit complete]')
+
     if (isSuccess) {
-      // Commit + push + PR on the successful sandbox
+      if (isImplicit) {
+        // M.13 + M.14 — Implicit-complete path: do NOT commitAll.
+        // Instead, detect worker's actual branch (M.13) and refuse to commit OOS files (M.14).
+        //
+        // The PR URL was already extracted by _detectImplicitComplete; the worker pushed
+        // the branch themselves. We only need to detect the correct branch for createPR.
+        //
+        // commitAllowlisted with empty allowlist: if there are any uncommitted dirty files
+        // in the worktree, this throws — caller catches and emits task_failed to prevent
+        // the CLAUDE.md-destruction pattern. This is M.14's "simplest acceptable fix".
+        try {
+          sandbox.commitAllowlisted([], `chanakya: ${name} (${taskId.slice(0, 8)})`)
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e)
+          const failSummary = `implicit-complete refused to commit: ${msg} — worker left OOS dirty files; task marked failed`
+          console.error(`[M.14] ${failSummary}`)
+          lastFailureSummary = failSummary
+          await sandbox.remove().catch(() => {})
+          // Don't retry — this is a correctness guard, not a transient failure.
+          return {
+            taskId,
+            status: 'failure',
+            diff: '',
+            summary: failSummary,
+            artifacts: [],
+            error: failSummary,
+            decisionChain,
+          }
+        }
+
+        // M.13 — detect the worker's actual branch; fall back to sandbox.branch.
+        const workerBranch = detectWorkerBranch(sandbox.root) ?? undefined
+        const diff = await sandbox.diffSinceBase().catch(() => '')
+
+        let prUrl: string | undefined
+        try {
+          await sandbox.push()
+          prUrl = await sandbox.createPR(
+            `chanakya: ${name}`,
+            `Automated task by chanakya\n\n**Intent:** ${intent}\n\n**Summary:** ${output.summary}`,
+            workerBranch
+          )
+        } catch (e) {
+          console.error(`Failed to create PR for task ${taskId} (implicit):`, e)
+        }
+
+        if (!input.keepSandbox) {
+          await sandbox.remove().catch(() => {})
+        }
+
+        return {
+          taskId,
+          status: 'success',
+          prUrl,
+          diff,
+          summary: output.summary,
+          artifacts: output.artifacts ?? [],
+          _sandbox: input.keepSandbox ? sandbox : undefined,
+          decisionChain,
+        }
+      }
+
+      // Explicit success path: commit everything and open PR.
       await sandbox.commitAll(`chanakya: ${name} (${taskId.slice(0, 8)})`)
       const diff = await sandbox.diffSinceBase().catch(() => '')
 

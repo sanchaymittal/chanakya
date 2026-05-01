@@ -57,17 +57,47 @@ export class Sandbox {
     }
   }
 
-  async createPR(title: string, body: string): Promise<string> {
+  /**
+   * Create a GitHub PR. The `branch` parameter defaults to the sandbox's own branch.
+   * Pass an explicit branch when the worker checked out a feature branch (M.13).
+   */
+  async createPR(title: string, body: string, branch?: string): Promise<string> {
+    const headBranch = branch ?? this.branch
     try {
       const result = execFileSync(
-        'gh', ['pr', 'create', '--title', title, '--body', body, '--head', this.branch],
+        'gh', ['pr', 'create', '--title', title, '--body', body, '--head', headBranch],
         { cwd: this.root, stdio: 'pipe' }
       )
       return result.toString('utf8').trim()
     } catch (error) {
-      console.error(`Error creating PR for sandbox ${this.root} on branch ${this.branch}:`, error)
+      console.error(`Error creating PR for sandbox ${this.root} on branch ${headBranch}:`, error)
       throw error
     }
+  }
+
+  /**
+   * M.14 — Commit only allowlisted paths. Throws if any dirty file falls outside the allowlist.
+   * Use this from implicit-complete salvage paths to prevent committing out-of-scope files.
+   *
+   * When `paths` is empty the allowlist is empty → any dirty file triggers a throw.
+   * In that case the caller should emit task_failed instead of committing.
+   */
+  commitAllowlisted(paths: string[], message: string): void {
+    const status = execFileSync(
+      'git', ['status', '--porcelain'],
+      { cwd: this.root, encoding: 'utf8', stdio: 'pipe' }
+    )
+    const dirty = status.split('\n').filter(Boolean).map(l => l.slice(3).trim())
+    const oos = dirty.filter(p => !paths.some(allow => p === allow || p.startsWith(allow + '/')))
+    if (oos.length > 0) {
+      throw new Error(`commitAllowlisted: out-of-scope dirty files: ${oos.join(', ')}`)
+    }
+    if (dirty.length === 0) {
+      // Nothing to commit — this is fine, no-op.
+      return
+    }
+    execFileSync('git', ['add', ...paths], { cwd: this.root, stdio: 'pipe' })
+    execFileSync('git', ['commit', '-m', message], { cwd: this.root, stdio: 'pipe' })
   }
 
   /**
