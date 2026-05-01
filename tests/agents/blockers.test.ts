@@ -10,7 +10,7 @@ describe('BlockerError', () => {
   it('has a known set of codes', () => {
     const codes: BlockerCode[] = [
       'config-missing', 'api-key-missing', 'no-agents-available',
-      'all-quota-exhausted', 'expert-and-deterministic-both-fail',
+      'all-quota-exhausted', 'no-candidate-survived-filters',
       'no-scoring-signal', 'unknown-intent',
     ]
     for (const c of codes) expect(new BlockerError(c, {}).code).toBe(c)

@@ -128,7 +128,7 @@ describe('decision-cache state-version', () => {
   it('control: getFreshDecision returns cached decision when key matches', async () => {
     const { hashContext, getFreshDecision, putDecision } = await import('../../src/agents/decision-cache')
 
-    const decision = { agent: 'gemini', model: 'gemini-flash', reason: 'test', source: 'expert' as const }
+    const decision = { agent: 'gemini', model: 'gemini-flash', reason: 'test', source: 'deterministic-fallback' as const }
     const key = hashContext({ intent: 'coding', stateVersion: 0 })
 
     await putDecision(key, decision)
@@ -149,7 +149,7 @@ describe('decision-cache state-version', () => {
     // Build and store a decision under version 0
     const v0 = await getStateVersion()
     const key0 = hashContext({ ...ctxBase, stateVersion: v0 })
-    const decision = { agent: 'gemini', model: 'gemini-flash', reason: 'test', source: 'expert' as const }
+    const decision = { agent: 'gemini', model: 'gemini-flash', reason: 'test', source: 'deterministic-fallback' as const }
     await putDecision(key0, decision)
 
     // Cache hit at version 0
@@ -253,7 +253,7 @@ describe('decision-cache TTL default', () => {
       JSON.stringify({
         [key]: {
           at: fiveHoursAgo,
-          decision: { agent: 'gemini', model: 'flash', reason: 'x', source: 'expert' },
+          decision: { agent: 'gemini', model: 'flash', reason: 'x', source: 'deterministic-fallback' },
         },
       }),
     )
@@ -269,7 +269,7 @@ describe('decision-cache TTL default', () => {
   it('getFreshDecision returns decision for entries within 4h', async () => {
     const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
     const key = 'test-key-fresh'
-    const decision = { agent: 'gemini', model: 'flash', reason: 'x', source: 'expert' as const }
+    const decision = { agent: 'gemini', model: 'flash', reason: 'x', source: 'deterministic-fallback' as const }
     memFs.set(
       decisionCachePath,
       JSON.stringify({ [key]: { at: twoHoursAgo, decision } }),

@@ -126,7 +126,7 @@ export async function selectModel(
     .filter(x => x.s !== null)
     .sort((a, b) => (b.s! - a.s!))
   if (scored.length === 0) {
-    throw new BlockerError('expert-and-deterministic-both-fail', {})
+    throw new BlockerError('no-candidate-survived-filters', {})
   }
 
   const stateVersion = await getStateVersion()

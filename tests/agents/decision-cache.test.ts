@@ -23,7 +23,7 @@ describe('decision-cache', () => {
 
   it('caches and retrieves decision inside TTL', async () => {
     const key = 'test-key';
-    const d: Decision = { agent: 'a', model: 'm', reason: 'r', source: 'expert' };
+    const d: Decision = { agent: 'a', model: 'm', reason: 'r', source: 'deterministic-fallback' };
     await putDecision(key, d);
     const retrieved = await getFreshDecision(key, 1);
     expect(retrieved).toEqual(d);
@@ -31,7 +31,7 @@ describe('decision-cache', () => {
 
   it('returns null after TTL', async () => {
     const key = 'test-key';
-    const d: Decision = { agent: 'a', model: 'm', reason: 'r', source: 'expert' };
+    const d: Decision = { agent: 'a', model: 'm', reason: 'r', source: 'deterministic-fallback' };
     await putDecision(key, d);
     
     // Manually modify file date to be old

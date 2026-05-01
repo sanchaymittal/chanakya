@@ -257,6 +257,6 @@ describe('selectModel — constraints enforcement (Bug 1 fix)', () => {
         { intent: 'coding', effort: 'medium', constraints: { maxInputPricePerM: 1 } },
         { agents, config: config as any, benchProvider: pricedBenchProvider }
       )
-    ).rejects.toMatchObject({ code: 'expert-and-deterministic-both-fail' })
+    ).rejects.toMatchObject({ code: 'no-candidate-survived-filters' })
   })
 })
