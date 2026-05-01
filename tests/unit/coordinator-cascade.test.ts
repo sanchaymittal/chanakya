@@ -649,6 +649,65 @@ describe('M.13 — createPR uses worker branch, not UUID branch', () => {
     const appendedEvents = (session as any)._appended as Array<{ type: string; payload: unknown }>
     expect(appendedEvents.find(e => e.type === 'task_complete')).toBeUndefined()
   })
+
+  it('M.16 positive: passes feat/foo as 3rd arg to createPR when worker checked out feat/foo', async () => {
+    // Positive integration test for the dispatch-layer wiring:
+    //   detectWorkerBranch(sandbox.root) ?? undefined → createPR(title, body, workerBranch)
+    //
+    // We initialize a real git repo in sandbox.root with feat/foo as the current branch,
+    // so that detectWorkerBranch returns 'feat/foo'. Then we drive dispatchOneTask through
+    // the implicit-complete success path and assert createPR is called with 'feat/foo'.
+
+    const sb = makeSandbox({
+      branch: 'chanakya/run-x/task-y',
+      hasCommitsBeyondBase: vi.fn().mockReturnValue(true),
+      hasUncommittedChanges: vi.fn().mockReturnValue(false),
+      diffSinceBase: vi.fn().mockResolvedValue('--- a/src/foo.ts\n+++ b/src/foo.ts\n'),
+      createPR: vi.fn().mockResolvedValue('https://github.com/EXAMPLE-ORG/EXAMPLE-REPO/pull/1'),
+    })
+
+    // Initialize a real git repo in sandbox.root so detectWorkerBranch can call git.
+    execFileSync('git', ['init'], { cwd: sb.root, stdio: 'pipe' })
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: sb.root, stdio: 'pipe' })
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: sb.root, stdio: 'pipe' })
+    execFileSync('git', ['checkout', '-b', 'feat/foo'], { cwd: sb.root, stdio: 'pipe' })
+
+    const sandboxFactory = vi.fn().mockResolvedValue(sb)
+    const selectAgentMock = vi.fn().mockResolvedValue({
+      name: 'claude-code', model: DEFAULT_CLAUDE_MODEL, // CI-allow-literal
+    })
+
+    // Harness mock returns '[implicit complete]' summary — the token dispatchOneTask keys on.
+    const harnessMock = {
+      run: vi.fn().mockResolvedValue({
+        status: 'success',
+        summary: '[implicit complete] PR: https://github.com/EXAMPLE-ORG/EXAMPLE-REPO/pull/1',
+        artifacts: [],
+      }),
+    }
+
+    const result = await dispatchOneTask({
+      runId: 'r-m16', taskId: 't-m16', name: 'feat-task', intent: 'add feature foo',
+      agentType: 'auto', baseBranch: 'main',
+      _harness: harnessMock as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: selectAgentMock as any,
+    })
+
+    // Implicit-complete success: result is success
+    expect(result.status).toBe('success')
+
+    // M.13 wiring: createPR must have been called with 'feat/foo' as the 3rd arg
+    expect(sb.createPR).toHaveBeenCalledTimes(1)
+    expect(sb.createPR).toHaveBeenCalledWith(
+      expect.any(String),  // title
+      expect.any(String),  // body
+      'feat/foo'           // worker branch — the M.13 wiring under test
+    )
+
+    // Cleanup
+    fs.rmSync(sb.root, { recursive: true, force: true })
+  })
 })
 
 
