@@ -24,7 +24,7 @@ Chanakya is symmetric: the same binary plays *harness* (orchestrator, dispatches
 
 Each sub-agent is a `CodingAgent` implementation in `src/agents/`:
 
-- `gemini-agent.ts` — spawns `gemini --yolo`
+- `gemini-agent.ts` — spawns `gemini --yolo --output-format stream-json`. **P41-r4 shipped:** stdout JSONL events (INIT/MESSAGE/TOOL_USE/TOOL_RESULT/ERROR/RESULT) parsed via `runtime/gemini-stream-json-parser.ts` and routed through `session.append()` as structured `tool_call`/`tool_result`/`task_complete` events. Token usage now reads from `RESULT.stats` first; falls back to `~/.gemini/tmp/<runId>/chats/*.json` when stream-json absent.
 - `claude-agent.ts` — spawns `claude` via stdio MCP
 - `antigravity-cli-agent.ts` — spawns `ag run` via H2 ConnectRPC
 - `opencode-agent.ts` — spawns `opencode run`
