@@ -96,7 +96,7 @@ Chanakya is symmetric: any supported coding agent can drive Chanakya as harness,
 
 ## Smart agent selection
 
-`chanakya run "..."` picks the agent + model for you via a decision tree (`src/agents/scorers/`): five composable scorers — effort, benchmarks (ZeroEval), priority, quota, availability. Inspect a decision without dispatching:
+`chanakya run "..."` picks the agent + model for you via a weighted ensemble (`src/agents/scorers/`): seven composable scorers — `availability`, `quota`, `constraints`, `effort`, `bench`, `priority`, `cost` — combined into a weighted ParamScorer composition. Each scorer plugs into `src/agents/scorers/registry.ts` with its own weight. Inspect a decision without dispatching:
 
 ```bash
 chanakya select --intent "refactor the payment module" --json

@@ -97,7 +97,7 @@ interface CodingAgent {
 
 **ClaudeAgent** — spawns `claude` CLI. Writes CLAUDE.md + `.claude/settings.json` with chanakya MCP config. Parses token usage from Claude's output format.
 
-**Auto-selection.** When `--agent auto` (default), `selectAgent()` (`src/agents/catalog.ts`) scores every available `(agent, model)` pair via five composable scorers (`effort`, `bench`, `priority`, `quota`, `availability`) and returns the highest-scoring combination. Catalog entries: `AGENT_CATALOG` in `src/agents/catalog.ts`. Drop-in extensions: `~/.chanakya/agents.d/*.json` loaded by `src/agents/registry.ts`. Full design: `docs/superpowers/specs/2026-04-20-model-decision-tree-design.md`. User-facing reference: `docs/tooling.md`.
+**Auto-selection.** When `--agent auto` (default), `selectAgent()` (`src/agents/catalog.ts`) scores every available `(agent, model)` pair via seven composable scorers (`availability`, `quota`, `constraints`, `effort`, `bench`, `priority`, `cost`) in a weighted ParamScorer ensemble, and returns the highest-scoring combination. Catalog entries: `AGENT_CATALOG` in `src/agents/catalog.ts`. Drop-in extensions: `~/.chanakya/agents.d/*.json` loaded by `src/agents/registry.ts`. Full design: `docs/superpowers/specs/2026-04-20-model-decision-tree-design.md`. User-facing reference: `docs/tooling.md`.
 
 ---
 

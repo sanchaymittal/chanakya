@@ -56,7 +56,7 @@ program
   .option('--skip-review', 'Skip the review phase', false)
   .option('--agent <type>', "Agent to use (see 'chanakya list' for options, default: auto)")
   .option('--model <name>', 'Model override for the selected agent')
-  .option('--effort <tier>', 'Effort tier: low|medium|high|xhigh|max (feeds the decision tree)', parseEnum(VALID_EFFORTS, '--effort'))
+  .option('--effort <tier>', 'Effort tier: low|medium|high|xhigh|max — biases the effort scorer toward cheaper or stronger models', parseEnum(VALID_EFFORTS, '--effort'))
   .option('--intent-category <cat>', 'Bench category: coding|reasoning|reviewing|text|image', parseEnum(VALID_CATEGORIES, '--intent-category'))
   .option('--max-input-price <n>', 'Reject models above this $/M input tokens', parseFiniteFloat('--max-input-price'))
   .option('--max-output-price <n>', 'Reject models above this $/M output tokens', parseFiniteFloat('--max-output-price'))
