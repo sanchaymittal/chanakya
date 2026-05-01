@@ -9,6 +9,7 @@ import type { Sandbox } from '../../src/runtime/sandbox'
 import type { ContextPacket } from '../../src/types/task'
 import { EventEmitter } from 'events'
 import * as geminiAdapter from '../../src/adapters/gemini-adapter'
+import { DEFAULT_GEMINI_MODEL } from '../../src/agents/defaults'
 
 vi.mock('../../src/adapters/gemini-adapter')
 
@@ -16,7 +17,7 @@ vi.mock('../../src/adapters/gemini-adapter')
 function makeMockGeminiAgent(): CodingAgent {
   return {
     name: 'gemini',
-    model: 'gemini-2.5-flash', // CI-allow-literal
+    model: DEFAULT_GEMINI_MODEL,
     available: async () => true,
     bootstrap: async () => {},
     start: async (_sessionId, _mcpUrl, _intent, _workdir) => {

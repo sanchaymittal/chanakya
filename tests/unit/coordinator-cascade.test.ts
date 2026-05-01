@@ -26,6 +26,7 @@ import { EventEmitter } from 'events'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
+import { DEFAULT_CLAUDE_MODEL } from '../../src/agents/defaults'
 
 // M.12 regression tests use this as the "current repo" PR URL prefix.
 const CURRENT_REPO_PR_PREFIX = 'https://github.com/sanchaymittal/chanakya/pull/'
@@ -120,7 +121,7 @@ function makeSessionWithEvents(events: SessionEvent[] = []): Session {
 function makeAgentThatHangs(): CodingAgent {
   return {
     name: 'claude-code', // CI-allow-literal
-    model: 'claude-sonnet-4-6', // CI-allow-literal
+    model: DEFAULT_CLAUDE_MODEL,
     available: async () => true,
     bootstrap: async () => {},
     start: async () => {
@@ -136,7 +137,7 @@ function makeAgentThatHangs(): CodingAgent {
 function makeAgentThatExits(stdoutText = '', exitAfterMs = 50): CodingAgent {
   return {
     name: 'claude-code', // CI-allow-literal
-    model: 'claude-sonnet-4-6', // CI-allow-literal
+    model: DEFAULT_CLAUDE_MODEL,
     available: async () => true,
     bootstrap: async () => {},
     start: async () => {
@@ -198,7 +199,7 @@ describe('M.2 — configurable timeout via env vars', () => {
     const sandboxFactory = vi.fn().mockResolvedValue(sb)
     const selectAgentMock = vi.fn().mockResolvedValue({
       name: 'claude-code', // CI-allow-literal
-      model: 'claude-sonnet-4-6', // CI-allow-literal
+      model: DEFAULT_CLAUDE_MODEL,
       available: vi.fn().mockResolvedValue(true),
     })
 
@@ -240,7 +241,7 @@ describe('M.2 — configurable timeout via env vars', () => {
     const sandboxFactory = vi.fn().mockResolvedValue(sb)
     const selectAgentMock = vi.fn().mockResolvedValue({
       name: 'claude-code', // CI-allow-literal
-      model: 'claude-sonnet-4-6', // CI-allow-literal
+      model: DEFAULT_CLAUDE_MODEL,
     })
 
     await dispatchOneTask({
@@ -401,7 +402,7 @@ describe('M.3 — salvage cascade work', () => {
 
     // Salvage is skipped → cascade continues. Exhaust cascade via selectAgent rejection on attempt 2.
     const selectAgentMock = vi.fn()
-      .mockResolvedValueOnce({ name: 'claude-code', model: 'claude-sonnet-4-6' }) // CI-allow-literal
+      .mockResolvedValueOnce({ name: 'claude-code', model: DEFAULT_CLAUDE_MODEL }) // CI-allow-literal
       .mockRejectedValue(new Error('no agents left'))
 
     // Capture session append calls so we can verify the skipped event.
@@ -478,7 +479,7 @@ describe('M.3 — salvage cascade work', () => {
       events: () => [],
     })
 
-    const selectAgentMock = vi.fn().mockResolvedValue({ name: 'claude-code', model: 'claude-sonnet-4-6' }) // CI-allow-literal
+    const selectAgentMock = vi.fn().mockResolvedValue({ name: 'claude-code', model: DEFAULT_CLAUDE_MODEL }) // CI-allow-literal
     const harnessMock = {
       run: vi.fn().mockResolvedValue({ status: 'failure', summary: 'timed out', artifacts: [] }),
     }
@@ -525,7 +526,7 @@ describe('M.3 — cascade fallthrough when worktree is empty', () => {
       .mockResolvedValueOnce(sb1)
       .mockResolvedValueOnce(sb2)
 
-    const agent1 = { name: 'claude-code', model: 'claude-sonnet-4-6' } // CI-allow-literal
+    const agent1 = { name: 'claude-code', model: DEFAULT_CLAUDE_MODEL } // CI-allow-literal
     const agent2 = { name: 'antigravity', model: 'antigravity-model' }
     const selectAgentMock = vi.fn()
       .mockResolvedValueOnce(agent1)
@@ -686,7 +687,7 @@ describe('M.22 — salvage path guards', () => {
 
     // Salvage is refused → cascade continues. Exhaust cascade via selectAgent rejection on attempt 2.
     const selectAgentMock = vi.fn()
-      .mockResolvedValueOnce({ name: 'claude-code', model: 'claude-sonnet-4-6' }) // CI-allow-literal
+      .mockResolvedValueOnce({ name: 'claude-code', model: DEFAULT_CLAUDE_MODEL }) // CI-allow-literal
       .mockRejectedValue(new Error('no agents left'))
     const harnessMock = {
       run: vi.fn()
@@ -747,7 +748,7 @@ describe('M.22 — salvage path guards', () => {
 
     // Salvage is refused → cascade continues. Exhaust via selectAgent rejection on attempt 2.
     const selectAgentMock = vi.fn()
-      .mockResolvedValueOnce({ name: 'claude-code', model: 'claude-sonnet-4-6' }) // CI-allow-literal
+      .mockResolvedValueOnce({ name: 'claude-code', model: DEFAULT_CLAUDE_MODEL }) // CI-allow-literal
       .mockRejectedValue(new Error('no agents left'))
     const harnessMock = {
       run: vi.fn()
@@ -807,7 +808,7 @@ describe('M.22 — salvage path guards', () => {
     })
 
     const selectAgentMock = vi.fn().mockResolvedValueOnce({
-      name: 'claude-code', model: 'claude-sonnet-4-6', // CI-allow-literal
+      name: 'claude-code', model: DEFAULT_CLAUDE_MODEL, // CI-allow-literal
     })
     const harnessMock = {
       run: vi.fn().mockResolvedValueOnce({
@@ -891,7 +892,7 @@ describe('M.14 — commitAllowlisted refuses OOS dirty files', () => {
     const sandboxFactory = vi.fn().mockResolvedValue(sb)
 
     const selectAgentMock = vi.fn().mockResolvedValue({
-      name: 'claude-code', model: 'claude-sonnet-4-6', // CI-allow-literal
+      name: 'claude-code', model: DEFAULT_CLAUDE_MODEL, // CI-allow-literal
     })
 
     // Harness mock: returns status:success with the '[implicit complete]' summary prefix,

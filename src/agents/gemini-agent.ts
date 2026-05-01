@@ -6,6 +6,7 @@ import type { ChildProcess } from 'child_process'
 import type { CodingAgent } from './index'
 import { AGENT_STDIO_CONFIG } from './constants'
 import { AGENT_BOOTSTRAP_RULES } from './bootstrap-content'
+import { DEFAULT_GEMINI_MODEL } from './defaults'
 
 /** Module-level cache: maps agent name to probe Promise so the shell-out runs at most once per process. */
 const _quotaProbeCache = new Map<string, Promise<boolean>>()
@@ -13,7 +14,7 @@ const _quotaProbeCache = new Map<string, Promise<boolean>>()
 export class GeminiAgent implements CodingAgent {
   name = 'gemini'
 
-  constructor(public readonly model: string = 'gemini-2.5-flash') {} // CI-allow-literal
+  constructor(public readonly model: string = DEFAULT_GEMINI_MODEL) {}
 
   async available(): Promise<boolean> {
     try {
