@@ -51,8 +51,10 @@ function makeSandboxDir(): string {
 }
 
 function makeSandbox(overrides: Partial<{
+  branch: string
   hasCommitsBeyondBase: () => boolean
   hasUncommittedChanges: () => boolean
+  currentBranch: () => string | null
   remoteBranchUrl: () => string | null
   diffSinceBase: () => Promise<string>
   commitAll: (msg: string) => Promise<void>
@@ -62,11 +64,13 @@ function makeSandbox(overrides: Partial<{
   remove: () => Promise<void>
 }> = {}): Sandbox {
   const dir = makeSandboxDir()
+  const branchVal = overrides.branch ?? 'chanakya/run1/task1'
   return {
     root: dir,
-    branch: 'chanakya/run1/task1',
+    branch: branchVal,
     hasCommitsBeyondBase: vi.fn().mockReturnValue(false),
     hasUncommittedChanges: vi.fn().mockReturnValue(false),
+    currentBranch: vi.fn().mockReturnValue(branchVal),
     remoteBranchUrl: vi.fn().mockReturnValue(null),
     diffSinceBase: vi.fn().mockResolvedValue(''),
     commitAll: vi.fn().mockResolvedValue(undefined),
@@ -380,25 +384,27 @@ describe('M.1 — implicit completion detection', () => {
 // ---------------------------------------------------------------------------
 
 describe('M.3 — salvage cascade work', () => {
-  it('commits + pushes + opens PR when agent fails but has uncommitted changes; emits task_complete:salvaged; does not spawn fallback', async () => {
+  it('M.22: skips salvage (no-commits-and-no-allowlist) when agent fails with only uncommitted changes; emits salvage:skipped; does not commit or push', async () => {
+    // M.22 Guard 3: uncommitted changes only (no commits) → refuse; cannot safely scope.
+    // Worker is on a conventional branch but has no commits → salvage:skipped.
     const sb = makeSandbox({
+      branch: 'feat/my-feature',
       hasCommitsBeyondBase: vi.fn().mockReturnValue(false),
       hasUncommittedChanges: vi.fn().mockReturnValue(true),
+      currentBranch: vi.fn().mockReturnValue('feat/my-feature'),
       remoteBranchUrl: vi.fn().mockReturnValue(null),
-      diffSinceBase: vi.fn().mockResolvedValue('--- a\n+++ b\n'),
       commitAll: vi.fn().mockResolvedValue(undefined),
       push: vi.fn().mockResolvedValue(undefined),
       createPR: vi.fn().mockResolvedValue('https://github.com/org/repo/pull/77'),
     })
     const sandboxFactory = vi.fn().mockResolvedValue(sb)
 
-    const agent1 = { name: 'claude-code', model: 'claude-sonnet-4-6' } // CI-allow-literal
-    const agent2 = { name: 'antigravity', model: 'antigravity-model' }
+    // Salvage is skipped → cascade continues. Exhaust cascade via selectAgent rejection on attempt 2.
     const selectAgentMock = vi.fn()
-      .mockResolvedValueOnce(agent1)
-      .mockResolvedValueOnce(agent2)
+      .mockResolvedValueOnce({ name: 'claude-code', model: 'claude-sonnet-4-6' }) // CI-allow-literal
+      .mockRejectedValue(new Error('no agents left'))
 
-    // Capture session append calls so we can verify the salvaged event.
+    // Capture session append calls so we can verify the skipped event.
     const appendedEvents: Array<{ type: string; payload: unknown }> = []
     const testSessionFactory = (_runId: string, _taskId: string) => ({
       sessionId: `${_runId}:${_taskId}`,
@@ -416,7 +422,7 @@ describe('M.3 — salvage cascade work', () => {
     })
 
     const harnessMock = {
-      run: vi.fn().mockResolvedValue({ status: 'failure', summary: 'agent failed', artifacts: [] }),
+      run: vi.fn().mockResolvedValueOnce({ status: 'failure', summary: 'agent failed', artifacts: [] }),
     }
 
     const result = await dispatchOneTask({
@@ -428,37 +434,26 @@ describe('M.3 — salvage cascade work', () => {
       _sessionFactory: testSessionFactory as any,
     })
 
-    // Salvage succeeded — result should be success
-    expect(result.status).toBe('success')
-    expect(result.prUrl).toBe('https://github.com/org/repo/pull/77')
-    expect(result.summary).toContain('salvaged')
+    // Salvage was skipped → cascade exhausted → failure
+    expect(result.status).toBe('failure')
 
-    // commit + push + PR were called
-    expect(sb.commitAll).toHaveBeenCalled()
-    expect(sb.push).toHaveBeenCalled()
-    expect(sb.createPR).toHaveBeenCalledWith(
-      expect.stringContaining('salvaged'),
-      expect.any(String)
-    )
+    // commitAll must NOT have been called (M.22: destructive commit prevented)
+    expect(sb.commitAll).not.toHaveBeenCalled()
+    expect(sb.push).not.toHaveBeenCalled()
+    expect(sb.createPR).not.toHaveBeenCalled()
 
-    // task_complete:salvaged event was emitted (M.3 explicit requirement)
-    const salvageEvent = appendedEvents.find(e => e.type === 'task_complete')
-    expect(salvageEvent).toBeDefined()
-    expect((salvageEvent?.payload as any)?.source).toBe('salvaged')
-    expect((salvageEvent?.payload as any)?.prUrl).toBe('https://github.com/org/repo/pull/77')
-
-    // decisionChain entry says 'salvaged'
-    expect(result.decisionChain![0].reason).toContain('salvaged')
-
-    // Fallback agent (agent2) was NOT invoked — selectAgent called only once
-    expect(selectAgentMock).toHaveBeenCalledTimes(1)
-    expect(harnessMock.run).toHaveBeenCalledTimes(1)
+    // salvage:skipped event was emitted with correct reason
+    const skippedEvent = appendedEvents.find(e => e.type === 'salvage:skipped')
+    expect(skippedEvent).toBeDefined()
+    expect((skippedEvent?.payload as any)?.reason).toBe('no-commits-and-no-allowlist')
   })
 
   it('pushes branch and opens PR when agent fails but has already committed (unpushed) changes; emits task_complete:salvaged', async () => {
     const sb = makeSandbox({
+      branch: 'feat/my-feature',
       hasCommitsBeyondBase: vi.fn().mockReturnValue(true),
       hasUncommittedChanges: vi.fn().mockReturnValue(false),
+      currentBranch: vi.fn().mockReturnValue('feat/my-feature'),
       remoteBranchUrl: vi.fn().mockReturnValue(null), // not yet pushed
       diffSinceBase: vi.fn().mockResolvedValue('diff'),
       commitAll: vi.fn().mockResolvedValue(undefined),
@@ -652,6 +647,207 @@ describe('M.13 — createPR uses worker branch, not UUID branch', () => {
     expect(result.status).toBe('failure')
     const appendedEvents = (session as any)._appended as Array<{ type: string; payload: unknown }>
     expect(appendedEvents.find(e => e.type === 'task_complete')).toBeUndefined()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// M.22 — Salvage path guards: UUID-branch refusal + OOS-file refusal + legitimate salvage
+// ---------------------------------------------------------------------------
+
+describe('M.22 — salvage path guards', () => {
+  it('M.22 UUID-branch refusal: does NOT salvage when worker is on chanakya UUID auto-branch', async () => {
+    // Worker timed out while still on the chanakya/<runId>/<taskId> UUID auto-branch —
+    // never called git checkout -b to a feature branch. Salvage must refuse.
+    const sb = makeSandbox({
+      branch: 'chanakya/run-abc123/task-def456',
+      hasCommitsBeyondBase: vi.fn().mockReturnValue(true), // has commits, but wrong branch
+      hasUncommittedChanges: vi.fn().mockReturnValue(false),
+      currentBranch: vi.fn().mockReturnValue('chanakya/run-abc123/task-def456'),
+      push: vi.fn().mockResolvedValue(undefined),
+      createPR: vi.fn().mockResolvedValue('https://github.com/sanchaymittal/chanakya/pull/99'),
+    })
+    const sandboxFactory = vi.fn().mockResolvedValue(sb)
+
+    const appendedEvents: Array<{ type: string; payload: unknown }> = []
+    const testSessionFactory = (_runId: string, _taskId: string) => ({
+      sessionId: `${_runId}:${_taskId}`,
+      runId: _runId,
+      taskId: _taskId,
+      threadId: _taskId,
+      append: (type: string, payload: unknown) => { appendedEvents.push({ type, payload }) },
+      markComplete: vi.fn(),
+      markFailed: vi.fn(),
+      isComplete: vi.fn().mockReturnValue(false),
+      isFailed: vi.fn().mockReturnValue(false),
+      completionSummary: '',
+      failureReason: '',
+      events: () => [],
+    })
+
+    // Salvage is refused → cascade continues. Exhaust cascade via selectAgent rejection on attempt 2.
+    const selectAgentMock = vi.fn()
+      .mockResolvedValueOnce({ name: 'claude-code', model: 'claude-sonnet-4-6' }) // CI-allow-literal
+      .mockRejectedValue(new Error('no agents left'))
+    const harnessMock = {
+      run: vi.fn()
+        .mockResolvedValueOnce({ status: 'failure', summary: 'timed out on UUID branch', artifacts: [] }),
+    }
+
+    const result = await dispatchOneTask({
+      runId: 'r-m22', taskId: 't-uuid', name: 'uuid-task', intent: 'do thing',
+      agentType: 'auto', baseBranch: 'main',
+      _harness: harnessMock as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: selectAgentMock as any,
+      _sessionFactory: testSessionFactory as any,
+    })
+
+    // Salvage refused → result is failure (cascade exhausted)
+    expect(result.status).toBe('failure')
+    // commit, push, createPR must NOT have been called
+    expect(sb.push).not.toHaveBeenCalled()
+    expect(sb.createPR).not.toHaveBeenCalled()
+
+    // salvage:skipped event emitted with reason no-feature-branch
+    const skippedEvent = appendedEvents.find(e => e.type === 'salvage:skipped')
+    expect(skippedEvent).toBeDefined()
+    expect((skippedEvent?.payload as any)?.reason).toBe('no-feature-branch')
+    expect((skippedEvent?.payload as any)?.branch).toBe('chanakya/run-abc123/task-def456')
+  })
+
+  it('M.22 OOS-file refusal: does NOT commit when worker on feat/foo with uncommitted changes only (no commits)', async () => {
+    // Worker on feat/foo with OOS edits (e.g. CLAUDE.md) but no commits yet.
+    // Guard 3 (no-commits-and-no-allowlist) fires before we'd ever try to commit.
+    const sb = makeSandbox({
+      branch: 'feat/foo',
+      hasCommitsBeyondBase: vi.fn().mockReturnValue(false), // no commits yet
+      hasUncommittedChanges: vi.fn().mockReturnValue(true), // dirty files (incl. CLAUDE.md)
+      currentBranch: vi.fn().mockReturnValue('feat/foo'),
+      commitAll: vi.fn().mockResolvedValue(undefined),
+      push: vi.fn().mockResolvedValue(undefined),
+      createPR: vi.fn().mockResolvedValue('https://github.com/sanchaymittal/chanakya/pull/99'),
+    })
+    const sandboxFactory = vi.fn().mockResolvedValue(sb)
+
+    const appendedEvents: Array<{ type: string; payload: unknown }> = []
+    const testSessionFactory = (_runId: string, _taskId: string) => ({
+      sessionId: `${_runId}:${_taskId}`,
+      runId: _runId,
+      taskId: _taskId,
+      threadId: _taskId,
+      append: (type: string, payload: unknown) => { appendedEvents.push({ type, payload }) },
+      markComplete: vi.fn(),
+      markFailed: vi.fn(),
+      isComplete: vi.fn().mockReturnValue(false),
+      isFailed: vi.fn().mockReturnValue(false),
+      completionSummary: '',
+      failureReason: '',
+      events: () => [],
+    })
+
+    // Salvage is refused → cascade continues. Exhaust via selectAgent rejection on attempt 2.
+    const selectAgentMock = vi.fn()
+      .mockResolvedValueOnce({ name: 'claude-code', model: 'claude-sonnet-4-6' }) // CI-allow-literal
+      .mockRejectedValue(new Error('no agents left'))
+    const harnessMock = {
+      run: vi.fn()
+        .mockResolvedValueOnce({ status: 'failure', summary: 'failed with dirty tree', artifacts: [] }),
+    }
+
+    await dispatchOneTask({
+      runId: 'r-m22', taskId: 't-oos', name: 'oos-task', intent: 'do thing',
+      agentType: 'auto', baseBranch: 'main',
+      _harness: harnessMock as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: selectAgentMock as any,
+      _sessionFactory: testSessionFactory as any,
+    })
+
+    // commitAll MUST NOT have been called — no destructive commit
+    expect(sb.commitAll).not.toHaveBeenCalled()
+    expect(sb.push).not.toHaveBeenCalled()
+    expect(sb.createPR).not.toHaveBeenCalled()
+
+    // salvage:skipped emitted with no-commits-and-no-allowlist
+    const skippedEvent = appendedEvents.find(e => e.type === 'salvage:skipped')
+    expect(skippedEvent).toBeDefined()
+    expect((skippedEvent?.payload as any)?.reason).toBe('no-commits-and-no-allowlist')
+  })
+
+  it('M.22 legitimate salvage: worker on feat/foo with real commits → push + PR + task_complete:salvaged', async () => {
+    // Happy path: worker created a real feature branch AND left commits (pushed or not).
+    // Salvage should succeed: push + open PR + emit task_complete:source=salvaged.
+    const sb = makeSandbox({
+      branch: 'feat/my-feature',
+      hasCommitsBeyondBase: vi.fn().mockReturnValue(true),
+      hasUncommittedChanges: vi.fn().mockReturnValue(false),
+      currentBranch: vi.fn().mockReturnValue('feat/my-feature'),
+      remoteBranchUrl: vi.fn().mockReturnValue(null), // not yet pushed
+      diffSinceBase: vi.fn().mockResolvedValue('--- a/src/foo.ts\n+++ b/src/foo.ts\n@@ -1 +1 @@\n'),
+      commitAll: vi.fn().mockResolvedValue(undefined),
+      push: vi.fn().mockResolvedValue(undefined),
+      createPR: vi.fn().mockResolvedValue('https://github.com/sanchaymittal/chanakya/pull/200'),
+    })
+    const sandboxFactory = vi.fn().mockResolvedValue(sb)
+
+    const appendedEvents: Array<{ type: string; payload: unknown }> = []
+    const testSessionFactory = (_runId: string, _taskId: string) => ({
+      sessionId: `${_runId}:${_taskId}`,
+      runId: _runId,
+      taskId: _taskId,
+      threadId: _taskId,
+      append: (type: string, payload: unknown) => { appendedEvents.push({ type, payload }) },
+      markComplete: vi.fn(),
+      markFailed: vi.fn(),
+      isComplete: vi.fn().mockReturnValue(false),
+      isFailed: vi.fn().mockReturnValue(false),
+      completionSummary: '',
+      failureReason: '',
+      events: () => [],
+    })
+
+    const selectAgentMock = vi.fn().mockResolvedValueOnce({
+      name: 'claude-code', model: 'claude-sonnet-4-6', // CI-allow-literal
+    })
+    const harnessMock = {
+      run: vi.fn().mockResolvedValueOnce({
+        status: 'failure', summary: 'timed out but left commits', artifacts: [],
+      }),
+    }
+
+    const result = await dispatchOneTask({
+      runId: 'r-m22', taskId: 't-legit', name: 'legit-task', intent: 'do thing',
+      agentType: 'auto', baseBranch: 'main',
+      _harness: harnessMock as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: selectAgentMock as any,
+      _sessionFactory: testSessionFactory as any,
+    })
+
+    // Legitimate salvage: should succeed
+    expect(result.status).toBe('success')
+    expect(result.prUrl).toBe('https://github.com/sanchaymittal/chanakya/pull/200')
+    expect(result.summary).toContain('salvaged')
+
+    // commitAll must NOT have been called (commits already exist)
+    expect(sb.commitAll).not.toHaveBeenCalled()
+    // push and createPR must have been called
+    expect(sb.push).toHaveBeenCalled()
+    expect(sb.createPR).toHaveBeenCalledWith(
+      expect.stringContaining('salvaged'),
+      expect.any(String),
+      'feat/my-feature'
+    )
+
+    // task_complete:salvaged emitted with branch + prUrl
+    const salvageEvent = appendedEvents.find(e => e.type === 'task_complete')
+    expect(salvageEvent).toBeDefined()
+    expect((salvageEvent?.payload as any)?.source).toBe('salvaged')
+    expect((salvageEvent?.payload as any)?.branch).toBe('feat/my-feature')
+    expect((salvageEvent?.payload as any)?.prUrl).toBe('https://github.com/sanchaymittal/chanakya/pull/200')
+
+    // decisionChain entry says 'salvaged'
+    expect(result.decisionChain![0].reason).toContain('salvaged')
   })
 })
 

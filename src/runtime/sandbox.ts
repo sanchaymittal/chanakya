@@ -118,6 +118,23 @@ export class Sandbox {
   }
 
   /**
+   * M.22 — Returns the current branch name in the sandbox worktree.
+   * Returns null if the git command fails (e.g. detached HEAD or no repo).
+   */
+  currentBranch(): string | null {
+    try {
+      const branch = execFileSync('git', ['branch', '--show-current'], {
+        cwd: this.root,
+        encoding: 'utf8',
+        stdio: 'pipe',
+      }).trim()
+      return branch || null
+    } catch {
+      return null
+    }
+  }
+
+  /**
    * Returns true if the sandbox has uncommitted changes (tracked or untracked).
    * Used by the salvage path to detect dirty worktrees before discarding them.
    */
