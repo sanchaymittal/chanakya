@@ -292,6 +292,11 @@ describe('Harness stream-json wiring for gemini', () => {
     const result = await runPromise
     expect(result.status).toBe('success')
     expect(result.summary).toBe('[stream-json complete]')
+
+    // run_complete must be emitted so downstream consumers (status, telemetry) see termination
+    const runComplete = appended.find(e => e.type === 'run_complete')
+    expect(runComplete).toBeDefined()
+    expect((runComplete!.payload as any).status).toBe('success')
   })
 
   it('records token_usage from RESULT.stats when stream-json present', async () => {

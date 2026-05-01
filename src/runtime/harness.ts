@@ -445,6 +445,7 @@ export class Harness {
       .find((e: any) => e.type === 'task_complete' && e.payload?.source === 'stream-json')
     if (streamComplete) {
       const diff = await sandbox.diffSinceBase().catch(() => '')
+      session.append('run_complete', { status: 'success', exit_code: null, signal: null, ts: new Date().toISOString() })
       return {
         status: 'success',
         diff,
