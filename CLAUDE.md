@@ -41,7 +41,6 @@ All skills live in `skills/`. Load them in the relevant agent session:
 | `chanakya` | `skills/chanakya/SKILL.md` | Lean harness discipline — orchestrator delegates ALL impl to sub-agents |
 | `spawn-agent` | `skills/spawn-agent.md` | Model catalog + how to dispatch a sub-agent run |
 | `chanakya-usage` | `skills/chanakya-usage/SKILL.md` | Token burn / run cost queries |
-| `model-router` | `skills/model-router.md` | Model routing rules and decision tree |
 
 GEMINI.md uses `@./skills/...` syntax to auto-load skills into Gemini sessions.
 
