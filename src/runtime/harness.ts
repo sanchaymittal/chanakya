@@ -438,6 +438,21 @@ export class Harness {
     stdout: string,
     agentName: string
   ): Promise<WorkOutput | null> {
+    // Stream-json path: if the agent already emitted a task_complete event via the parser, treat as success.
+    // Use spread to avoid mutating the session's event array with in-place reverse (mirrors token-extraction
+    // pattern at harness.ts:234-236).
+    const streamComplete = [...session.events()].reverse()
+      .find((e: any) => e.type === 'task_complete' && e.payload?.source === 'stream-json')
+    if (streamComplete) {
+      const diff = await sandbox.diffSinceBase().catch(() => '')
+      return {
+        status: 'success',
+        diff,
+        summary: '[stream-json complete]',
+        artifacts: [],
+      }
+    }
+
     // M.12 — Scope the regex to the CURRENT repository only.
     const prefixFn = this._repoUrlPrefixFn ?? currentRepoUrlPrefix
     const repoPrefix = prefixFn(sandbox.root)

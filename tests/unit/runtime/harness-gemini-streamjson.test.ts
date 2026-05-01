@@ -212,6 +212,88 @@ describe('Harness stream-json wiring for gemini', () => {
     expect(types).not.toContain('task_complete')
   })
 
+  it('implicit-complete returns success when task_complete event present', async () => {
+    // Build a fake session where isComplete() always returns false (simulates cross-process
+    // reconstruction gap) but events() already contains a task_complete with source:'stream-json'.
+    // This exercises the _detectImplicitComplete short-circuit rather than the normal success path.
+    const appended: Array<{ type: string; payload: unknown }> = []
+    const preSeededEvents: import('../../../src/runtime/session').SessionEvent[] = [
+      {
+        type: 'task_complete',
+        payload: { source: 'stream-json', summary: 'stream done' },
+        runId: 'r1',
+        threadId: 't1',
+        taskId: 't1',
+        ts: '',
+        schema_version: 1,
+      },
+    ]
+
+    const session = {
+      sessionId: 'r1:t1',
+      runId: 'r1',
+      taskId: 't1',
+      threadId: 't1',
+      completionSummary: '',
+      failureReason: '',
+      append: (type: string, payload: unknown) => {
+        appended.push({ type, payload })
+      },
+      events: () => preSeededEvents,
+      // isComplete always returns false so harness enters _detectImplicitComplete
+      isComplete: () => false,
+      isFailed: () => false,
+      markComplete: (_summary: string) => {},
+    } as unknown as import('../../../src/runtime/session').Session
+
+    const stdoutEmitter = new EventEmitter()
+    const stderrEmitter = new EventEmitter()
+    const procEmitter = new EventEmitter()
+    const fakeProc: any = {
+      stdout: stdoutEmitter,
+      stderr: stderrEmitter,
+      on: (e: string, fn: (...a: any[]) => void) => procEmitter.on(e, fn),
+      kill: () => {},
+    }
+
+    const fakeAgent: CodingAgent = {
+      name: 'gemini',
+      model: 'gemini-2.5-flash',
+      available: async () => true,
+      bootstrap: async () => {},
+      start: async () => fakeProc,
+      isOneShot: () => false,
+      probeQuota: async () => false,
+    }
+
+    const contextPacket: ContextPacket = {
+      runGoal: 'g',
+      taskName: 'n',
+      taskId: 't1',
+      taskIntent: 'do',
+    }
+
+    const runPromise = new Harness({ repoUrlPrefixFn: () => null }).run(
+      fakeAgent,
+      {} as any,
+      session,
+      makeFakeSandbox(),
+      contextPacket,
+      5_000,
+      5_000,
+    )
+
+    await new Promise(r => setTimeout(r, 20))
+
+    // Trigger process_exit — harness sees reason='process_exit', isComplete()=false,
+    // falls into _detectImplicitComplete which short-circuits on the pre-seeded event.
+    procEmitter.emit('exit', 0, null)
+
+    const result = await runPromise
+    expect(result.status).toBe('success')
+    expect(result.summary).toBe('[stream-json complete]')
+  })
+
   it('records token_usage from RESULT.stats when stream-json present', async () => {
     const { session } = makeFakeSession()
 
