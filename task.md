@@ -2,7 +2,7 @@
 
 Live tracker for the 2026-05-01 audit work. Mirrors the Claude Code session TaskList. Each task has a brief at `docs/tasks/p39-*.md` (committed).
 
-**Last updated:** 2026-05-01 (auto-maintained by Claude harness)
+**Last updated:** 2026-05-01 (post-cascade reconciliation — merged-today rows refreshed)
 
 ## Legend
 
@@ -15,13 +15,14 @@ Live tracker for the 2026-05-01 audit work. Mirrors the Claude Code session Task
 
 | ID | Subject | Status | PR | Brief |
 |----|---------|--------|----|-------|
-| B.1 | Fix RollingBuffer one-shot truncation (CRITICAL) | ⏸ | — | `docs/tasks/p39-b1-rolling-buffer.md` |
-| B.2 | Cleanup stale `'expert'` refs | ⏸ | — | `docs/tasks/p39-b2-expert-cleanup.md` |
-| B.3 | Finish F-09 cross-process completion | ⏸ | — | `docs/tasks/p39-b3-session-complete-sqlite.md` |
-| B.4 | LRU-bound Phoenix exportedRuns Set | ⏸ | — | `docs/tasks/p39-b4-phoenix-lru.md` |
-| B.5 | Move antigravity probe to catalog | 🔄 | #256 | `docs/tasks/p39-b5-antigravity-catalog.md` (needs B.5.1 fix-loop) |
-| B.5.1 | Fix #256 (catalog.test.ts:50 + revert OOS registry.ts:130) | ⏸ | — | inline (2-line fix on existing branch) |
-| B.6 | Centralize agent default model literals | ⏸ | — | `docs/tasks/p39-b6-agent-defaults.md` |
+| B.1 | Fix RollingBuffer one-shot truncation (CRITICAL) | ✅ | #273 | `docs/tasks/p39-b1-rolling-buffer.md` |
+| B.2 | Cleanup stale `'expert'` refs | ✅ | #267 | `docs/tasks/p39-b2-expert-cleanup.md` |
+| B.2.1 | Drop stale model-router row from CLAUDE.md skills index | ✅ | #268 | `docs/tasks/p39-b21-claudemd-cleanup.md` |
+| B.3 | Finish F-09 cross-process completion | ✅ | #266 | `docs/tasks/p39-b3-session-complete-sqlite.md` |
+| B.4 | LRU-bound Phoenix exportedRuns Set | ✅ | #265 | `docs/tasks/p39-b4-phoenix-lru.md` |
+| B.5 | Move antigravity probe to catalog | ✅ | #256 | `docs/tasks/p39-b5-antigravity-catalog.md` |
+| B.5.1 | Fix #256 (catalog.test.ts:50 + revert OOS registry.ts:130) | ✅ | #262 | inline 2-line fix on existing branch |
+| B.6 | Centralize agent default model literals | ✅ | #274 | `docs/tasks/p39-b6-agent-defaults.md` |
 | B.7 | Correct scorer count + drop "decision tree" wording | ✅ | #240 | `docs/tasks/p39-b7-scorer-count.md` |
 | B.8 | Fix atomic-write tmp-name race (CRITICAL) | ✅ | #246 | `docs/tasks/p39-b8-atomic-write-race.md` |
 
@@ -32,14 +33,14 @@ Live tracker for the 2026-05-01 audit work. Mirrors the Claude Code session Task
 | M.1 | claude-code skips task_complete → cascade | ✅ | #255 | bundled |
 | M.2 | Reduce 5-min hardcoded agent timeout | ✅ | #255 | bundled |
 | M.3 | Cascade discards prior agent work | ✅ | #255 | bundled |
-| M.4 | `chanakya usage` shows $0.00 for Claude | ⏸ | — | observability gap |
-| M.5 | Live monitor + push on cascade event | ⏸ | — | partially handled by orchestrator Monitor |
-| M.6 | Worker scope-adherence + OOS file revert | ⏸ | — | partially superseded by M.14 commitAllowlisted |
-| M.7 | `task:decision` events not logged | ⏸ | — | observability gap |
+| M.4 | `chanakya usage` shows $0.00 for Claude | ✅ | #270 | codeburn-inspired multi-agent usage TUI |
+| M.5 | Live monitor + push on cascade event | ✅ | #275 | observe --notify emits cascade transitions |
+| M.6 | Worker scope-adherence + OOS file revert | ❌ | — | superseded by M.14 commitAllowlisted + M.27 pre-push |
+| M.7 | `task:decision` events not logged | ✅ | #272 | scorer postmortem events |
 | M.8 | PR-URL regex too broad (M.1 follow-up) | ❌ | — | superseded by M.12 |
-| M.9 | Idle watchdog default-on for all `_waitForSignal` | ⏸ | — | minor |
+| M.9 | Idle watchdog default-on for all `_waitForSignal` | ✅ | (M.2 #255) | already wired: `DEFAULT_AGENT_IDLE_TIMEOUT_MS=120s` default at harness.ts:85+290 |
 | M.10 | M.1 success path → duplicate `gh pr create` | ❌ | — | superseded by M.13 + tracked as M.19 |
-| M.11 | Salvage partial-failure orphan | ⏸ | — | minor |
+| M.11 | Salvage partial-failure orphan | ✅ | #276 | salvage push 1-retry + push_failed event |
 
 ## Cascade-fix-fix (M.12+M.13+M.14 bundle)
 
@@ -54,16 +55,18 @@ Live tracker for the 2026-05-01 audit work. Mirrors the Claude Code session Task
 | ID | Subject | Status | PR | Notes |
 |----|---------|--------|----|-------|
 | M.15 | Drop `continue-on-error: true` from CI test step | ✅ | #260 | unmasked 10 reds → M.20 + M.21 |
-| M.20 | Sandbox.create fails on detached-HEAD CI | 🔄 | bundled with M.21 | `docs/tasks/p39-m20-m21-ci-detached-head-and-replay-exit.md` |
-| M.21 | `chanakya replay` exit code regression | 🔄 | bundled with M.20 | same brief |
+| M.20 | Sandbox.create fails on detached-HEAD CI | ✅ | #264 | skip-on-CI per brief (production path unaffected) |
+| M.21 | `chanakya replay` exit code regression | ✅ | #264 | bundled with M.20 |
+| M.22 | Salvage path UUID-branch refusal + commitAllowlisted | ✅ | #263 | no more CLAUDE.md destruction |
+| M.27 | Sandbox.pushWithAllowlist refuses OOS at push time | ✅ | #271 | `docs/tasks/p39-m27-pre-push-allowlist.md` |
 
 ## Reviewer follow-ups (post-#259 minor coverage)
 
 | ID | Subject | Status | Notes |
 |----|---------|--------|-------|
-| M.16 | Missing positive M.13 integration test | ⏸ | test gap |
-| M.17 | `FEATURE_BRANCH_RE` misses `revert\|perf\|style\|build\|ci` | ⏸ | minor regex expansion |
-| M.19 | Extract prUrl from summary on createPR fail | ⏸ | minor — currently silent on duplicate-PR error |
+| M.16 | Missing positive M.13 integration test | ✅ | #277 | merged 2026-05-01 |
+| M.17 | `FEATURE_BRANCH_RE` misses `revert\|perf\|style\|build\|ci` | ✅ | #269 | regex expanded |
+| M.19 | Extract prUrl from summary on createPR fail | 🔄 | — | dispatched (Agent worktree, this session) |
 
 ## How to continue
 
