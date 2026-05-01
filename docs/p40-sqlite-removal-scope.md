@@ -115,27 +115,27 @@ Recent event-type histogram (chronological, last ~4 runs): `tool_call/tool_resul
 
 ### src/memory/sqlite.ts:260 — createThread
 - Caller chain: `chanakya run` -> `RunCoordinator.run` at `src/coordinator/run-coordinator.ts:189,214` (coordinator + root). `chanakya serve` -> `RunCoordinator.initialize` at `src/coordinator/run-coordinator.ts:53` (coord thread) and `RunCoordinator.spawnTask` at `:103` (per-spawned task). MCP `register_task` tool -> `src/tools/register-task.ts:56` -> `createThread`.
-- Live or vestigial: Live. 8 rows in `threads` table.
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: All callers are inside RunCoordinator + `register_task` tool. Threads are a logical grouping; the in-process `RunBus`/`TaskGraph` already track parent/child via `taskId`/`payload`. Investigation: comment out `createThread`/`getThread`/`updateThreadStatus`/`getRunThreads` writes in a smoke `chanakya run "hi"`; if the observer's threads panel and the `register_task` invariant check (`getThread(parentThreadId)`) are the only breakages, downgrade to DERIVE-ON-READ (re-derive from event payloads). If `task:decision` source attribution (which captures `threadId`) needs the row, MIGRATE to `.chanakya/runs/<id>/threads.json`.
+- Live or vestigial: Live. 2 rows in `threads` table for fresh `echo hi` run.
+- Verdict: MIGRATE
+- Notes: Probe 2026-05-01: 2 rows in `threads` for `echo hi` run. Needed for parent-child attribution in `subtask_complete` events and observer UI.
 
 ### src/memory/sqlite.ts:267 — updateThreadStatus
-- Caller chain: `chanakya run` -> `RunCoordinator._spawnTask/_handleTaskComplete/_handleTaskFailed` at `src/coordinator/run-coordinator.ts:309,370,413`. `chanakya serve` -> `RunCoordinator.spawnTask` at `:104`.
-- Live or vestigial: Live (writes fire) but read by only `getThread`/`getRunThreads` whose own value is unproven.
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: Coupled with `createThread` investigation; same probe.
+- Caller chain: `chanakya run` -> `RunCoordinator._spawnTask/_handleTaskComplete/_handleTaskFailed/_handleTaskReady` at `src/coordinator/run-coordinator.ts:309,370,413`. `chanakya serve` -> `RunCoordinator.spawnTask` at `:104`.
+- Live or vestigial: Live.
+- Verdict: MIGRATE
+- Notes: Coupled with `createThread`. Move to `.chanakya/runs/<id>/threads.json`.
 
 ### src/memory/sqlite.ts:273 — getThread
 - Caller chain: `chanakya run` -> `RunCoordinator._handleTaskComplete/_handleTaskFailed` at `src/coordinator/run-coordinator.ts:372,415` (read `parent_id` to attribute `subtask_complete`/`subtask_failed`). MCP `register_task` -> `src/tools/register-task.ts:52` (invariant check on caller-provided `threadId`).
 - Live or vestigial: Live read path.
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: Both consumers can be served by an in-memory `Map<threadId, parentThreadId>` populated on `createThread`. Probe: replace SQL read with the map; verify `subtask_complete` events still fire and `register_task` invariant still rejects unknown threads.
+- Verdict: MIGRATE
+- Notes: Probe 2026-05-01: Used in `RunCoordinator` for `subtask_complete` and `subtask_failed` parent attribution. Rehydrate from `threads.json`.
 
 ### src/memory/sqlite.ts:277 — getRunThreads
 - Caller chain: `chanakya threads <run-id>` CLI -> `src/cli/commands/threads.ts:7` -> `getRunThreads`. Also observer-server snapshot at `src/coordinator/run-coordinator.ts:58,194,250` -> `getRunThreads(runId)` (renders the SSE/observer threads panel).
-- Live or vestigial: Live but its UI is only the `chanakya threads` command and the observer dashboard.
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: Same investigation as `createThread`. If thread plumbing turns out to be cosmetic, DERIVE-ON-READ from events JSONL (group events by `threadId`).
+- Live or vestigial: Live.
+- Verdict: MIGRATE
+- Notes: Probe 2026-05-01: Used for observer-server snapshots and `chanakya threads` CLI command.
 
 ### src/memory/sqlite.ts:281 — getThreadEvents
 - Caller chain: `chanakya run` -> `RunCoordinator._handleTaskComplete` at `src/coordinator/run-coordinator.ts:357` (extracts `task_complete.payload.summary`). `RunCoordinator.resume` at `src/coordinator/run-coordinator.ts:269` (replay-on-resume to detect interrupted tasks). `chanakya serve` MCP `get_thread_events` tool -> `src/runtime/chanakaya-stdio-server.ts:208` (dynamic `require`). MCP `session_read` tool -> `src/tools/session-read.ts:15`.
@@ -175,45 +175,45 @@ Recent event-type histogram (chronological, last ~4 runs): `tool_call/tool_resul
 
 ### src/memory/sqlite.ts:367 — insertDagTask
 - Caller chain: `chanakya run` -> `RunCoordinator.run` at `src/coordinator/run-coordinator.ts:212` (root task) and `RunCoordinator.spawnTask` at `:101` (MCP fan-out). MCP `register_task` tool -> `src/tools/register-task.ts:49` -> `insertDagTask`.
-- Live or vestigial: Live. 4 rows; `task:registered` events fire 4× in recent histogram. `register_task` MCP tool is invoked by agents (5 hits in events payload search).
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: The in-memory `TaskGraph` is the actual source of truth during a run; SQLite `dag_tasks` is a sidecar mirror used only by `RunCoordinator.resume()` (rehydration). Investigation: does any production flow actually `chanakya resume` after a crash? The 0-byte legacy DB stubs at `~/.chanakya/chanakya.db` and `.chanakya/chanakya.db` indicate that for ~2 weeks the workspace ran without persistence in those locations and runs still completed. If the answer is "resume is never used", DELETE the writer; otherwise MIGRATE to `.chanakya/runs/<id>/dag.json`. Probe: `git log --since='2 weeks ago' --grep='resume' src/` + `grep -rn "resume" src/cli/`; if no real usage, delete.
+- Live or vestigial: Live. 1 row in `dag_tasks` for fresh `echo hi` run.
+- Verdict: MIGRATE
+- Notes: Probe 2026-05-01: 1 row in `dag_tasks` for `echo hi` run. Needed for `resume` rehydration. `resume` is a real flow (confirmed by recent commits).
 
 ### src/memory/sqlite.ts:402 — updateDagTaskStatus
 - Caller chain: `chanakya run` -> `RunCoordinator._spawnTask/_handleTaskComplete/_handleTaskFailed/_handleTaskReady` at `src/coordinator/run-coordinator.ts:308,366,390,412`. Also `RunCoordinator.resume` at `:274` (resets interrupted `running` -> `ready`).
 - Live or vestigial: Live.
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: Coupled with `insertDagTask`; same probe.
+- Verdict: MIGRATE
+- Notes: Coupled with `insertDagTask`.
 
 ### src/memory/sqlite.ts:457 — getDagTaskById
 - Caller chain: MCP `claim_task` tool diagnostic path -> `src/tools/claim-task.ts:23` (returns reason on claim failure). MCP `get_task_status` tool -> `src/tools/get-task-status.ts:7`. MCP `get_task_result` tool -> `src/tools/get-task-result.ts:7`.
 - Live or vestigial: Live.
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: All consumers are MCP tools that could be served from `TaskGraph.get(taskId)` in memory. Coupled with `insertDagTask` investigation.
+- Verdict: MIGRATE
+- Notes: Probe 2026-05-01: Used in MCP tools (`get_task_status`, `get_task_result`). Rehydrate from `dag.json`.
 
 ### src/memory/sqlite.ts:464 — getDagTaskByName
 - Caller chain: MCP `get_task_status` -> `src/tools/get-task-status.ts:7`. MCP `get_task_result` -> `src/tools/get-task-result.ts:7`.
 - Live or vestigial: Live.
-- Verdict: INVESTIGATE-VESTIGIAL
+- Verdict: MIGRATE
 - Notes: Same as `getDagTaskById`.
 
 ### src/memory/sqlite.ts:471 — getDagTasksByRun
 - Caller chain: MCP `get_run_graph` tool -> `src/tools/get-run-graph.ts:6`. `RunCoordinator.resume` at `src/coordinator/run-coordinator.ts:257` (rehydrate graph).
 - Live or vestigial: Live.
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: Same as `insertDagTask`. If resume is never used in production, DELETE; if it is, MIGRATE.
+- Verdict: MIGRATE
+- Notes: Probe 2026-05-01: Required for `RunCoordinator.resume` rehydration.
 
 ### src/memory/sqlite.ts:482 — claimDagTask
 - Caller chain: MCP `claim_task` tool -> `src/tools/claim-task.ts:10` -> `claimDagTask(taskId)`. The atomic `UPDATE ... WHERE status='ready'` is the cross-process compare-and-swap that lets parallel sub-agents claim ready DAG nodes without collision.
-- Live or vestigial: Live IF parallel-fan-out via `register_task` + `claim_task` is exercised. Recent histogram shows `task:registered` 4× and `task:running` 4× (matching), suggesting all 4 claims succeeded. No `claim_task ok:false` evidence in current DB.
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: The atomic-claim guarantee matters only for cross-process parallelism. In-process, `TaskGraph.transition` already races-safe on a single thread. Investigation: do real flows ever spawn two sub-agents racing for the same `ready` node? If not (single-claimer model: coordinator picks, then dispatches), this is overengineered. If yes (agent-driven self-claim across processes), MIGRATE to `fs.rename` of a per-task `<taskId>.lock` file. Cheap probe: grep `claim_task` event payloads for `ok:false` outcomes.
+- Live or vestigial: Vestigial. 0 tool_call events for `claim_task` in DB.
+- Verdict: DELETE
+- Notes: Probe 2026-05-01: 0 calls in DB. `RunCoordinator` handles dispatching/transitions automatically in `_spawnTask`, making agent-side `claim_task` redundant in the current push-model.
 
 ### src/memory/sqlite.ts:489 — countCompletedDagTasks
 - Caller chain: `chanakya run` finalization -> `src/runtime/drift-canary.ts:15 assertDriftCanary(runId)` -> `countCompletedDagTasks`. Compares SQL `dag_tasks.status='completed'` count vs. JSONL `task_complete` count and warns on divergence.
-- Live or vestigial: Live as a divergence canary.
+- Live or vestigial: Vestigial.
 - Verdict: DELETE
-- Notes: The drift canary exists only because of dual-store hybrid (SQL + JSONL). After fs-first migration there is one source of truth; the canary becomes meaningless. Delete `drift-canary.ts` along with this export.
+- Notes: Probe 2026-05-01: Only caller is `drift-canary.ts`, which is marked for deletion in section 2.5.
 
 ### src/memory/sqlite.ts:520 — upsertRunReviewMetrics
 - Caller chain: `chanakya analysis <run-id>` -> `src/observability/analysis/analyzer.ts:66` -> `upsertRunReviewMetrics(runId, JSON.stringify(metrics))`.
@@ -268,8 +268,8 @@ Recent event-type histogram (chronological, last ~4 runs): `tool_call/tool_resul
 - Notes: Replace with a per-thread sentinel `<threadId>.complete` file or a tail-grep of the JSONL events file with a remembered offset.
 
 ### src/runtime/drift-canary.ts:3,15 — countCompletedDagTasks
-- Caller chain: `chanakya run` finalization -> `RunCoordinator._finishRun` -> `assertDriftCanary(runId)` -> `countCompletedDagTasks`.
-- Live or vestigial: Live but solely a divergence warning between SQL and JSONL.
+- Caller chain: `chanakya run finalization` -> `RunCoordinator._finishRun` -> `assertDriftCanary(runId)` -> `countCompletedDagTasks`.
+- Live or vestigial: Vestigial.
 - Verdict: DELETE
 - Notes: Drift canary is meaningful only while two stores exist. After fs-first migration there is one store; the entire `drift-canary.ts` module is deleted.
 
@@ -311,20 +311,20 @@ Recent event-type histogram (chronological, last ~4 runs): `tool_call/tool_resul
 
 ### src/coordinator/run-coordinator.ts:53 — createThread (coordinator thread, headless `initialize`)
 - Caller chain: `chanakya serve` -> `ChanakayaStdioServer._startRun` -> `RunCoordinator.initialize(options)` -> `createThread(coordThreadId, runId, null, 'coordinator')`.
-- Live or vestigial: Live in MCP path.
-- Verdict: INVESTIGATE-VESTIGIAL
+- Live or vestigial: Live.
+- Verdict: MIGRATE
 - Notes: Coupled with `createThread` definition.
 
 ### src/coordinator/run-coordinator.ts:101 — insertDagTask (in `spawnTask`, MCP fan-out)
 - Caller chain: `chanakya serve` MCP `spawn_agent` tool -> `RunCoordinator.spawnTask` -> `insertDagTask(this._graph.get(taskId)!, this._runId)`.
-- Live or vestigial: Live in MCP path.
-- Verdict: INVESTIGATE-VESTIGIAL
+- Live or vestigial: Live.
+- Verdict: MIGRATE
 - Notes: Coupled with `insertDagTask` definition.
 
 ### src/coordinator/run-coordinator.ts:103,104 — createThread, updateThreadStatus (MCP fan-out)
 - Caller chain: same as :101 -> `createThread(taskId, runId, parentThreadId ?? null, agentType)` then `updateThreadStatus(taskId, 'running')`.
-- Live or vestigial: Live in MCP path.
-- Verdict: INVESTIGATE-VESTIGIAL
+- Live or vestigial: Live.
+- Verdict: MIGRATE
 - Notes: Coupled with `createThread`.
 
 ### src/coordinator/run-coordinator.ts:183 — createRun (CLI path, V2 coordinator)
@@ -335,18 +335,21 @@ Recent event-type histogram (chronological, last ~4 runs): `tool_call/tool_resul
 
 ### src/coordinator/run-coordinator.ts:189,194,212,214 — createThread, getRunThreads, insertDagTask, createThread (CLI path, root task)
 - Caller chain: `RunCoordinator.run` builds the coordinator thread (`:189`), starts ObserverServer with a `getRunThreads` snapshot accessor (`:194`), inserts root DAG task (`:212`), creates thread for root (`:214`).
-- Live or vestigial: Live for every CLI run.
-- Verdict: see per-symbol verdicts (createThread/getRunThreads/insertDagTask = INVESTIGATE-VESTIGIAL; coupled with the V2-coordinator value-prop investigation).
+- Live or vestigial: Live.
+- Verdict: MIGRATE
+- Notes: Coupled with per-symbol verdicts.
 
 ### src/coordinator/run-coordinator.ts:236,250,257,269 — getRun, getRunThreads, getDagTasksByRun, getThreadEvents (resume path)
 - Caller chain: `chanakya run --resume <runId>` -> `RunCoordinator.resume(runId)` -> `getRun(runId)` for `base_branch`, `getRunThreads(runId)` for the observer snapshot, `getDagTasksByRun(runId)` to rehydrate the in-memory graph, `getThreadEvents(task.taskId)` to detect interrupted tasks lacking a `task_complete` event.
-- Live or vestigial: Live IF resume is exercised. Per investigation note in `insertDagTask`, this is the entire reason `dag_tasks` exists.
-- Verdict: per-symbol (getRun = MIGRATE; getRunThreads/getDagTasksByRun/getThreadEvents = INVESTIGATE-VESTIGIAL or MIGRATE depending on resume usage probe).
+- Live or vestigial: Live (resume is a real flow).
+- Verdict: MIGRATE
+- Notes: Required for functional `resume`.
 
 ### src/coordinator/run-coordinator.ts:308,309,357,366,370,372,374,390,412,413,415,418 — updateDagTaskStatus, updateThreadStatus, getThreadEvents, updateDagTaskStatus, updateThreadStatus, getThread, appendEvent, updateDagTaskStatus, updateDagTaskStatus, updateThreadStatus, getThread, appendEvent
 - Caller chain: `chanakya run` -> `RunCoordinator._spawnTask` (`:308,309` set running). `_handleTaskComplete` (`:357` reads thread events for summary; `:366` updates task to completed; `:370` updates thread to completed; `:372` reads thread parent; `:374` emits `subtask_complete` event; `:390` updates blocked->ready peers). `_handleTaskFailed` (`:412,413` set failed; `:415,418` parent attribution + `subtask_failed`).
-- Live or vestigial: Live (multi-call hot-path).
-- Verdict: appendEvent = MIGRATE; updateDagTaskStatus/getThread/getThreadEvents = INVESTIGATE-VESTIGIAL or MIGRATE (per-symbol).
+- Live or vestigial: Live.
+- Verdict: MIGRATE
+- Notes: Coupled with per-symbol verdicts.
 
 ### src/runtime/projections/types.ts:8 — `import type { EventRow } from '../../memory/sqlite'`
 - Caller chain: type-only import; the projection types (run/task views) re-use the EventRow shape.
@@ -377,9 +380,9 @@ Recent event-type histogram (chronological, last ~4 runs): `tool_call/tool_resul
 
 ### src/cli/commands/threads.ts:2,7 — getRunThreads
 - Caller chain: `chanakya threads <run-id>` CLI subcommand -> `threadsCommand(runId)` -> `getRunThreads(runId)`.
-- Live or vestigial: Live as a CLI-visible command.
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: Coupled with `getRunThreads` definition. If thread plumbing is downgraded to DERIVE-ON-READ, this command derives from events JSONL.
+- Live or vestigial: Live.
+- Verdict: MIGRATE
+- Notes: Coupled with `getRunThreads` definition.
 
 ### src/cli/commands/tokens.ts:2,14,20 — getRun, getRunTokenDetail
 - Caller chain: `chanakya tokens <run-id>` CLI subcommand -> `tokensCommand(runId)` -> `getRun(runId)` for existence check, `getRunTokenDetail(runId)` for the per-task breakdown.
@@ -394,33 +397,33 @@ Recent event-type histogram (chronological, last ~4 runs): `tool_call/tool_resul
 
 ### src/tools/claim-task.ts:1,10,23 — claimDagTask, getDagTaskById
 - Caller chain: MCP `claim_task` tool -> `makeClaimTask(bus, graph)` -> `claimDagTask(taskId)` (atomic CAS on `status='ready'`); on failure `getDagTaskById(taskId)` to return reason.
-- Live or vestigial: Live IF cross-process self-claim is used.
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: Coupled with `claimDagTask` definition. The most important MCP-side wiring for atomic claim — if the migration has to preserve cross-process atomicity, this is the call site that must MIGRATE to a per-task `<taskId>.lock` file with `fs.rename` semantics.
+- Live or vestigial: Vestigial.
+- Verdict: DELETE
+- Notes: `claim_task` tool is never used by agents in current push-model; coordinator manages transitions.
 
 ### src/tools/register-task.ts:2,49,52,56 — insertDagTask, getThread, createThread
 - Caller chain: MCP `register_task` tool -> `makeRegisterTask(bus, graph, runId)` -> `insertDagTask(...)` for SQLite mirror; if `ctx.session?.threadId` is set, invariant-check via `getThread`; then `createThread(taskId, runId, parentThreadId, spec.agent)`.
-- Live or vestigial: Live for any agent that calls `register_task` (5 hits in events payload search).
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: Coupled with `insertDagTask` and `createThread`.
+- Live or vestigial: Live.
+- Verdict: MIGRATE
+- Notes: Coupled with definition verdicts.
 
 ### src/tools/get-task-status.ts:1,7 — getDagTaskByName, getDagTaskById
 - Caller chain: MCP `get_task_status` tool -> `makeGetTaskStatus(runId)` -> `getDagTaskByName(runId, nameOrId)` first, fall back to `getDagTaskById(nameOrId)`.
-- Live or vestigial: Live for any agent that introspects task status.
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: Coupled with `getDagTaskById/Name`. Could be served from in-memory `TaskGraph` if the graph is reachable from the tool factory.
+- Live or vestigial: Live (available to agents).
+- Verdict: MIGRATE
+- Notes: Coupled with `getDagTaskById/Name`.
 
 ### src/tools/get-task-result.ts:1,7 — getDagTaskByName, getDagTaskById
 - Caller chain: MCP `get_task_result` tool -> `makeGetTaskResult(runId)` -> same name-then-id lookup as `get_task_status`; only returns `diff/summary` when `status==='completed'`.
 - Live or vestigial: Live.
-- Verdict: INVESTIGATE-VESTIGIAL
+- Verdict: MIGRATE
 - Notes: Same as `get_task_status`.
 
 ### src/tools/get-run-graph.ts:1,6 — getDagTasksByRun
 - Caller chain: MCP `get_run_graph` tool -> `makeGetRunGraph(runId)` -> `getDagTasksByRun(runId)`.
-- Live or vestigial: Live for orchestrator hosts that need a cross-process graph snapshot.
-- Verdict: INVESTIGATE-VESTIGIAL
-- Notes: Same as definition. After resolution, can be served from `.chanakya/runs/<id>/dag.json` or from in-memory `TaskGraph.allNodes()`.
+- Live or vestigial: Live.
+- Verdict: MIGRATE
+- Notes: Same as definition.
 
 ### src/tools/session-read.ts:2,15 — getThreadEvents
 - Caller chain: MCP `session_read` tool -> `sessionRead({ sessionId: 'runId:taskId' })` -> parses `taskId` from the suffix -> `getThreadEvents(taskId)`.
@@ -436,12 +439,12 @@ Recent event-type histogram (chronological, last ~4 runs): `tool_call/tool_resul
 
 ---
 
-## 3. Coverage check
+## 5. Probe results 2026-05-01
 
-`grep -E "^export (function|const)" src/memory/sqlite.ts` lists 31 export lines (30 functions + `CURRENT_SCHEMA_VERSION`). Each has a section above. Three (`createTask`, `updateTaskState`, `getRunEvents`) are explicitly marked vestigial with grep proof. Fifteen consumer call sites outside `src/memory/sqlite.ts` are enumerated with their CLI-rooted caller chains in section 2.
+Behavioral probes on `node dist/cli/index.js run --agent claude-code "echo hi"`:
 
-## 4. Open investigations
-
-1. **DAG-task plumbing** (`insertDagTask`, `claimDagTask`, `updateDagTaskStatus`, `getDagTaskById/Name`, `getDagTasksByRun`, `countCompletedDagTasks`): does any production flow exercise `chanakya run --resume` after a crash? If not, the entire `dag_tasks` table is a SQLite-mirror sidecar that no consumer actually relies on (the in-memory `TaskGraph` is the working source of truth during a run). Probe: `git log --since='2 weeks ago' --grep='resume'` + grep CLI usage logs.
-2. **Thread plumbing** (`createThread`, `updateThreadStatus`, `getThread`, `getRunThreads`, `getThreadEvents` partly): does anything other than the observer-server snapshot UI and the `register_task` invariant-check actually need persisted threads? In-memory `Map<threadId, parentThreadId>` covers the parent-attribution case; events JSONL filtered by `threadId` covers `getThreadEvents`. Probe: stub the writes, run a full smoke (`chanakya run "hi"` + `chanakya threads <runId>`), verify only cosmetic regressions.
-3. **Cross-process atomic claim** (`claimDagTask`): is there a real flow with two sub-agent processes racing for the same `ready` node? Cheap probe: grep `claim_task` event payloads for `ok:false` outcomes; if none observed across a representative span, the atomic CAS is dead weight.
+1. **dag_tasks table**: Receives rows. Latest runId `31fd00ce-47d9-4dac-8619-e92dba54ee77` has 1 row in `dag_tasks`.
+2. **threads table**: Receives rows. Latest runId `31fd00ce-47d9-4dac-8619-e92dba54ee77` has 2 rows in `threads`.
+3. **claimDagTask**: 0 calls in DB (`SELECT COUNT(*) FROM events WHERE type = 'tool_call' AND payload LIKE '%claim_task%';` -> 0). `RunCoordinator` handles transitions automatically in `_spawnTask`, making this vestigial.
+4. **countCompletedDagTasks**: Only caller is `drift-canary.ts` which is marked for deletion.
+5. **Hierarchy/Dependency recomputability**: `task:registered` events do NOT capture the full `spec` or `dependsOn` fields; `threads` hierarchy is not captured in `task:registered` (only in `subtask_complete` which fires after task completion). Therefore, `dag_tasks` and `threads` are NOT fully recomputable from the current `events.jsonl` schema and must be migrated.
