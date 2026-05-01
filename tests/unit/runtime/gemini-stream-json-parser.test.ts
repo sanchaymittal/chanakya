@@ -1,6 +1,7 @@
 // tests/unit/runtime/gemini-stream-json-parser.test.ts
 import { describe, it, expect } from 'vitest'
 import type { GeminiStreamJsonEvent } from '../../../src/runtime/gemini-stream-json-parser.types'
+import { GeminiStreamJsonParser } from '../../../src/runtime/gemini-stream-json-parser'
 
 describe('GeminiStreamJsonEvent union', () => {
   it('accepts all six event types with discriminator', () => {
@@ -14,5 +15,49 @@ describe('GeminiStreamJsonEvent union', () => {
       { type: 'RESULT', status: 'success', stats: { inputTokens: 100, outputTokens: 50, cachedTokens: 0 } },
     ]
     expect(events).toHaveLength(7)
+  })
+})
+
+describe('GeminiStreamJsonParser.feed', () => {
+  it('parses single complete line', () => {
+    const events: any[] = []
+    const p = new GeminiStreamJsonParser(e => events.push(e))
+    p.feed(Buffer.from('{"type":"INIT","sessionId":"abc"}\n'))
+    expect(events).toEqual([{ type: 'INIT', sessionId: 'abc' }])
+  })
+
+  it('buffers across chunks until newline', () => {
+    const events: any[] = []
+    const p = new GeminiStreamJsonParser(e => events.push(e))
+    p.feed(Buffer.from('{"type":"MES'))
+    expect(events).toHaveLength(0)
+    p.feed(Buffer.from('SAGE","role":"assistant","content":"hi"}\n'))
+    expect(events).toEqual([{ type: 'MESSAGE', role: 'assistant', content: 'hi' }])
+  })
+
+  it('parses multiple events in one chunk', () => {
+    const events: any[] = []
+    const p = new GeminiStreamJsonParser(e => events.push(e))
+    p.feed(Buffer.from('{"type":"INIT","sessionId":"a"}\n{"type":"RESULT","status":"success"}\n'))
+    expect(events).toHaveLength(2)
+    expect(events[1].type).toBe('RESULT')
+  })
+
+  it('ignores blank lines and lines that fail to parse', () => {
+    const events: any[] = []
+    const errors: any[] = []
+    const p = new GeminiStreamJsonParser(e => events.push(e), err => errors.push(err))
+    p.feed(Buffer.from('\n{"type":"INIT","sessionId":"a"}\nnot-json\n{"type":"RESULT","status":"success"}\n'))
+    expect(events).toHaveLength(2)
+    expect(errors).toHaveLength(1)
+  })
+
+  it('flushes residual buffered line on `end()`', () => {
+    const events: any[] = []
+    const p = new GeminiStreamJsonParser(e => events.push(e))
+    p.feed(Buffer.from('{"type":"RESULT","status":"success"}'))  // no newline
+    expect(events).toHaveLength(0)
+    p.end()
+    expect(events).toHaveLength(1)
   })
 })
