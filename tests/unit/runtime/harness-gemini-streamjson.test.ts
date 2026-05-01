@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import EventEmitter from 'events'
 import type { Session, SessionEvent } from '../../../src/runtime/session'
 import type { CodingAgent } from '../../../src/agents'
@@ -13,6 +13,25 @@ vi.mock('../../../src/runtime/mcp-server', () => ({
     }
     async stop() {}
   },
+}))
+
+vi.mock('../../../src/runtime/token-parser', () => ({
+  parseGeminiTokens: vi.fn().mockResolvedValue({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 }),
+  parseClaudeTokens: vi.fn().mockReturnValue({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 }),
+  parseOpencodeTokens: vi.fn().mockReturnValue({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 }),
+  extractGeminiTokensFromResult: vi.fn((payload: any) => {
+    if (!payload.stats) return null
+    return {
+      input_tokens: Number(payload.stats.inputTokens ?? 0),
+      output_tokens: Number(payload.stats.outputTokens ?? 0),
+      cached_tokens: Number(payload.stats.cachedTokens ?? 0),
+    }
+  }),
+}))
+
+const insertTokenUsageMock = vi.fn()
+vi.mock('../../../src/memory/sqlite', () => ({
+  insertTokenUsage: (...args: any[]) => insertTokenUsageMock(...args),
 }))
 
 function makeFakeSession() {
@@ -61,6 +80,10 @@ function makeFakeSandbox(): Sandbox {
 }
 
 describe('Harness stream-json wiring for gemini', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
   it('emits session events from JSONL stdout for gemini agent', async () => {
     const { session, appended } = makeFakeSession()
 
@@ -187,5 +210,71 @@ describe('Harness stream-json wiring for gemini', () => {
     const types = appended.map(e => e.type)
     expect(types).not.toContain('tool_call')
     expect(types).not.toContain('task_complete')
+  })
+
+  it('records token_usage from RESULT.stats when stream-json present', async () => {
+    const { session } = makeFakeSession()
+
+    const stdoutEmitter = new EventEmitter()
+    const stderrEmitter = new EventEmitter()
+    const procEmitter = new EventEmitter()
+    const fakeProc: any = {
+      stdout: stdoutEmitter,
+      stderr: stderrEmitter,
+      on: (e: string, fn: (...a: any[]) => void) => procEmitter.on(e, fn),
+      kill: () => {},
+    }
+
+    const fakeAgent: CodingAgent = {
+      name: 'gemini',
+      model: 'gemini-2.5-flash',
+      available: async () => true,
+      bootstrap: async () => {},
+      start: async () => fakeProc,
+      isOneShot: () => false,
+      probeQuota: async () => false,
+    }
+
+    const contextPacket: ContextPacket = {
+      runGoal: 'g',
+      taskName: 'n',
+      taskId: 't1',
+      taskIntent: 'do',
+    }
+
+    const runPromise = new Harness({ repoUrlPrefixFn: () => null }).run(
+      fakeAgent,
+      {} as any,
+      session,
+      makeFakeSandbox(),
+      contextPacket,
+      5_000,
+      5_000,
+    )
+
+    // Wait for harness to call agent.start() and register stdout listener
+    await new Promise(r => setTimeout(r, 20))
+
+    const emit = (line: string) =>
+      stdoutEmitter.emit('data', Buffer.from(line + '\n'))
+
+    // Emit RESULT with stats — the stream-json branch should pick these up
+    emit('{"type":"RESULT","status":"success","stats":{"inputTokens":10,"outputTokens":5,"cachedTokens":0}}')
+
+    // Give parser a microtask tick before process exit so task_complete is appended first
+    await new Promise(r => setImmediate(r))
+
+    // Simulate process exit
+    procEmitter.emit('exit', 0, null)
+
+    await runPromise
+
+    // Verify insertTokenUsage was called with stream-json stats (not fallback zeros)
+    expect(insertTokenUsageMock).toHaveBeenCalledWith(
+      'r1',
+      't1',
+      'subagent:gemini',
+      { input_tokens: 10, output_tokens: 5, cached_tokens: 0 },
+    )
   })
 })

@@ -8,7 +8,7 @@ import type { Sandbox } from './sandbox'
 import type { WorkOutput } from '../types/artifacts'
 import type { ContextPacket } from '../types/task'
 import { ChanakayMCPServer } from './mcp-server'
-import { parseGeminiTokens, parseClaudeTokens, parseOpencodeTokens } from './token-parser'
+import { parseGeminiTokens, parseClaudeTokens, parseOpencodeTokens, extractGeminiTokensFromResult } from './token-parser'
 import { insertTokenUsage } from '../memory/sqlite'
 import { RollingBuffer } from './rolling-buffer'
 import { GeminiStreamJsonParser, translate } from './gemini-stream-json-parser'
@@ -229,7 +229,17 @@ export class Harness {
       const stdout = outBuffer.concat().toString('utf8')
       let tokens: { input_tokens: number; output_tokens: number; cached_tokens: number }
       if (agent.name === 'gemini') {
-        tokens = await parseGeminiTokens(session.runId)
+        // Prefer stream-json stats from the task_complete event when present.
+        // Use spread to avoid mutating the session's event array with in-place reverse.
+        const completeEvt = [...session.events()]
+          .reverse()
+          .find((e: any) => e.type === 'task_complete' && e.payload?.source === 'stream-json')
+        if (completeEvt) {
+          const fromResult = extractGeminiTokensFromResult(completeEvt.payload as any)
+          tokens = fromResult ?? await parseGeminiTokens(session.runId)
+        } else {
+          tokens = await parseGeminiTokens(session.runId)
+        }
       } else if (agent.name === 'antigravity') {
         // intentional: ag does not expose tokens
         tokens = { input_tokens: 0, output_tokens: 0, cached_tokens: 0 }
