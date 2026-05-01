@@ -2,9 +2,41 @@
  * Smoke test for CLI --json output shape.
  * Seeds in-memory SQLite with one run and verifies the JSON output from aggregateUsage.
  */
-import { expect, test } from 'vitest'
+import { expect, test, describe } from 'vitest'
 import { createRun, updateRunState, appendEvent } from '../../../src/memory/sqlite'
 import { aggregateUsage } from '../../../src/observability/usage/run-aggregator'
+import { chooseUsageMode } from '../../../src/cli/commands/usage'
+
+// ---------------------------------------------------------------------------
+// chooseUsageMode unit tests (C-1 + C-2)
+// ---------------------------------------------------------------------------
+
+describe('chooseUsageMode', () => {
+  const makeCmd = (source: 'cli' | 'default') => ({
+    getOptionValueSource: (_key: string) => source,
+  })
+
+  test('--json always wins regardless of TTY', () => {
+    expect(chooseUsageMode({ json: true }, false, true)).toBe('json')
+    expect(chooseUsageMode({ json: true }, false, false)).toBe('json')
+    expect(chooseUsageMode({ json: true }, true, true)).toBe('json')
+  })
+
+  test('non-interactive (pipe/CI) → text mode', () => {
+    // process.stdout.isTTY = false simulated via interactive=false
+    expect(chooseUsageMode({}, false, false)).toBe('text')
+  })
+
+  test('--last explicitly provided → text mode even in TTY', () => {
+    // C-2: chanakya usage --last 10 must not open TUI
+    expect(chooseUsageMode({}, true, true)).toBe('text')
+    expect(chooseUsageMode({}, true, false)).toBe('text')
+  })
+
+  test('interactive with no --last → TUI mode', () => {
+    expect(chooseUsageMode({}, false, true)).toBe('tui')
+  })
+})
 
 test('aggregateUsage --json shape: has required fields', async () => {
   const runId = `cli-smoke-${Date.now()}`

@@ -10,6 +10,27 @@ interface UsageOpts {
   period?: string
 }
 
+export type UsageMode = 'json' | 'text' | 'tui'
+
+/**
+ * Pure helper: determines which output mode to use.
+ * Extracted for unit-testability — no side-effects.
+ *
+ * Priority:
+ *  1. --json  → 'json'
+ *  2. --last explicitly set by user OR not interactive → 'text'
+ *  3. default → 'tui'
+ */
+export function chooseUsageMode(
+  opts: { json?: boolean },
+  lastExplicit: boolean,
+  interactive: boolean,
+): UsageMode {
+  if (opts.json) return 'json'
+  if (lastExplicit || !interactive) return 'text'
+  return 'tui'
+}
+
 function renderTextSummary(runs: ChanakyaRunUsage[]): void {
   if (runs.length === 0) {
     console.log('No runs found. Run `chanakya run "your intent"` to get started.')
@@ -61,7 +82,7 @@ export function usageCommand() {
     .option('--json', 'Output raw JSON (ChanakyaRunUsage[])')
     .option('--last <n>', 'Quick text summary of last N runs (no TUI)', '10')
     .option('--period <p>', 'Period for TUI: today|7d|30d|month|all (default: 7d)')
-    .action(async (opts: UsageOpts) => {
+    .action(async (opts: UsageOpts, cmd: Command) => {
       // Compute since date
       let sinceDate: Date | undefined
       if (opts.since) {
@@ -73,23 +94,23 @@ export function usageCommand() {
       }
 
       const lastN = parseInt(opts.last, 10) || 10
+      const interactive = !!(process.stdout.isTTY && process.stdin.isTTY)
+      const lastExplicit = cmd.getOptionValueSource('last') === 'cli'
+      const mode = chooseUsageMode(opts, lastExplicit, interactive)
 
-      // --json mode: dump JSON and exit
-      if (opts.json) {
+      if (mode === 'json') {
         const runs = await aggregateUsage({ since: sinceDate, limit: lastN })
         console.log(JSON.stringify(runs, null, 2))
         return
       }
 
-      // --last mode (explicitly set by user to something other than default):
-      // quick text summary without TUI
-      if (opts.last && opts.last !== '10') {
+      if (mode === 'text') {
         const runs = await aggregateUsage({ since: sinceDate, limit: lastN })
         renderTextSummary(runs)
         return
       }
 
-      // Default: try TUI; fall back to text if ink not available or not a TTY
+      // mode === 'tui': try Ink; fall back to text if not available
       try {
         // Dynamic import keeps ink/react out of the startup bundle entirely
         // and ensures we only load them when actually opening the TUI
@@ -105,7 +126,7 @@ export function usageCommand() {
         const { waitUntilExit } = ink.render(element)
         await waitUntilExit()
       } catch (_err) {
-        // Ink not available or non-interactive TTY — fall back to text
+        // Ink not available — fall back to text
         const periodArg = (opts.period as 'today' | '7d' | '30d' | 'month' | 'all' | undefined) ?? '7d'
         const runs = await aggregateByPeriod(periodArg)
         renderTextSummary(runs)

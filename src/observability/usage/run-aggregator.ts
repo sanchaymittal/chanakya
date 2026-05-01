@@ -3,8 +3,6 @@
  * to produce ChanakyaRunUsage[] with per-attempt cost and token breakdowns.
  */
 
-import path from 'path'
-import os from 'os'
 import { listRuns, getEventsSince, getRunTokenSummary } from '../../memory/sqlite'
 import type { RunRow, EventRow } from '../../memory/sqlite'
 import { claude } from './providers/claude'
@@ -12,6 +10,7 @@ import { gemini } from './providers/gemini'
 import { opencode } from './providers/opencode'
 import { antigravity } from './providers/antigravity'
 import type { Provider, ParsedProviderCall } from './providers/types'
+import { calculateCost } from './models'
 
 export type AgentOutcome =
   | 'task_complete'
@@ -77,6 +76,8 @@ function classifyOutcome(type: string): AgentOutcome {
 
 type RawAttempt = {
   agentName: string
+  /** Model reported in the agent_started payload, if present */
+  model: string
   startedAt: string
   endedAt: string
   outcome: AgentOutcome
@@ -90,6 +91,7 @@ type RawAttempt = {
 function parseAttempts(events: EventRow[]): RawAttempt[] {
   const attempts: RawAttempt[] = []
   let currentAgent: string | null = null
+  let currentModel: string = ''
   let currentStart: string | null = null
   let toolCallCount = 0
 
@@ -102,6 +104,7 @@ function parseAttempts(events: EventRow[]): RawAttempt[] {
       if (currentAgent && currentStart) {
         attempts.push({
           agentName: currentAgent,
+          model: currentModel,
           startedAt: currentStart,
           endedAt: ev.ts,
           outcome: 'unknown',
@@ -109,6 +112,7 @@ function parseAttempts(events: EventRow[]): RawAttempt[] {
         })
       }
       currentAgent = (payload.agent as string) ?? 'unknown'
+      currentModel = (payload.model as string) ?? ''
       currentStart = (payload.ts as string) || ev.ts
       toolCallCount = 0
     } else if (ev.type === 'tool_call') {
@@ -116,12 +120,14 @@ function parseAttempts(events: EventRow[]): RawAttempt[] {
     } else if (TERMINAL_TYPES.has(ev.type) && currentAgent && currentStart) {
       attempts.push({
         agentName: currentAgent,
+        model: currentModel,
         startedAt: currentStart,
         endedAt: ev.ts,
         outcome: classifyOutcome(ev.type),
         toolCallCount,
       })
       currentAgent = null
+      currentModel = ''
       currentStart = null
       toolCallCount = 0
     }
@@ -131,6 +137,7 @@ function parseAttempts(events: EventRow[]): RawAttempt[] {
   if (currentAgent && currentStart) {
     attempts.push({
       agentName: currentAgent,
+      model: currentModel,
       startedAt: currentStart,
       endedAt: new Date().toISOString(),
       outcome: 'unknown',
@@ -141,30 +148,11 @@ function parseAttempts(events: EventRow[]): RawAttempt[] {
   return attempts
 }
 
-/**
- * Compute the chanakya project path hash that Claude uses to index sessions.
- * Claude stores sessions under ~/.claude/projects/<hash>/ where <hash> is the
- * absolute project path with slashes replaced by dashes.
- */
-function claudeProjectHash(projectRoot: string): string {
-  return projectRoot.replace(/\//g, '-')
-}
-
-/**
- * Given a runId, compute what the Claude sub-agent's worktree path would be.
- * Sub-agents run in .chanakya/worktrees/<runId>/ relative to the repo root.
- */
-function worktreePath(repoRoot: string, runId: string): string {
-  return path.join(repoRoot, '.chanakya', 'worktrees', runId)
-}
-
 /** Collect all provider calls for a time window, keyed by provider name */
 async function collectProviderCalls(
   agentName: string,
   startedAt: string,
   endedAt: string,
-  repoRoot: string,
-  runId: string,
   seenKeys: Set<string>,
 ): Promise<ParsedProviderCall[]> {
   const provider = PROVIDER_BY_AGENT[agentName]
@@ -177,20 +165,7 @@ async function collectProviderCalls(
   const calls: ParsedProviderCall[] = []
 
   try {
-    // For Claude: look in both main project dir and the sub-agent worktree dir
-    // Sub-agents write sessions keyed by their cwd (the worktree path)
-    let sources = await provider.discoverSessions()
-
-    // Also check the worktree-specific project hash for Claude
-    if (agentName === 'claude-code') {
-      const wtPath = worktreePath(repoRoot, runId)
-      const wtHash = claudeProjectHash(wtPath)
-      const projectsDir = path.join(os.homedir(), '.claude', 'projects')
-      const wtSources = await provider.discoverSessions(os.homedir()).catch(() => [])
-      // Filter to only the worktree-hash project
-      const filtered = wtSources.filter(s => s.project === wtHash || s.project.includes(runId))
-      if (filtered.length > 0) sources = filtered
-    }
+    const sources = await provider.discoverSessions()
 
     for (const source of sources) {
       const parser = provider.createSessionParser(source, seenKeys)
@@ -253,7 +228,7 @@ export interface AggregateOptions {
  * Main entry point: returns chanakya runs with per-attempt token + cost attribution.
  */
 export async function aggregateUsage(opts: AggregateOptions = {}): Promise<ChanakyaRunUsage[]> {
-  const { since, limit = 20, repoRoot = process.cwd() } = opts
+  const { since, limit = 20 } = opts
 
   let runs: RunRow[] = listRuns()
   if (since) {
@@ -276,8 +251,6 @@ export async function aggregateUsage(opts: AggregateOptions = {}): Promise<Chana
         ra.agentName,
         ra.startedAt,
         ra.endedAt,
-        repoRoot,
-        run.id,
         seenKeys,
       )
 
@@ -297,6 +270,9 @@ export async function aggregateUsage(opts: AggregateOptions = {}): Promise<Chana
             fallbackInput = Math.round(tokenSummary.input_tokens / count)
             fallbackOutput = Math.round(tokenSummary.output_tokens / count)
             fallbackCached = Math.round(tokenSummary.cached_tokens / count)
+            // Derive cost using the per-attempt model name from agent_started payload
+            const modelForCost = ra.model
+            fallbackCost = calculateCost(modelForCost, fallbackInput, fallbackOutput, 0, fallbackCached, 0)
           }
         } catch { /* non-fatal */ }
       }

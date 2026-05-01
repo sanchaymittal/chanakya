@@ -15,7 +15,7 @@ Initial alpha release.
 - `chanakya run-parallel [intents...]` — concurrent multi-intent runs
 - `chanakya status [runId]` — list runs or inspect one
 - `chanakya tokens <runId>` — input/output/cached token breakdown per run
-- `chanakya usage` — cost rollup across runs, grouped by run
+- `chanakya usage` — interactive TUI (codeburn-style) in TTY; `--last N` for quick text summary; `--json` for machine output; pipes/CI fall back to text automatically
 - `chanakya replay <runId>` — raw event log stream
 - `chanakya observe` — ship events to Arize Phoenix as OTel spans
 - `chanakya serve --stdio` — run chanakya as an MCP server
