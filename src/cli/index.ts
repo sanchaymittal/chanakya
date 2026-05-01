@@ -60,6 +60,7 @@ program
   .option('--intent-category <cat>', 'Bench category: coding|reasoning|reviewing|text|image', parseEnum(VALID_CATEGORIES, '--intent-category'))
   .option('--max-input-price <n>', 'Reject models above this $/M input tokens', parseFiniteFloat('--max-input-price'))
   .option('--max-output-price <n>', 'Reject models above this $/M output tokens', parseFiniteFloat('--max-output-price'))
+  .option('-q, --quiet', 'suppress live event tail (default: off when stdout is TTY)')
   .action(async (intent: string, opts: {
     skipReview: boolean
     agent?: AgentName | 'auto'
@@ -68,6 +69,7 @@ program
     intentCategory?: IntentCategory
     maxInputPrice?: number
     maxOutputPrice?: number
+    quiet?: boolean
   }) => {
     await preflight()
     if (intent === 'resume') {
@@ -91,6 +93,7 @@ program
       effort: opts.effort,
       intentCategory: opts.intentCategory,
       constraints,
+      quiet: opts.quiet,
     })
   })
 

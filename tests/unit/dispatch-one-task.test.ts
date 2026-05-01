@@ -8,6 +8,45 @@ const makeAgent = (name = 'gemini') => ({ name, available: vi.fn().mockResolvedV
 const makeSelectAgent = (agentName = 'gemini') =>
   vi.fn().mockResolvedValue(makeAgent(agentName))
 
+describe('dispatchOneTask — task:decision payload (P40.9)', () => {
+  it('emits task:decision with worktree_root and worktree_branch', async () => {
+    const emittedPayloads: Array<{ taskId: string; payload: Record<string, unknown> }> = []
+    const mockBus = {
+      emitTask: vi.fn((event: string, taskId: string, payload: Record<string, unknown>) => {
+        if (event === 'task:decision') {
+          emittedPayloads.push({ taskId, payload })
+        }
+      }),
+    }
+    const harness = { run: vi.fn().mockResolvedValue({ status: 'success', summary: 'ok', artifacts: [] }) }
+    const sandboxFactory = vi.fn().mockResolvedValue({
+      commitAll: vi.fn().mockResolvedValue(undefined),
+      diffSinceBase: vi.fn().mockResolvedValue(''),
+      push: vi.fn().mockResolvedValue(undefined),
+      createPR: vi.fn().mockResolvedValue('https://pr-url'),
+      remove: vi.fn().mockResolvedValue(undefined),
+      root: '/tmp/sandbox-wt',
+      branch: 'chanakya/run1/task1',
+    })
+    await dispatchOneTask({
+      runId: 'r1', taskId: 't1', name: 'task', intent: 'do thing',
+      agentType: 'auto', baseBranch: 'main',
+      bus: mockBus as any,
+      _harness: harness as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: makeSelectAgent('gemini') as any,
+    })
+
+    expect(emittedPayloads).toHaveLength(1)
+    const payload = emittedPayloads[0].payload
+    expect(typeof payload.worktree_root).toBe('string')
+    expect(payload.worktree_root).toBeTruthy()
+    expect(typeof payload.worktree_branch).toBe('string')
+    expect(payload.worktree_branch).toBeTruthy()
+    expect(String(payload.worktree_branch)).toMatch(/^chanakya\//)
+  })
+})
+
 describe('dispatchOneTask — config loading (T7 regression)', () => {
   let tmpHome: string
 

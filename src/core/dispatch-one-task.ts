@@ -215,6 +215,8 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         effort: input.effort ?? 'medium',
         intentCategory: input.intentCategory ?? 'coding',
         constraints: input.constraints ?? null,
+        worktree_root: sandbox.root,
+        worktree_branch: sandbox.branch,
       })
     }
 

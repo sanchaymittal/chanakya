@@ -157,6 +157,19 @@ export function formatEvent(event: MemEvent, opts?: FormatOptions): string {
       return truncate(line)
     }
 
+    case 'task:decision': {
+      const attempt = String(p.attempt ?? '?')
+      const agent = String(p.agent ?? '?')
+      const model = String(p.model ?? '?')
+      const effort = String(p.effort ?? 'medium')
+      const root = String(p.worktree_root ?? '')
+      const branch = String(p.worktree_branch ?? '')
+      const head = `${chalk.magenta('▶ DECIDE')} attempt#${attempt}  agent=${chalk.bold(agent)}  model=${model}  effort=${effort}`
+      if (!root && !branch) return truncate(head)
+      const cont = `         worktree=${chalk.dim(root)}  branch=${chalk.dim(branch)}`
+      return `${truncate(head)}\n${truncate(cont)}`
+    }
+
     default: {
       if (event.type.startsWith('state:')) {
         const value = String(p.state ?? event.type.replace('state:', ''))
