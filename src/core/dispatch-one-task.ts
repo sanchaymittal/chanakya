@@ -4,7 +4,7 @@ import * as os from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { Sandbox } from '../runtime/sandbox'
 import { Session } from '../runtime/session'
-import { Harness } from '../runtime/harness'
+import { Harness, currentRepoUrlPrefix } from '../runtime/harness'
 import { ToolRegistry } from '../runtime/tool-registry'
 import { selectAgent } from '../agents/catalog'
 import type { RunBus } from '../runtime/run-bus'
@@ -26,6 +26,27 @@ const SALVAGE_BRANCH_RE = /^(feat|fix|chore|test|docs|refactor|revert|perf|style
  * Format: chanakya/<runId>/<taskId> (UUIDs are lowercase hex + hyphens).
  */
 const CHANAKYA_UUID_BRANCH_RE = /^chanakya\/[0-9a-f-]+\/[0-9a-f-]+$/
+
+/**
+ * M.19 — Recover an existing PR URL from createPR-fail signals.
+ *
+ * When `gh pr create` errors with "a pull request for branch X already exists" the
+ * existing PR URL is in stderr. The worker summary may also contain the URL when the
+ * harness emitted implicit-complete earlier. Scope the regex to THIS repo so foreign
+ * URLs in test fixtures or worker logs don't leak through.
+ */
+function extractRepoPrUrl(sandboxRoot: string, ...sources: Array<string | undefined | null>): string | undefined {
+  const prefix = currentRepoUrlPrefix(sandboxRoot)
+  if (!prefix) return undefined
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const re = new RegExp(`${escaped}\\d+`)
+  for (const s of sources) {
+    if (!s) continue
+    const m = s.match(re)
+    if (m) return m[0]
+  }
+  return undefined
+}
 
 /**
  * M.13 — Detect the actual branch the worker is using in the sandbox worktree.
@@ -260,6 +281,11 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
           )
         } catch (e) {
           console.error(`Failed to create PR for task ${taskId} (implicit):`, e)
+          // M.19 — gh "PR already exists" error includes the existing URL in stderr; worker
+          // summary may also carry it from a prior implicit-complete. Scope-match this repo.
+          const stderr = (e as { stderr?: Buffer | string })?.stderr
+          const stderrStr = typeof stderr === 'string' ? stderr : stderr?.toString('utf8')
+          prUrl = extractRepoPrUrl(sandbox.root, stderrStr, output.summary)
         }
 
         if (!input.keepSandbox) {
@@ -291,6 +317,10 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         )
       } catch (e) {
         console.error(`Failed to create PR for task ${taskId}:`, e)
+        // M.19 — recover existing PR URL from gh stderr / worker summary on failure.
+        const stderr = (e as { stderr?: Buffer | string })?.stderr
+        const stderrStr = typeof stderr === 'string' ? stderr : stderr?.toString('utf8')
+        prUrl = extractRepoPrUrl(sandbox.root, stderrStr, output.summary)
       }
 
       if (!input.keepSandbox) {
@@ -467,6 +497,10 @@ async function _trySalvage(
       )
     } catch (e) {
       console.error(`Failed to create salvage PR for task ${taskId}:`, e)
+      // M.19 — recover existing PR URL from gh stderr on duplicate-PR error during salvage.
+      const stderr = (e as { stderr?: Buffer | string })?.stderr
+      const stderrStr = typeof stderr === 'string' ? stderr : stderr?.toString('utf8')
+      prUrl = extractRepoPrUrl(sandbox.root, stderrStr)
     }
 
     const summary = `[salvaged from ${agentName}] ${prUrl ?? 'commits pushed but PR creation failed'}`
