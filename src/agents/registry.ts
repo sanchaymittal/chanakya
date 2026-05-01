@@ -98,7 +98,7 @@ async function buildDefaults(): Promise<Registry> {
     'claude-opus-4-6': 'xhigh',
     'claude-opus-4-7': 'max',
     'antigravity-claude-sonnet-4-6': 'medium',
-    'antigravity-claude-opus-4-6-thinking': 'xhigh',
+    'antigravity-claude-opus-4-6-thinking': 'max',
     'antigravity-gemini-3.1-pro-high': 'high',
     'antigravity-gemini-3.1-pro-low': 'medium',
     'antigravity-gemini-3-flash': 'medium',
