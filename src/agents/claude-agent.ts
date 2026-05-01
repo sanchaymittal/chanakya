@@ -5,11 +5,12 @@ import type { ChildProcess } from 'child_process'
 import type { CodingAgent } from './index'
 import { AGENT_STDIO_CONFIG } from './constants'
 import { WORKER_BOOTSTRAP_RULES } from './bootstrap-content'
+import { DEFAULT_CLAUDE_MODEL } from './defaults'
 
 export class ClaudeAgent implements CodingAgent {
   name = 'claude-code' // CI-allow-literal
 
-  constructor(public readonly model: string = 'claude-sonnet-4-6') {} // CI-allow-literal
+  constructor(public readonly model: string = DEFAULT_CLAUDE_MODEL) {}
 
   async available(): Promise<boolean> {
     try {
@@ -29,7 +30,7 @@ export class ClaudeAgent implements CodingAgent {
 
   async start(sessionId: string, _mcpUrl: string, intent: string, workdir?: string): Promise<ChildProcess> {
     const prompt = [
-      // M.1 — Explicit reminder at top of prompt: agent often skips task_complete. // CI-allow-literal
+      // M.1 — Explicit reminder at top of prompt: agent often skips task_complete.
       'IMPORTANT: You MUST call task_complete(<PR URL or summary>) at the very end of your work. Do not exit without calling it.',
       `You are a coding agent. Session ID: ${sessionId}`,
       'Rules:',

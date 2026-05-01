@@ -16,6 +16,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { Harness, DEFAULT_AGENT_TIMEOUT_MS, DEFAULT_AGENT_IDLE_TIMEOUT_MS } from '../../src/runtime/harness'
 import { dispatchOneTask } from '../../src/core/dispatch-one-task'
 import type { CodingAgent } from '../../src/agents/index'
+import { DEFAULT_CLAUDE_MODEL } from '../../src/agents/defaults'
 import type { Session } from '../../src/runtime/session'
 import type { Sandbox } from '../../src/runtime/sandbox'
 import type { ToolSet } from '../../src/runtime/tool-set'
@@ -106,8 +107,8 @@ function makeSessionWithEvents(events: SessionEvent[] = []): Session {
 
 function makeAgentThatHangs(): CodingAgent {
   return {
-    name: 'claude-code', // CI-allow-literal
-    model: 'claude-sonnet-4-6', // CI-allow-literal
+    name: 'claude-code',
+    model: DEFAULT_CLAUDE_MODEL,
     available: async () => true,
     bootstrap: async () => {},
     start: async () => {
@@ -122,8 +123,8 @@ function makeAgentThatHangs(): CodingAgent {
 
 function makeAgentThatExits(stdoutText = '', exitAfterMs = 50): CodingAgent {
   return {
-    name: 'claude-code', // CI-allow-literal
-    model: 'claude-sonnet-4-6', // CI-allow-literal
+    name: 'claude-code',
+    model: DEFAULT_CLAUDE_MODEL,
     available: async () => true,
     bootstrap: async () => {},
     start: async () => {
@@ -380,7 +381,7 @@ describe('M.3 — salvage cascade work', () => {
     })
     const sandboxFactory = vi.fn().mockResolvedValue(sb)
 
-    const agent1 = { name: 'claude-code', model: 'claude-sonnet-4-6' } // CI-allow-literal
+    const agent1 = { name: 'claude-code', model: DEFAULT_CLAUDE_MODEL }
     const agent2 = { name: 'antigravity', model: 'antigravity-model' }
     const selectAgentMock = vi.fn()
       .mockResolvedValueOnce(agent1)
@@ -518,7 +519,7 @@ describe('M.3 — cascade fallthrough when worktree is empty', () => {
       .mockResolvedValueOnce(sb1)
       .mockResolvedValueOnce(sb2)
 
-    const agent1 = { name: 'claude-code', model: 'claude-sonnet-4-6' } // CI-allow-literal
+    const agent1 = { name: 'claude-code', model: DEFAULT_CLAUDE_MODEL }
     const agent2 = { name: 'antigravity', model: 'antigravity-model' }
     const selectAgentMock = vi.fn()
       .mockResolvedValueOnce(agent1)

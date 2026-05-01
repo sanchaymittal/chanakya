@@ -5,11 +5,12 @@ import type { ChildProcess } from 'child_process'
 import type { CodingAgent } from './index'
 import { AGENT_STDIO_CONFIG } from './constants'
 import { AGENT_BOOTSTRAP_RULES } from './bootstrap-content'
+import { DEFAULT_OPENCODE_MODEL } from './defaults'
 
 export class OpencodeAgent implements CodingAgent {
   name = 'opencode'
 
-  constructor(public readonly model: string = 'opencode/claude-sonnet-4-6') {} // CI-allow-literal
+  constructor(public readonly model: string = DEFAULT_OPENCODE_MODEL) {}
 
   async available(): Promise<boolean> {
     try {
