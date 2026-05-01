@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { loadRegistry } from '../../src/agents/registry'
+import { AGENT_CATALOG } from '../../src/agents/catalog'
 
 describe('agents.d drop-in', () => {
   let home: string
@@ -110,5 +111,20 @@ describe('agents.d drop-in', () => {
     )
     const reg = await loadRegistry()
     expect(reg.agents.find(a => a.name === 'piped')).toBeDefined()
+  })
+
+  // B.5: antigravity probe correctness
+
+  it('antigravity catalog entry has checkAvailable set to "ag chat --help"', () => {
+    const entry = AGENT_CATALOG.find(e => e.name === 'antigravity')
+    expect(entry).toBeDefined()
+    expect(entry!.checkAvailable).toBe('ag chat --help')
+  })
+
+  it('registry passes catalog checkAvailable verbatim (no per-agent override)', async () => {
+    const reg = await loadRegistry()
+    const agEntry = reg.agents.find(a => a.name === 'antigravity')
+    expect(agEntry).toBeDefined()
+    expect(agEntry!.checkAvailable).toBe('ag chat --help')
   })
 })
