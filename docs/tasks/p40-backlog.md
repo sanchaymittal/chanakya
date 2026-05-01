@@ -19,7 +19,7 @@ in the per-task brief.
 | M.6   | Worker scope-adherence + out-of-scope file revert                        | `feedback_opencode_oos_file_scope_creep.md`                         |
 | M.8   | PR-URL regex too broad (M.1 follow-up)                                   | `feedback_cascade_fix_pr_255_introduced_critical_bugs.md` (partial) |
 | M.9   | Idle watchdog default-on for all `_waitForSignal` paths                  | session task list (pre-/clear)                                      |
-| M.19  | (label only — scope lost on /clear; rederive from usage)                 | n/a                                                                 |
+| M.19  | createPR-fail recovers existing PR URL — IN FLIGHT (PR #278)             | `project_chanakya_p39_audit_closed_2026_05_01.md`                   |
 | M.23  | (label only — scope lost on /clear; rederive from usage)                 | n/a                                                                 |
 | M.24  | (label only — scope lost on /clear; rederive from usage)                 | n/a                                                                 |
 | M.25  | (label only — scope lost on /clear; rederive from usage)                 | n/a                                                                 |
