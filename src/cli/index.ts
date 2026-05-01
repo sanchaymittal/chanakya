@@ -189,7 +189,8 @@ program
   .option('--events-dir <path>', 'Directory containing *.jsonl run event files')
   .option('--since <runId>', 'Resume from a specific runId (skip older files by mtime)')
   .option('--quiet', 'Suppress progress logging to stderr', false)
-  .action(async (opts: { endpoint?: string; eventsDir?: string; since?: string; quiet?: boolean }) => {
+  .option('--notify', 'Emit cascade transition alerts to stdout (also CHANAKYA_OBSERVE_NOTIFY=true)', false)
+  .action(async (opts: { endpoint?: string; eventsDir?: string; since?: string; quiet?: boolean; notify?: boolean }) => {
     await observeCommand(opts)
   })
 
