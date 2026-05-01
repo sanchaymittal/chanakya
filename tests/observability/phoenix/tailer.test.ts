@@ -34,6 +34,7 @@ vi.mock('../../../src/observability/phoenix/exporter', () => ({
 import { readGeminiRunTokens } from '../../../src/adapters/gemini-adapter'
 import { listClaudeSessions } from '../../../src/adapters/claude-adapter'
 import { exportSpanTree } from '../../../src/observability/phoenix/exporter'
+import { LRUSet } from '../../../src/observability/phoenix/tailer'
 
 // We test the internal resolveTokens logic indirectly through startTailer.
 // Create a temp dir with a fixture events file.
@@ -196,5 +197,42 @@ describe('F-08 — Phoenix tailer terminal-event gate', () => {
     } finally {
       fs.rmSync(terminalDir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('B.4 — LRU-bounded exportedRuns', () => {
+  it('size stays at cap after inserting cap+1 entries', () => {
+    const cap = 5
+    const lru = new LRUSet(cap)
+    for (let i = 0; i <= cap; i++) {
+      lru.add(`run-${i}`)
+    }
+    expect(lru.size).toBe(cap)
+  })
+
+  it('evicts oldest entry when cap exceeded; re-adding restores membership', () => {
+    const cap = 3
+    const lru = new LRUSet(cap)
+    lru.add('run-0')
+    lru.add('run-1')
+    lru.add('run-2')
+    // Adding run-3 should evict run-0 (oldest)
+    lru.add('run-3')
+    expect(lru.has('run-0')).toBe(false) // evicted → would trigger re-export
+    expect(lru.has('run-3')).toBe(true)  // newest still present
+    // Re-adding run-0 restores membership (simulates re-export path)
+    lru.add('run-0')
+    expect(lru.has('run-0')).toBe(true)
+    expect(lru.size).toBe(cap)           // cap still respected
+  })
+
+  it('does not evict when under cap', () => {
+    const cap = 10
+    const lru = new LRUSet(cap)
+    lru.add('run-a')
+    lru.add('run-b')
+    expect(lru.size).toBe(2)
+    expect(lru.has('run-a')).toBe(true)
+    expect(lru.has('run-b')).toBe(true)
   })
 })

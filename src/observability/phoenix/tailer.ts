@@ -141,8 +141,37 @@ function hasTerminalEvent(events: ChanakayaEvent[]): boolean {
   )
 }
 
-// Tracks runIds that have already been exported so we only export once per run.
-const exportedRuns = new Set<string>()
+// LRU cap configurable via env var (default 10 000)
+const EXPORTED_RUNS_LRU_CAP = (() => {
+  const val = Number(process.env.CHANAKYA_PHOENIX_EXPORTED_LRU_CAP)
+  return Number.isFinite(val) && val > 0 ? val : 10_000
+})()
+
+/** Map-based LRU set — insertion-order eviction. Exported for testability. */
+export class LRUSet {
+  private readonly _map = new Map<string, true>()
+
+  constructor(readonly cap: number) {}
+
+  has(key: string): boolean {
+    return this._map.has(key)
+  }
+
+  add(key: string): void {
+    this._map.set(key, true)
+    if (this._map.size > this.cap) {
+      const oldest = this._map.keys().next().value
+      if (oldest !== undefined) this._map.delete(oldest)
+    }
+  }
+
+  get size(): number {
+    return this._map.size
+  }
+}
+
+// Tracks runIds already exported — bounded LRU replacing the old unbounded Set.
+const exportedRuns = new LRUSet(EXPORTED_RUNS_LRU_CAP)
 
 async function processFile(file: string, opts: TailerOptions): Promise<void> {
   const runId = runIdFromFile(file)
@@ -227,7 +256,7 @@ export async function startTailer(opts: TailerOptions = {}): Promise<() => Promi
     watcher = fs.watch(eventsDir, (eventType, filename) => {
       if (!filename || !filename.endsWith('.jsonl')) return
       const file = path.join(eventsDir, filename)
-      // processFile is idempotent: exportedRuns Set prevents double-export per run
+      // processFile is idempotent: exportedRuns LRU prevents double-export per run
       processFile(file, opts).catch(err => {
         process.stderr.write(`[phoenix] error processing ${filename}: ${err}\n`)
       })
