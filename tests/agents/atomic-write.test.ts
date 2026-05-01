@@ -39,6 +39,10 @@ vi.mock('fs/promises', async (importOriginal) => {
       mockMemFs.set(dest, mockMemFs.get(src)!)
       mockMemFs.delete(src)
     }),
+    unlink: vi.fn(async (p: string) => {
+      mockCalls.push(`unlink:${p}`)
+      mockMemFs.delete(p)
+    }),
   }
 })
 
@@ -53,14 +57,15 @@ describe('atomicWriteJson — call-sequence and preservation', () => {
     vi.resetModules()
   })
 
-  it('calls writeFile on <path>.tmp then rename to <path> (F-11 — no partial-write window)', async () => {
+  it('calls writeFile on <path>.<pid>.<hex>.tmp then rename to <path> (F-11 — no partial-write window)', async () => {
     const { atomicWriteJson } = await import('../../src/agents/atomic-write')
     const target = '/fake/seq.json'
 
     await atomicWriteJson(target, { seq: true })
 
-    expect(mockCalls[0]).toBe(`writeFile:${target}.tmp`)
-    expect(mockCalls[1]).toBe(`rename:${target}.tmp->${target}`)
+    // tmp path includes pid and random hex suffix
+    expect(mockCalls[0]).toMatch(new RegExp(`^writeFile:${target.replace(/\//g, '\\/')}\\.\\d+\\.[0-9a-f]{12}\\.tmp$`))
+    expect(mockCalls[1]).toMatch(new RegExp(`^rename:${target.replace(/\//g, '\\/')}\\.\\d+\\.[0-9a-f]{12}\\.tmp->${target.replace(/\//g, '\\/')}$`))
   })
 
   it('final file contains the written data after rename', async () => {
@@ -91,5 +96,30 @@ describe('atomicWriteJson — call-sequence and preservation', () => {
 
     // Original file must still be intact — partial new data is only in .tmp
     expect(mockMemFs.get(target)).toBe(original)
+  })
+
+  it('concurrent writers', async () => {
+    const { atomicWriteJson } = await import('../../src/agents/atomic-write')
+    const target = '/fake/concurrent.json'
+
+    // Spawn 10 parallel writes to the same path
+    const payloads = Array.from({ length: 10 }, (_, i) => ({ id: i }))
+    const results = await Promise.allSettled(
+      payloads.map((p) => atomicWriteJson(target, p))
+    )
+
+    // None should throw
+    for (const r of results) {
+      expect(r.status).toBe('fulfilled')
+    }
+
+    // Final file content matches one of the inputs (last-writer-wins)
+    expect(mockMemFs.has(target)).toBe(true)
+    const final = JSON.parse(mockMemFs.get(target)!)
+    expect(payloads.some((p) => p.id === final.id)).toBe(true)
+
+    // No stray .tmp files remain
+    const tmpKeys = [...mockMemFs.keys()].filter((k) => k.includes('.tmp'))
+    expect(tmpKeys).toHaveLength(0)
   })
 })
