@@ -12,6 +12,14 @@ import { insertTokenUsage } from '../memory/sqlite'
 
 const POLL_MS = 500
 
+/** Default wall-clock timeout (ms) — overridable via CHANAKYA_AGENT_TIMEOUT_MS. */
+export const DEFAULT_AGENT_TIMEOUT_MS = 600_000
+/** Default idle watchdog threshold (ms) — overridable via CHANAKYA_AGENT_IDLE_TIMEOUT_MS. */
+export const DEFAULT_AGENT_IDLE_TIMEOUT_MS = 120_000
+
+/** Regex to detect a GitHub PR URL in agent stdout. */
+const PR_URL_RE = /https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/pull\/\d+/g
+
 /**
  * Rolling in-memory buffer that retains only the most recent `maxBytes` of data.
  * Used to bound stdout/stderr memory regardless of sub-agent verbosity.
@@ -59,7 +67,8 @@ export class Harness {
     session: Session,
     sandbox: Sandbox,
     contextPacket: ContextPacket,
-    timeoutMs: number = 300_000
+    timeoutMs: number = DEFAULT_AGENT_TIMEOUT_MS,
+    idleTimeoutMs: number = DEFAULT_AGENT_IDLE_TIMEOUT_MS
   ): Promise<WorkOutput> {
     const intent = [
       `Run goal: ${contextPacket.runGoal}`,
@@ -105,7 +114,7 @@ export class Harness {
       outBuffer.push(chunk)
     })
 
-    const { reason, exit_code, signal } = await this._waitForSignal(session, proc, timeoutMs)
+    const { reason, exit_code, signal } = await this._waitForSignal(session, proc, timeoutMs, idleTimeoutMs)
 
     // Flush and close the stderr log stream.
     await new Promise<void>((resolve) => {
@@ -159,10 +168,29 @@ export class Harness {
           }
         }
       }
+
+      // M.1 — implicit-completion detection on timeout.
+      // If the agent pushed a feature branch or a PR URL appears in stdout, treat as implicit success.
+      const implicitResult = await this._detectImplicitComplete(session, sandbox, outBuffer.concat().toString('utf8'), agent.name)
+      if (implicitResult) return implicitResult
+
       const stderr = truncateWithEllipsis(errBuffer.concat().toString('utf8'), 500)
       return {
         status: 'failure',
         summary: `Agent timed out after ${Math.round(timeoutMs / 1000)}s without calling task_complete. stderr: ${stderr}`,
+        artifacts: [],
+      }
+    }
+
+    if (reason === 'idle_timeout' && !session.isComplete()) {
+      // M.2 — idle watchdog fired: no tool_call events for > idleTimeoutMs.
+      // Check implicit complete before declaring failure.
+      const implicitResult = await this._detectImplicitComplete(session, sandbox, outBuffer.concat().toString('utf8'), agent.name)
+      if (implicitResult) return implicitResult
+
+      return {
+        status: 'failure',
+        summary: `Agent killed after ${Math.round(idleTimeoutMs / 1000)}s of inactivity (no tool calls)`,
         artifacts: [],
       }
     }
@@ -203,6 +231,11 @@ export class Harness {
           artifacts: [],
         }
       }
+
+      // M.1 — implicit-completion detection on process exit without task_complete.
+      const implicitResult = await this._detectImplicitComplete(session, sandbox, outBuffer.concat().toString('utf8'), agent.name)
+      if (implicitResult) return implicitResult
+
       const stderr = truncateWithEllipsis(errBuffer.concat().toString('utf8'), 500)
       return {
         status: 'failure',
@@ -233,14 +266,15 @@ export class Harness {
   _waitForSignal(
     session: Session,
     proc: import('child_process').ChildProcess,
-    timeoutMs: number
-  ): Promise<{ reason: 'complete' | 'process_exit' | 'timeout'; exit_code: number | null; signal: NodeJS.Signals | null }> {
+    timeoutMs: number,
+    idleTimeoutMs: number = DEFAULT_AGENT_IDLE_TIMEOUT_MS
+  ): Promise<{ reason: 'complete' | 'process_exit' | 'timeout' | 'idle_timeout'; exit_code: number | null; signal: NodeJS.Signals | null }> {
     return new Promise((resolve) => {
       let done = false
       let capturedExitCode: number | null = null
       let capturedSignal: NodeJS.Signals | null = null
 
-      const finish = (reason: 'complete' | 'process_exit' | 'timeout') => {
+      const finish = (reason: 'complete' | 'process_exit' | 'timeout' | 'idle_timeout') => {
         if (done) return
         done = true
         clearInterval(pollInterval)
@@ -248,8 +282,25 @@ export class Harness {
         resolve({ reason, exit_code: capturedExitCode, signal: capturedSignal })
       }
 
+      // Track timestamp of the last tool_call event to implement the idle watchdog.
+      let lastToolCallCount = 0
+      let lastActivityTs = Date.now()
+
       const pollInterval = setInterval(() => {
-        if (session.isComplete()) finish('complete')
+        if (session.isComplete()) {
+          finish('complete')
+          return
+        }
+        // Idle watchdog: check if any new tool_call events have arrived since last poll.
+        const toolCalls = session.events().filter(e => e.type === 'tool_call')
+        if (toolCalls.length > lastToolCallCount) {
+          lastToolCallCount = toolCalls.length
+          lastActivityTs = Date.now()
+        }
+        if (Date.now() - lastActivityTs > idleTimeoutMs) {
+          try { proc.kill('SIGTERM') } catch { /* already gone */ }
+          finish('idle_timeout')
+        }
       }, POLL_MS)
 
       proc.on('exit', (code: number | null, sig: NodeJS.Signals | null) => {
@@ -261,5 +312,42 @@ export class Harness {
 
       const timeoutHandle = setTimeout(() => finish('timeout'), timeoutMs)
     })
+  }
+
+  /**
+   * M.1 — Detect implicit task completion when an agent exits/times out without calling task_complete().
+   * Checks for (a) a PR URL in stdout, or (b) commits beyond base in the sandbox branch.
+   * Returns a WorkOutput with source:'implicit' if detected, or null if nothing found.
+   */
+  private async _detectImplicitComplete(
+    session: Session,
+    sandbox: Sandbox,
+    stdout: string,
+    agentName: string
+  ): Promise<WorkOutput | null> {
+    // Check stdout for a GitHub PR URL
+    const prMatches = stdout.match(PR_URL_RE)
+    const prUrl = prMatches?.[0]
+
+    // Check if sandbox branch has commits beyond base
+    const hasCommits = sandbox.hasCommitsBeyondBase?.() ?? false
+
+    if (!prUrl && !hasCommits) return null
+
+    const diff = await sandbox.diffSinceBase().catch(() => '')
+    const summary = prUrl
+      ? `[implicit complete] PR: ${prUrl}`
+      : `[implicit complete] agent ${agentName} pushed commits without calling task_complete`
+
+    // Emit a structured event so postmortems can see implicit completions.
+    session.append('task_complete', { summary, source: 'implicit', prUrl: prUrl ?? null })
+    session.append('run_complete', { status: 'success', exit_code: null, signal: null, ts: new Date().toISOString() })
+
+    return {
+      status: 'success',
+      diff,
+      summary,
+      artifacts: [],
+    }
   }
 }

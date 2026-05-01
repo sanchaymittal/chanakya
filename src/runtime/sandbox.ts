@@ -70,6 +70,49 @@ export class Sandbox {
     }
   }
 
+  /**
+   * Returns true if the sandbox branch has commits beyond the base branch.
+   * Used by the salvage/implicit-complete path to detect when an agent pushed
+   * real work without calling task_complete().
+   */
+  hasCommitsBeyondBase(): boolean {
+    try {
+      const out = execFileSync(
+        'git', ['rev-list', '--count', `${this.baseBranch}..HEAD`],
+        { cwd: this.root, stdio: 'pipe' }
+      ).toString('utf8').trim()
+      return parseInt(out, 10) > 0
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Returns true if the sandbox has uncommitted changes (tracked or untracked).
+   * Used by the salvage path to detect dirty worktrees before discarding them.
+   */
+  hasUncommittedChanges(): boolean {
+    try {
+      const status = execFileSync('git', ['status', '--porcelain'], { cwd: this.root, stdio: 'pipe' }).toString('utf8').trim()
+      return status.length > 0
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Returns the remote URL for a given branch if it is tracking a remote, or null if not pushed.
+   * Used by the salvage path to detect when a branch is already pushed upstream.
+   */
+  remoteBranchUrl(remote = 'origin'): string | null {
+    try {
+      execFileSync('git', ['ls-remote', '--exit-code', remote, this.branch], { cwd: this.root, stdio: 'pipe' })
+      return this.branch
+    } catch {
+      return null
+    }
+  }
+
   async remove(): Promise<void> {
     try {
       execFileSync('git', ['worktree', 'remove', '--force', this.root], { stdio: 'pipe' })
