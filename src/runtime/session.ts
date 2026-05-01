@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import { appendEvent, CURRENT_SCHEMA_VERSION } from '../memory/sqlite'
+import { appendEvent, CURRENT_SCHEMA_VERSION, getTaskCompletePayload } from '../memory/sqlite'
 import type { RunBus } from './run-bus'
 
 function eventsDir(): string {
@@ -122,13 +122,17 @@ export class Session {
 
   isComplete(): boolean {
     if (this._complete) return true
-    // Check JSONL file for task_complete events written by a subprocess (e.g. stdio MCP server)
-    const evs = this.events()
-    const completed = evs.find(e => e.taskId === this.taskId && e.type === 'task_complete')
-    if (completed) {
-      const payload = completed.payload as { summary?: string } | undefined
-      this._complete = true
-      this._summary = payload?.summary ?? ''
+    // Cross-process path: probe SQLite using the composite index on (thread_id, type).
+    // O(log n) indexed lookup instead of O(polls × events) JSONL re-read.
+    try {
+      const payloadJson = getTaskCompletePayload(this.threadId)
+      if (payloadJson !== null) {
+        const payload = JSON.parse(payloadJson) as { summary?: string } | undefined
+        this._complete = true
+        this._summary = payload?.summary ?? ''
+      }
+    } catch {
+      // SQLite unavailable (e.g. unit-test env without DB) — stay incomplete
     }
     return this._complete
   }
