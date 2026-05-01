@@ -22,6 +22,7 @@ function getDb(): Database.Database {
     }
     _db = new Database(dbPath)
     _db.pragma('journal_mode = WAL')
+    _db.pragma('foreign_keys = OFF')
     initSchema(_db)
     // Migration: add thread_id to events if not exists
     const eventsInfo = _db.prepare("PRAGMA table_info(events)").all() as any[]
@@ -162,17 +163,32 @@ export interface TaskRow {
   created_at: string
 }
 
-export function createRun(id: string, intent: string, baseBranch = 'main'): void {
+export function createRun(id: string, intent: string, _baseBranch = 'main'): void {
   const now = new Date().toISOString()
-  getDb()
-    .prepare('INSERT INTO runs (id, state, intent, base_branch, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(id, 'queued', intent, baseBranch, now, now)
+  const runDir = path.join('.chanakya', 'runs', id)
+  fs.mkdirSync(runDir, { recursive: true })
+  const statePath = path.join(runDir, 'state.json')
+  const runData = {
+    id,
+    intent,
+    state: 'created',
+    created_at: now,
+    updated_at: now,
+  }
+  fs.writeFileSync(statePath, JSON.stringify(runData, null, 2))
 }
 
 export function updateRunState(id: string, state: RunState): void {
-  getDb()
-    .prepare('UPDATE runs SET state = ?, updated_at = ? WHERE id = ?')
-    .run(state, new Date().toISOString(), id)
+  const runDir = path.join('.chanakya', 'runs', id)
+  const statePath = path.join(runDir, 'state.json')
+  const now = new Date().toISOString()
+
+  if (fs.existsSync(statePath)) {
+    const runData = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+    runData.state = state
+    runData.updated_at = now
+    fs.writeFileSync(statePath, JSON.stringify(runData, null, 2))
+  }
 }
 
 export function getRun(id: string): RunRow | undefined {

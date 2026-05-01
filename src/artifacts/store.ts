@@ -23,10 +23,23 @@ function readJson<T>(filePath: string): T {
 }
 
 export function writeRunState(runId: string, state: RunState): void {
-  writeJson(path.join(RUNS_DIR, runId, 'state.json'), { state, updatedAt: new Date().toISOString() })
+  const statePath = path.join(RUNS_DIR, runId, 'state.json')
+  const now = new Date().toISOString()
+  if (fs.existsSync(statePath)) {
+    try {
+      const data = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+      data.state = state
+      data.updated_at = now
+      fs.writeFileSync(statePath, JSON.stringify(data, null, 2), 'utf8')
+      return
+    } catch {
+      // ignore parse error, overwrite
+    }
+  }
+  writeJson(statePath, { state, updated_at: now })
 }
 
-export function readRunState(runId: string): { state: RunState; updatedAt: string } {
+export function readRunState(runId: string): { state: RunState; updated_at: string; created_at?: string; intent?: string; id?: string } {
   return readJson(path.join(RUNS_DIR, runId, 'state.json'))
 }
 
