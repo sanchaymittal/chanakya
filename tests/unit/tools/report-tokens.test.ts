@@ -10,7 +10,7 @@ describe('makeReportTokens tool', () => {
     closeDb()
   })
 
-  it('inserts a harness token_usage row with null task_id', async () => {
+  it('makeReportTokens is a no-op for SQLite (W3.3: DERIVE-ON-READ)', async () => {
     createRun(runId, 'test run')
     const tool = makeReportTokens(runId)
 
@@ -22,15 +22,11 @@ describe('makeReportTokens tool', () => {
     expect(JSON.parse(result)).toEqual({ ok: true })
 
     const rows = getRunTokenDetail(runId)
-    expect(rows).toHaveLength(1)
-    expect(rows[0].source).toBe('harness')
-    expect(rows[0].task_id).toBeNull()
-    expect(rows[0].input_tokens).toBe(5000)
-    expect(rows[0].output_tokens).toBe(1200)
-    expect(rows[0].cached_tokens).toBe(300)
+    // W3.3: should be empty as we no longer persist to SQLite
+    expect(rows).toHaveLength(0)
   })
 
-  it('defaults cached_tokens to 0 when omitted', async () => {
+  it('does not insert rows even when multiple calls (W3.3: DERIVE-ON-READ)', async () => {
     const runId2 = uuidv4()
     createRun(runId2, 'test run 2')
     const tool = makeReportTokens(runId2)
@@ -41,6 +37,6 @@ describe('makeReportTokens tool', () => {
     )
 
     const rows = getRunTokenDetail(runId2)
-    expect(rows[0].cached_tokens).toBe(0)
+    expect(rows).toHaveLength(0)
   })
 })
