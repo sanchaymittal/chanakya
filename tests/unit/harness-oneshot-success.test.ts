@@ -6,6 +6,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { Harness } from '../../src/runtime/harness'
+import { parseClaudeTokens } from '../../src/runtime/token-parser'
 import type { CodingAgent } from '../../src/agents/index'
 import type { ToolSet } from '../../src/runtime/tool-set'
 import type { Session } from '../../src/runtime/session'
@@ -204,5 +205,91 @@ describe('Harness one-shot timeout guard', () => {
     // Partial activity → fall through to generic timeout failure, not the "no tool activity" variant.
     expect(result.status).toBe('failure')
     expect(result.summary).toMatch(/timed out after/)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Rolling-buffer regression: one-shot agents use 16 MB cap, not 1 MB
+// ---------------------------------------------------------------------------
+
+describe('Harness one-shot rolling-buffer cap (p39-b1 regression)', () => {
+  it('preserves leading content when one-shot agent emits >2 MB of stdout', async () => {
+    // Construct stdout that exceeds the old 1 MB cap.
+    // With the old 1 MB RollingBuffer a single 3 MB chunk was pushed then
+    // immediately evicted (chunk > cap), leaving an empty buffer → failure.
+    // With the new 16 MB cap the full content is retained.
+    const leadingMarker = 'LEADING_CONTENT_PRESERVED\n'
+    const filler = 'x'.repeat(2 * 1024 * 1024) + '\n' // 2 MB
+    const trailingMarker = 'TASK_COMPLETE: all files written successfully'
+    const bigStdout = leadingMarker + filler + trailingMarker
+
+    const harness = new Harness()
+    const session = makeSessionWithEvents([])
+    const agent = makeOneShotAgent(bigStdout)
+
+    const result = await harness.run(agent, makeToolSet(), session, makeSandbox(), CONTEXT, 5000)
+
+    expect(result.status).toBe('success')
+    expect(result.summary).toContain('LEADING_CONTENT_PRESERVED')
+    expect(result.summary).toContain('TASK_COMPLETE')
+  })
+
+  it('still returns success for stdout just under 16 MB', async () => {
+    // Verify the 16 MB boundary itself does not drop content.
+    const stdout = 'START\n' + 'y'.repeat(15 * 1024 * 1024) + '\nEND'
+
+    const harness = new Harness()
+    const session = makeSessionWithEvents([])
+    const agent = makeOneShotAgent(stdout)
+
+    const result = await harness.run(agent, makeToolSet(), session, makeSandbox(), CONTEXT, 5000)
+
+    expect(result.status).toBe('success')
+    expect(result.summary).toContain('START')
+    expect(result.summary).toContain('END')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// parseClaudeTokens walk-from-end regression (p39-b1)
+// ---------------------------------------------------------------------------
+
+describe('parseClaudeTokens walk-from-end (p39-b1 regression)', () => {
+  it('finds result event when preceding lines are truncated at buffer boundary', () => {
+    // Simulate a buffer where the very first line is a truncated JSON fragment
+    // (the start was dropped by the rolling buffer) followed by a valid result event.
+    const stdout = [
+      'runcated-fragment-from-buffer-boundary', // chopped JSON from before the buffer start
+      '{"type":"assistant","message":{"content":[{"type":"text","text":"done"}]}}',
+      '{"type":"result","usage":{"input_tokens":777,"output_tokens":333,"cache_read_input_tokens":99}}',
+    ].join('\n')
+
+    const result = parseClaudeTokens(stdout)
+
+    expect(result.input_tokens).toBe(777)
+    expect(result.output_tokens).toBe(333)
+    expect(result.cached_tokens).toBe(99)
+  })
+
+  it('returns the LAST result event when multiple appear (walk-from-end finds it first)', () => {
+    const stdout = [
+      '{"type":"result","usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":0}}',
+      '{"type":"result","usage":{"input_tokens":500,"output_tokens":200,"cache_read_input_tokens":80}}',
+    ].join('\n')
+
+    const result = parseClaudeTokens(stdout)
+
+    expect(result.input_tokens).toBe(500)
+    expect(result.output_tokens).toBe(200)
+    expect(result.cached_tokens).toBe(80)
+  })
+
+  it('returns zeros when stdout contains only a truncated (malformed) result line', () => {
+    // The entire result line was chopped — no valid JSON survives.
+    const stdout = '{"type":"result","usage":{"input_tokens":500,"out' // truncated mid-line
+
+    const result = parseClaudeTokens(stdout)
+
+    expect(result).toEqual({ input_tokens: 0, output_tokens: 0, cached_tokens: 0 })
   })
 })

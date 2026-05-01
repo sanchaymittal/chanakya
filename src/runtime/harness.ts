@@ -10,6 +10,10 @@ import type { ContextPacket } from '../types/task'
 import { ChanakayMCPServer } from './mcp-server'
 import { parseGeminiTokens, parseClaudeTokens, parseOpencodeTokens } from './token-parser'
 import { insertTokenUsage } from '../memory/sqlite'
+import { RollingBuffer } from './rolling-buffer'
+
+// Re-export for back-compat — callers that imported RollingBuffer from harness still work.
+export { RollingBuffer } from './rolling-buffer'
 
 const POLL_MS = 500
 
@@ -17,6 +21,14 @@ const POLL_MS = 500
 export const DEFAULT_AGENT_TIMEOUT_MS = 600_000
 /** Default idle watchdog threshold (ms) — overridable via CHANAKYA_AGENT_IDLE_TIMEOUT_MS. */
 export const DEFAULT_AGENT_IDLE_TIMEOUT_MS = 120_000
+
+/**
+ * One-shot agents (antigravity, opencode) use stdout as their success summary.
+ * Use a 16 MB cap so verbose AG runs don't silently lose the leading context
+ * that operators need to diagnose failures. The 1 MB default (RollingBuffer) is
+ * kept for streaming agents (Claude / Gemini) whose stdout is event JSONL only.
+ */
+const ONESHOT_STDOUT_MAX_BYTES = 16 * 1024 * 1024
 
 /**
  * M.12 — Compute the PR URL prefix for the current repository.
@@ -41,39 +53,6 @@ export function currentRepoUrlPrefix(repoRoot: string): string | null {
     return `https://github.com/${m[1]}/${m[2]}/pull/`
   } catch {
     return null
-  }
-}
-
-/**
- * Rolling in-memory buffer that retains only the most recent `maxBytes` of data.
- * Used to bound stdout/stderr memory regardless of sub-agent verbosity.
- * Older chunks are dropped once the retained size would exceed the cap.
- */
-export class RollingBuffer {
-  private chunks: Buffer[] = []
-  private totalBytes = 0
-  readonly maxBytes: number
-
-  constructor(maxBytes: number = 1024 * 1024 /* 1 MB */) {
-    this.maxBytes = maxBytes
-  }
-
-  push(chunk: Buffer): void {
-    this.chunks.push(chunk)
-    this.totalBytes += chunk.length
-    // Drop oldest chunks until we are within the cap.
-    while (this.totalBytes > this.maxBytes && this.chunks.length > 0) {
-      const dropped = this.chunks.shift()!
-      this.totalBytes -= dropped.length
-    }
-  }
-
-  concat(): Buffer {
-    return Buffer.concat(this.chunks)
-  }
-
-  get length(): number {
-    return this.totalBytes
   }
 }
 
@@ -144,7 +123,13 @@ export class Harness {
       stderrStream.write(chunk)
     })
 
-    const outBuffer = new RollingBuffer()
+    // One-shot agents use stdout as their success summary — use a larger cap so
+    // verbose runs (e.g. long AG output) don't silently lose leading context.
+    // Streaming agents (Claude / Gemini) only need the tail for implicit-complete
+    // detection and token parsing, so the 1 MB default is fine for them.
+    const outBuffer = agent.isOneShot?.()
+      ? new RollingBuffer(ONESHOT_STDOUT_MAX_BYTES)
+      : new RollingBuffer()
     proc.stdout?.on('data', (chunk: Buffer) => {
       outBuffer.push(chunk)
     })

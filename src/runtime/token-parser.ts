@@ -43,11 +43,16 @@ export async function parseGeminiTokens(runId: string): Promise<TokenCounts> {
  * Parse Claude CLI stdout (--output-format stream-json) for token usage.
  * Claude emits newline-delimited JSON events. The final result event contains usage:
  *   {"type":"result","usage":{"input_tokens":N,"output_tokens":N,"cache_read_input_tokens":N}}
+ *
+ * Walk from END so a truncated line at the buffer boundary (where the rolling buffer
+ * dropped the start of a long line) doesn't mask the last well-formed result event.
  */
 export function parseClaudeTokens(stdout: string): TokenCounts {
-  let result: TokenCounts = { ...ZERO }
-  for (const line of stdout.split('\n')) {
-    const trimmed = line.trim()
+  const lines = stdout.split('\n')
+  // Walk from end — the result event is always last; O(1) in the common case and
+  // robust when the buffer was truncated (dropping content from the start).
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const trimmed = lines[i].trim()
     if (!trimmed) continue
     try {
       const parsed = JSON.parse(trimmed) as {
@@ -59,7 +64,7 @@ export function parseClaudeTokens(stdout: string): TokenCounts {
         }
       }
       if (parsed.type === 'result' && parsed.usage) {
-        result = {
+        return {
           input_tokens: parsed.usage.input_tokens ?? 0,
           output_tokens: parsed.usage.output_tokens ?? 0,
           cached_tokens: parsed.usage.cache_read_input_tokens ?? 0,
@@ -69,7 +74,7 @@ export function parseClaudeTokens(stdout: string): TokenCounts {
       // skip malformed lines
     }
   }
-  return result
+  return { ...ZERO }
 }
 
 /**
