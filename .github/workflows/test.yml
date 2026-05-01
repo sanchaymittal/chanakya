@@ -28,9 +28,4 @@ jobs:
         run: npm install --no-audit --prefer-offline
 
       - name: Run tests
-        # Soft-fail until pre-existing reds clear: scorer tests in tests/agents/
-        # are broken (effortScorer exported as object, tests call as function),
-        # plus a handful of T5-scope token tests. Job stays visible/observable
-        # but doesn't block PRs. Flip back to a hard gate once main is green.
-        continue-on-error: true
         run: npm test -- --reporter=verbose --no-color
