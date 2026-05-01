@@ -221,7 +221,8 @@ export class Harness {
     })
 
     // Capture and store token usage (best-effort — never throws)
-    // Gemini: reads ~/.gemini/tmp/<runId>/chats/*.json and sums msg.tokens (async file read).
+    // Gemini: prefers stream-json RESULT.stats from task_complete event (P41-r4); falls
+    //   back to ~/.gemini/tmp/<runId>/chats/*.json (msg.tokens sum) if absent.
     // Claude: parses --output-format stream-json result event from stdout.
     // Opencode: gap — --format json event stream does not expose token counts (see parseOpencodeTokens).
     // Antigravity: intentional — ag does not expose tokens via any CLI surface.

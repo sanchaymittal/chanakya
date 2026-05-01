@@ -55,21 +55,26 @@ export function translate(
 ): { type: string; payload: Record<string, unknown> } | null {
   switch (evt.type) {
     case 'INIT':
-      return {
-        type: 'agent_started',
-        payload: { agent: 'gemini', sessionId: evt.sessionId, source: 'stream-json' },
-      }
+      // Harness already emits `agent_started` at run start (harness.ts:153) with full bootstrap
+      // metadata. Surfacing INIT as a second `agent_started` would duplicate the event in the
+      // session log and confuse downstream consumers (chanakya status, span builders).
+      // Drop it — the gemini sessionId carries no value chanakya needs.
+      return null
     case 'MESSAGE':
       return {
         type: 'message',
         payload: { role: evt.role, content: evt.content },
       }
     case 'TOOL_USE':
+      // Field names match the existing `session.append('tool_call', ...)` convention used by
+      // mcp-server.ts and subagent-mcp-stdio.ts (`tool` for the name, `input` for the args).
+      // `tool_id` is added so stream-json TOOL_RESULT can pair back to its TOOL_USE.
       return {
         type: 'tool_call',
-        payload: { name: evt.toolName, tool_id: evt.toolId, args: evt.parameters, source: 'stream-json' },
+        payload: { tool: evt.toolName, tool_id: evt.toolId, input: evt.parameters, source: 'stream-json' },
       }
     case 'TOOL_RESULT':
+      // No tool name on the wire (only id) — downstream consumers join via tool_id.
       return {
         type: 'tool_result',
         payload: { tool_id: evt.toolId, status: evt.status, output: evt.output, source: 'stream-json' },
