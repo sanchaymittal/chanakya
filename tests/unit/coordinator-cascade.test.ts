@@ -15,7 +15,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { Harness, DEFAULT_AGENT_TIMEOUT_MS, DEFAULT_AGENT_IDLE_TIMEOUT_MS } from '../../src/runtime/harness'
 import { Sandbox as SandboxClass } from '../../src/runtime/sandbox'
-import { dispatchOneTask } from '../../src/core/dispatch-one-task'
+import { dispatchOneTask, FEATURE_BRANCH_RE } from '../../src/core/dispatch-one-task'
 import { execFileSync } from 'child_process'
 import type { CodingAgent } from '../../src/agents/index'
 import type { Session } from '../../src/runtime/session'
@@ -647,6 +647,23 @@ describe('M.13 — createPR uses worker branch, not UUID branch', () => {
     expect(result.status).toBe('failure')
     const appendedEvents = (session as any)._appended as Array<{ type: string; payload: unknown }>
     expect(appendedEvents.find(e => e.type === 'task_complete')).toBeUndefined()
+  })
+})
+
+
+// ---------------------------------------------------------------------------
+// M.17 — FEATURE_BRANCH_RE covers all conventional-commits types
+// ---------------------------------------------------------------------------
+
+describe('M.17 — FEATURE_BRANCH_RE covers all conventional-commits types', () => {
+  it.each([
+    'revert/foo', 'perf/bar', 'style/baz', 'build/qux', 'ci/quux',
+  ])('matches %s (returns branch name)', (branch) => {
+    expect(FEATURE_BRANCH_RE.test(branch)).toBe(true)
+  })
+
+  it('does not match random/foo (returns null/UUID-branch)', () => {
+    expect(FEATURE_BRANCH_RE.test('random/foo')).toBe(false)
   })
 })
 
