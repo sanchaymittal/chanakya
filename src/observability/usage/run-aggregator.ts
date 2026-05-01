@@ -11,6 +11,8 @@ import { opencode } from './providers/opencode'
 import { antigravity } from './providers/antigravity'
 import type { Provider, ParsedProviderCall } from './providers/types'
 import { calculateCost } from './models'
+import { getDefaultModel } from '../../agents/catalog'
+import type { AgentName } from '../../agents/catalog'
 
 export type AgentOutcome =
   | 'task_complete'
@@ -270,8 +272,10 @@ export async function aggregateUsage(opts: AggregateOptions = {}): Promise<Chana
             fallbackInput = Math.round(tokenSummary.input_tokens / count)
             fallbackOutput = Math.round(tokenSummary.output_tokens / count)
             fallbackCached = Math.round(tokenSummary.cached_tokens / count)
-            // Derive cost using the per-attempt model name from agent_started payload
-            const modelForCost = ra.model
+            // Derive cost using the per-attempt model name from agent_started payload;
+            // fall back to the agent's catalog default when the payload omits model.
+            const modelForCost =
+              ra.model || getDefaultModel(ra.agentName as AgentName) || ''
             fallbackCost = calculateCost(modelForCost, fallbackInput, fallbackOutput, 0, fallbackCached, 0)
           }
         } catch { /* non-fatal */ }
