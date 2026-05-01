@@ -219,6 +219,18 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         worktree_branch: sandbox.branch,
       })
     }
+    // C1: Route the same payload to JSONL so the watcher can see it on disk.
+    session.append('task:decision', {
+      taskId,
+      attempt,
+      agent: decision.agent,
+      model: decision.model,
+      effort: input.effort ?? 'medium',
+      intentCategory: input.intentCategory ?? 'coding',
+      constraints: input.constraints ?? null,
+      worktree_root: sandbox.root,
+      worktree_branch: sandbox.branch,
+    })
 
     const agentTimeoutMs = getAgentTimeoutMs()
     const idleTimeoutMs = getIdleTimeoutMs()

@@ -48,8 +48,8 @@ export async function runCommand(
     const bits: string[] = []
     if (opts.effort) bits.push(`effort=${opts.effort}`)
     if (opts.intentCategory) bits.push(`category=${opts.intentCategory}`)
-    if ((opts.constraints as any)?.maxInputPricePerM !== undefined) bits.push(`max-in=$${(opts.constraints as any).maxInputPricePerM}/M`)
-    if ((opts.constraints as any)?.maxOutputPricePerM !== undefined) bits.push(`max-out=$${(opts.constraints as any).maxOutputPricePerM}/M`)
+    if (opts.constraints?.maxInputPricePerM !== undefined) bits.push(`max-in=$${opts.constraints.maxInputPricePerM}/M`)
+    if (opts.constraints?.maxOutputPricePerM !== undefined) bits.push(`max-out=$${opts.constraints.maxOutputPricePerM}/M`)
     console.log(chalk.dim(`  Selection hints: ${bits.join(', ')}\n`))
   }
 
@@ -113,8 +113,8 @@ export async function runCommand(
       }
     }
 
-    // Handle SIGINT
-    process.on('SIGINT', () => {
+    // Handle SIGINT — use process.once to prevent listener accumulation in tests
+    process.once('SIGINT', () => {
       if (watcher) {
         watcher.close().then(() => process.exit(0)).catch(() => process.exit(0))
       } else {
@@ -136,7 +136,8 @@ export async function runCommand(
     _printResult(result)
   } catch (err) {
     console.error(chalk.red(`\n✗ Run failed:`), err instanceof Error ? err.message : String(err))
-    process.exit(1)
+    process.exitCode = 1
+    return
   } finally {
     if (watcher) {
       // Grace period to flush any pending events before closing
