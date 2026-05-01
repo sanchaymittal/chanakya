@@ -215,10 +215,12 @@ export function getRunTasks(runId: string): TaskRow[] {
 export const CURRENT_SCHEMA_VERSION = 1
 
 export function appendEvent(runId: string, type: string, payload: unknown, threadId?: string): number {
-  const result = getDb()
-    .prepare('INSERT INTO events (run_id, thread_id, type, payload, ts, schema_version) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(runId, threadId ?? null, type, JSON.stringify(payload), new Date().toISOString(), CURRENT_SCHEMA_VERSION)
-  return Number(result.lastInsertRowid)
+  const ts = new Date().toISOString()
+  const line = JSON.stringify({ ts, type, payload }) + '\n'
+  const dir = path.join('.chanakya', 'events')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.appendFileSync(path.join(dir, `${runId}.jsonl`), line)
+  return 0
 }
 
 /**
