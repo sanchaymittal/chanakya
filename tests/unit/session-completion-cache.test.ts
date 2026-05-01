@@ -1,10 +1,13 @@
 /**
- * Tests for F-09 fix: Session caches task_complete in append() so isComplete()
- * does not re-read the JSONL file on every poll.
+ * Tests for F-09 / B.3 fix: Session.isComplete() uses SQLite indexed probe
+ * (thread_id, type) instead of JSONL re-read for cross-process task_complete.
+ *
+ * Same-instance fast path (_complete boolean from markComplete/append) stays
+ * as the cheapest check; SQLite probe is the cross-process fallback.
  */
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 import { Session } from '../../src/runtime/session'
-import { closeDb } from '../../src/memory/sqlite'
+import { appendEvent, createRun, closeDb } from '../../src/memory/sqlite'
 import fs from 'fs'
 import path from 'path'
 
@@ -78,36 +81,51 @@ describe('Session isComplete() — same-process caching', () => {
   })
 })
 
-describe('Session isComplete() — cross-process fallthrough', () => {
-  it('detects task_complete written directly to JSONL by another process', () => {
+describe('Session isComplete() — cross-process SQLite probe', () => {
+  it('detects task_complete written directly to SQLite by another process without JSONL re-read', () => {
     const runId = createUniqueRunId()
     const taskId = 'task-cross'
 
-    // Simulate another process writing the event directly to JSONL (no in-memory Session)
-    const dir = EVENTS_DIR
-    fs.mkdirSync(dir, { recursive: true })
-    const file = path.join(dir, `${runId}.jsonl`)
-    const event = {
-      runId,
-      threadId: taskId,
-      taskId,
-      type: 'task_complete',
-      payload: { taskId, summary: 'cross-proc done' },
-      ts: new Date().toISOString(),
-      schema_version: 1,
-    }
-    fs.writeFileSync(file, JSON.stringify(event) + '\n', 'utf8')
+    // Simulate another process writing the event via SQLite (no in-memory Session).
+    // appendEvent writes to events(thread_id, type) — picked up by getTaskCompletePayload.
+    createRun(runId, 'cross-process test intent')
+    appendEvent(runId, 'task_complete', { taskId, summary: 'cross-proc done' }, taskId)
 
-    // Fresh Session instance — _complete starts false, must fall through to events() read
+    // Fresh Session instance — _complete starts false, must use SQLite probe
     const session = new Session(runId, taskId)
-    expect(session.isComplete()).toBe(true)
+
+    // Spy on events() to verify JSONL re-read is NOT called
+    const eventsSpy = vi.spyOn(session, 'events')
+
+    const result = session.isComplete()
+
+    expect(result).toBe(true)
     expect(session.completionSummary).toBe('cross-proc done')
+    // Confirm the SQLite path was used, not the JSONL fallback
+    expect(eventsSpy).not.toHaveBeenCalled()
   })
 
-  it('fresh Session with no JSONL file returns false', () => {
+  it('SQLite probe caches result: second isComplete() call also skips events()', () => {
+    const runId = createUniqueRunId()
+    const taskId = 'task-cache'
+
+    createRun(runId, 'cache test intent')
+    appendEvent(runId, 'task_complete', { taskId, summary: 'cached' }, taskId)
+
+    const session = new Session(runId, taskId)
+    // First call populates _complete via SQLite
+    expect(session.isComplete()).toBe(true)
+
+    const eventsSpy = vi.spyOn(session, 'events')
+    // Second call should hit the _complete fast-path, no SQLite or JSONL
+    expect(session.isComplete()).toBe(true)
+    expect(eventsSpy).not.toHaveBeenCalled()
+  })
+
+  it('fresh Session with no SQLite row returns false', () => {
     const runId = createUniqueRunId()
     const session = new Session(runId, 'task-1')
-    // No file written — isComplete() should return false without throwing
+    // No event written — isComplete() should return false without throwing
     expect(session.isComplete()).toBe(false)
   })
 })

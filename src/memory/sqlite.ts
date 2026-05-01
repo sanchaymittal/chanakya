@@ -32,6 +32,8 @@ function getDb(): Database.Database {
     if (!eventsInfo.some(col => col.name === 'schema_version')) {
       _db.exec("ALTER TABLE events ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1")
     }
+    // Migration: add composite index on events(thread_id, type) if not exists (idempotent)
+    _db.exec("CREATE INDEX IF NOT EXISTS idx_events_thread_type ON events(thread_id, type)")
     // Migration: add base_branch to runs if not exists
     const runsInfo = _db.prepare("PRAGMA table_info(runs)").all() as any[]
     if (!runsInfo.some(col => col.name === 'base_branch')) {
@@ -91,6 +93,7 @@ function initSchema(db: Database.Database): void {
       FOREIGN KEY (parent_id) REFERENCES threads(id)
     );
     CREATE INDEX IF NOT EXISTS idx_threads_run_id ON threads(run_id);
+    CREATE INDEX IF NOT EXISTS idx_events_thread_type ON events(thread_id, type);
 
     CREATE TABLE IF NOT EXISTS dag_tasks (
       task_id        TEXT    PRIMARY KEY,
@@ -216,6 +219,18 @@ export function appendEvent(runId: string, type: string, payload: unknown, threa
     .prepare('INSERT INTO events (run_id, thread_id, type, payload, ts, schema_version) VALUES (?, ?, ?, ?, ?, ?)')
     .run(runId, threadId ?? null, type, JSON.stringify(payload), new Date().toISOString(), CURRENT_SCHEMA_VERSION)
   return Number(result.lastInsertRowid)
+}
+
+/**
+ * Indexed probe: returns the JSON payload string of the first task_complete event
+ * for the given thread_id, or null if none exists.
+ * Uses the idx_events_thread_type composite index — O(log n) not O(events).
+ */
+export function getTaskCompletePayload(threadId: string): string | null {
+  const row = getDb()
+    .prepare("SELECT payload FROM events WHERE thread_id = ? AND type = 'task_complete' LIMIT 1")
+    .get(threadId) as { payload: string } | undefined
+  return row ? row.payload : null
 }
 
 export interface EventRow {
