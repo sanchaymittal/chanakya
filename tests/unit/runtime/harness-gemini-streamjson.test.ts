@@ -364,4 +364,72 @@ describe('Harness stream-json wiring for gemini', () => {
       { input_tokens: 10, output_tokens: 5, cached_tokens: 0 },
     )
   })
+
+  it('idle watchdog does not fire when stream-json TOOL_USE events arrive within threshold', async () => {
+    const { session, appended } = makeFakeSession()
+
+    const stdoutEmitter = new EventEmitter()
+    const stderrEmitter = new EventEmitter()
+    const procEmitter = new EventEmitter()
+    const fakeProc: any = {
+      stdout: stdoutEmitter,
+      stderr: stderrEmitter,
+      on: (e: string, fn: (...a: any[]) => void) => procEmitter.on(e, fn),
+      kill: () => {},
+    }
+
+    const fakeAgent: CodingAgent = {
+      name: 'gemini',
+      model: 'gemini-2.5-flash',
+      available: async () => true,
+      bootstrap: async () => {},
+      start: async () => fakeProc,
+      isOneShot: () => false,
+      probeQuota: async () => false,
+    }
+
+    const contextPacket: ContextPacket = {
+      runGoal: 'g',
+      taskName: 'n',
+      taskId: 't1',
+      taskIntent: 'do',
+    }
+
+    // Tight idle threshold (300ms) — well under the 5s default. Stream-json TOOL_USE
+    // events feed `session.append('tool_call', ...)`, which is what the watchdog reads
+    // via `session.events().filter(e => e.type === 'tool_call')` (harness.ts:400).
+    // If the watchdog correctly resets on stream-json-sourced tool_call events, the run
+    // completes 'success'. Regression would surface as 'failure' with idle_timeout summary.
+    const runPromise = new Harness({ repoUrlPrefixFn: () => null }).run(
+      fakeAgent,
+      {} as any,
+      session,
+      makeFakeSandbox(),
+      contextPacket,
+      5_000,
+      300,
+    )
+
+    await new Promise(r => setTimeout(r, 20))
+
+    const emit = (line: string) =>
+      stdoutEmitter.emit('data', Buffer.from(line + '\n'))
+
+    // Burst TOOL_USE then RESULT.success — verify run terminates 'complete', not 'idle_timeout'
+    emit('{"type":"TOOL_USE","toolName":"read_file","toolId":"t1","parameters":{"path":"a.ts"}}')
+    emit('{"type":"TOOL_USE","toolName":"write_file","toolId":"t2","parameters":{"path":"b.ts","content":"x"}}')
+    emit('{"type":"RESULT","status":"success","stats":{"inputTokens":1,"outputTokens":1,"cachedTokens":0}}')
+
+    await new Promise(r => setImmediate(r))
+
+    procEmitter.emit('exit', 0, null)
+
+    const result = await runPromise
+    expect(result.status).toBe('success')
+    expect(result.summary).not.toMatch(/inactivity/i)
+
+    // Confirm tool_call events were appended (drove the watchdog reset)
+    const toolCallCount = appended.filter(e => e.type === 'tool_call').length
+    expect(toolCallCount).toBe(2)
+  })
 })
