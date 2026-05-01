@@ -11,6 +11,7 @@ import { ChanakayMCPServer } from './mcp-server'
 import { parseGeminiTokens, parseClaudeTokens, parseOpencodeTokens } from './token-parser'
 import { insertTokenUsage } from '../memory/sqlite'
 import { RollingBuffer } from './rolling-buffer'
+import { GeminiStreamJsonParser, translate } from './gemini-stream-json-parser'
 
 // Re-export for back-compat — callers that imported RollingBuffer from harness still work.
 export { RollingBuffer } from './rolling-buffer'
@@ -180,11 +181,39 @@ export class Harness {
     const outBuffer = agent.isOneShot?.()
       ? new RollingBuffer(ONESHOT_STDOUT_MAX_BYTES)
       : new RollingBuffer()
+
+    // Stream-json side-channel: only for gemini. Parses JSONL events from stdout
+    // and routes them into session events so the orchestrator sees tool_call /
+    // tool_result / task_complete in real-time. Other agents are unaffected.
+    const isGemini = agent.name === 'gemini'
+    const streamParser = isGemini
+      ? new GeminiStreamJsonParser(
+          (evt) => {
+            const translated = translate(evt)
+            if (translated) {
+              session.append(translated.type, translated.payload)
+            }
+          },
+          (line, err) => {
+            // Don't fail the run on a single bad line; surface as agent_error.
+            session.append('agent_error', {
+              source: 'stream-json-parse',
+              message: err.message,
+              line: line.slice(0, 200),
+            })
+          },
+        )
+      : null
+
     proc.stdout?.on('data', (chunk: Buffer) => {
       outBuffer.push(chunk)
+      streamParser?.feed(chunk)
     })
 
     const { reason, exit_code, signal } = await this._waitForSignal(session, proc, timeoutMs, idleTimeoutMs)
+
+    // Flush any residual partial line the parser may have buffered.
+    streamParser?.end()
 
     // Flush and close the stderr log stream.
     await new Promise<void>((resolve) => {

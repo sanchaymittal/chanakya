@@ -1,0 +1,191 @@
+import { describe, it, expect, vi } from 'vitest'
+import EventEmitter from 'events'
+import type { Session, SessionEvent } from '../../../src/runtime/session'
+import type { CodingAgent } from '../../../src/agents'
+import type { Sandbox } from '../../../src/runtime/sandbox'
+import type { ContextPacket } from '../../../src/types/task'
+import { Harness } from '../../../src/runtime/harness'
+
+vi.mock('../../../src/runtime/mcp-server', () => ({
+  ChanakayMCPServer: class {
+    async start() {
+      return { url: 'http://127.0.0.1:0' }
+    }
+    async stop() {}
+  },
+}))
+
+function makeFakeSession() {
+  const appended: Array<{ type: string; payload: unknown }> = []
+  let complete = false
+
+  const session = {
+    sessionId: 'r1:t1',
+    runId: 'r1',
+    taskId: 't1',
+    threadId: 't1',
+    completionSummary: '',
+    failureReason: '',
+    append: (type: string, payload: unknown) => {
+      appended.push({ type, payload })
+      if (type === 'task_complete') complete = true
+    },
+    events: (): SessionEvent[] =>
+      appended.map(e => ({
+        type: e.type,
+        payload: e.payload,
+        runId: 'r1',
+        threadId: 't1',
+        taskId: 't1',
+        ts: '',
+        schema_version: 1,
+      })),
+    isComplete: () => complete,
+    isFailed: () => false,
+    markComplete: (summary: string) => {
+      complete = true
+      session.completionSummary = summary
+    },
+  } as unknown as Session
+
+  return { session, appended }
+}
+
+function makeFakeSandbox(): Sandbox {
+  return {
+    root: '/tmp/sandbox',
+    branch: 'feat/x',
+    diffSinceBase: async () => '',
+    hasCommitsBeyondBase: () => false,
+  } as unknown as Sandbox
+}
+
+describe('Harness stream-json wiring for gemini', () => {
+  it('emits session events from JSONL stdout for gemini agent', async () => {
+    const { session, appended } = makeFakeSession()
+
+    const stdoutEmitter = new EventEmitter()
+    const stderrEmitter = new EventEmitter()
+    const procEmitter = new EventEmitter()
+    const fakeProc: any = {
+      stdout: stdoutEmitter,
+      stderr: stderrEmitter,
+      on: (e: string, fn: (...a: any[]) => void) => procEmitter.on(e, fn),
+      kill: () => {},
+    }
+
+    const fakeAgent: CodingAgent = {
+      name: 'gemini',
+      model: 'gemini-2.5-flash',
+      available: async () => true,
+      bootstrap: async () => {},
+      start: async () => fakeProc,
+      isOneShot: () => false,
+      probeQuota: async () => false,
+    }
+
+    const contextPacket: ContextPacket = {
+      runGoal: 'g',
+      taskName: 'n',
+      taskId: 't1',
+      taskIntent: 'do',
+    }
+
+    const runPromise = new Harness({ repoUrlPrefixFn: () => null }).run(
+      fakeAgent,
+      {} as any,
+      session,
+      makeFakeSandbox(),
+      contextPacket,
+      5_000,
+      5_000,
+    )
+
+    // Wait for harness to call agent.start() and register stdout listener
+    await new Promise(r => setTimeout(r, 20))
+
+    // Emit JSONL lines as stdout data
+    const emit = (line: string) =>
+      stdoutEmitter.emit('data', Buffer.from(line + '\n'))
+
+    emit('{"type":"INIT","sessionId":"abc"}')
+    emit('{"type":"TOOL_USE","toolName":"read_file","toolId":"t1","parameters":{"path":"a.ts"}}')
+    emit('{"type":"TOOL_RESULT","toolId":"t1","status":"success","output":"ok"}')
+    emit('{"type":"RESULT","status":"success","stats":{"inputTokens":10,"outputTokens":5,"cachedTokens":0}}')
+
+    // Give parser a microtask tick before process exit so task_complete is appended first
+    await new Promise(r => setImmediate(r))
+
+    // Simulate process exit
+    procEmitter.emit('exit', 0, null)
+
+    await runPromise
+
+    const types = appended.map(e => e.type)
+    expect(types).toContain('tool_call')
+    expect(types).toContain('tool_result')
+    expect(types).toContain('task_complete')
+  })
+
+  it('does not wire stream-json parser for non-gemini agents', async () => {
+    const { session, appended } = makeFakeSession()
+
+    const stdoutEmitter = new EventEmitter()
+    const stderrEmitter = new EventEmitter()
+    const procEmitter = new EventEmitter()
+    const fakeProc: any = {
+      stdout: stdoutEmitter,
+      stderr: stderrEmitter,
+      on: (e: string, fn: (...a: any[]) => void) => procEmitter.on(e, fn),
+      kill: () => {},
+    }
+
+    // Use a claude-code agent — parser must NOT fire
+    const fakeAgent: CodingAgent = {
+      name: 'claude-code',
+      model: 'claude-sonnet-4-5',
+      available: async () => true,
+      bootstrap: async () => {},
+      start: async () => fakeProc,
+      isOneShot: () => false,
+    }
+
+    const contextPacket: ContextPacket = {
+      runGoal: 'g',
+      taskName: 'n',
+      taskId: 't1',
+      taskIntent: 'do',
+    }
+
+    const runPromise = new Harness({ repoUrlPrefixFn: () => null }).run(
+      fakeAgent,
+      {} as any,
+      session,
+      makeFakeSandbox(),
+      contextPacket,
+      5_000,
+      5_000,
+    )
+
+    await new Promise(r => setTimeout(r, 20))
+
+    const emit = (line: string) =>
+      stdoutEmitter.emit('data', Buffer.from(line + '\n'))
+
+    // Emit gemini-format JSONL — should be ignored by non-gemini agent path
+    emit('{"type":"TOOL_USE","toolName":"read_file","toolId":"t1","parameters":{"path":"a.ts"}}')
+    emit('{"type":"RESULT","status":"success","stats":{"inputTokens":10,"outputTokens":5,"cachedTokens":0}}')
+
+    await new Promise(r => setImmediate(r))
+
+    // Process exits without task_complete (expected for non-gemini with no task_complete call)
+    procEmitter.emit('exit', 0, null)
+
+    await runPromise
+
+    // Neither tool_call nor task_complete should appear from stream-json (no parser wired)
+    const types = appended.map(e => e.type)
+    expect(types).not.toContain('tool_call')
+    expect(types).not.toContain('task_complete')
+  })
+})
