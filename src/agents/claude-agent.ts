@@ -29,6 +29,8 @@ export class ClaudeAgent implements CodingAgent {
 
   async start(sessionId: string, _mcpUrl: string, intent: string, workdir?: string): Promise<ChildProcess> {
     const prompt = [
+      // M.1 — Explicit reminder at top of prompt: agent often skips task_complete. // CI-allow-literal
+      'IMPORTANT: You MUST call task_complete(<PR URL or summary>) at the very end of your work. Do not exit without calling it.',
       `You are a coding agent. Session ID: ${sessionId}`,
       'Rules:',
       '- Use MCP tools to read and write files. Do NOT write files directly.',
