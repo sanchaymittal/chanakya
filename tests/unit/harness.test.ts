@@ -11,6 +11,15 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 
+vi.mock('../../src/runtime/mcp-server', () => ({
+  ChanakayMCPServer: class {
+    async start() {
+      return { url: 'http://127.0.0.1:4321' }
+    }
+    async stop() {}
+  },
+}))
+
 function makeFakeSession(opts: { complete?: boolean; completeAfterMs?: number } = {}) {
   let _complete = opts.complete ?? false
   if (opts.completeAfterMs) setTimeout(() => { _complete = true }, opts.completeAfterMs)
@@ -140,5 +149,48 @@ describe('Harness bootstrap enforcement', () => {
     expect(result.summary).toMatch(/mempalace MCP not configured/)
     expect(fakeAgent.start).not.toHaveBeenCalled()
   })
-})
 
+  it('restores transient bootstrap files before diff/result handling', async () => {
+    const sandbox = makeFakeSandbox()
+    const originalGemini = path.join(sandbox.root, 'GEMINI.md')
+    fs.writeFileSync(originalGemini, 'original instructions')
+
+    const session = {
+      ...makeTestSession(),
+      isComplete: vi.fn(() => true),
+      completionSummary: 'done',
+    } as unknown as Session
+
+    const fakeAgent: CodingAgent = {
+      name: 'fake',
+      model: 'fake-model',
+      available: async () => true,
+      bootstrap: async (sandboxRoot: string) => {
+        fs.writeFileSync(path.join(sandboxRoot, 'GEMINI.md'), 'temporary bootstrap')
+      },
+      start: async (_sessionId: string, _mcpUrl: string, _intent: string, workdir?: string) => {
+        if (workdir) {
+          fs.mkdirSync(path.join(workdir, '.gemini'), { recursive: true })
+          fs.writeFileSync(path.join(workdir, '.gemini', 'settings.json'), '{"temp":true}')
+        }
+        const proc = new EventEmitter() as unknown as ChildProcess
+        ;(proc as any).stderr = new EventEmitter()
+        ;(proc as any).stdout = new EventEmitter()
+        ;(proc as any).kill = () => {}
+        return proc
+      },
+    }
+
+    const harness = new Harness()
+    const result = await harness.run(fakeAgent, makeEmptyToolset(), session, sandbox, {
+      runGoal: 'test',
+      taskName: 'test',
+      taskId: 'tid',
+      taskIntent: 'do work',
+    })
+
+    expect(result.status).toBe('success')
+    expect(fs.readFileSync(originalGemini, 'utf8')).toBe('original instructions')
+    expect(fs.existsSync(path.join(sandbox.root, '.gemini', 'settings.json'))).toBe(false)
+  })
+})

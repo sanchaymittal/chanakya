@@ -366,11 +366,12 @@ export function getRunTokenDetail(runId: string): TokenUsageRow[] {
 
 export function insertDagTask(task: TaskNode, runId: string): void {
   const selectionMeta =
-    task.spec.effort || task.spec.intentCategory || task.spec.constraints
+    task.spec.effort || task.spec.intentCategory || task.spec.constraints || task.spec.publishMode
       ? JSON.stringify({
           effort: task.spec.effort,
           intentCategory: task.spec.intentCategory,
           constraints: task.spec.constraints,
+          publishMode: task.spec.publishMode,
         })
       : null
   getDb()
@@ -428,6 +429,7 @@ function rowToTaskNode(row: Record<string, unknown>): TaskNode {
         effort?: TaskNode['spec']['effort']
         intentCategory?: TaskNode['spec']['intentCategory']
         constraints?: TaskNode['spec']['constraints']
+        publishMode?: TaskNode['spec']['publishMode']
       })
     : {}
   return {
@@ -443,6 +445,7 @@ function rowToTaskNode(row: Record<string, unknown>): TaskNode {
       effort: meta.effort,
       intentCategory: meta.intentCategory,
       constraints: meta.constraints,
+      publishMode: meta.publishMode,
     },
     dependsOn: JSON.parse(row.depends_on as string),
     status: row.status as TaskStatus,

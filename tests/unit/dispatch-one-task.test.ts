@@ -219,6 +219,40 @@ describe('dispatchOneTask — single-attempt happy path', () => {
     expect(harness.run).toHaveBeenCalledTimes(1)
   })
 
+  it('skips commit/push/PR when publishMode=none', async () => {
+    const harness = { run: vi.fn().mockResolvedValue({ status: 'success', summary: 'researched it', artifacts: [] }) }
+    const commitAll = vi.fn().mockResolvedValue(undefined)
+    const push = vi.fn().mockResolvedValue(undefined)
+    const createPR = vi.fn().mockResolvedValue('https://pr-url')
+    const sandboxFactory = vi.fn().mockResolvedValue({
+      commitAll,
+      diffSinceBase: vi.fn().mockResolvedValue(''),
+      push,
+      createPR,
+      remove: vi.fn().mockResolvedValue(undefined),
+      root: '/tmp/sandbox',
+      branch: 'feat/x',
+    })
+    const result = await dispatchOneTask({
+      runId: 'r1',
+      taskId: 't-no-pr',
+      name: 'research-task',
+      intent: 'investigate flaky tests',
+      agentType: 'gemini',
+      baseBranch: 'main',
+      publishMode: 'none',
+      _harness: harness as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: makeSelectAgent() as any,
+    })
+
+    expect(result.status).toBe('success')
+    expect(result.prUrl).toBeUndefined()
+    expect(commitAll).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
+    expect(createPR).not.toHaveBeenCalled()
+  })
+
   it('forwards effort, intentCategory, and constraints to _selectAgent', async () => {
     const selectAgentSpy = vi.fn().mockResolvedValue(makeAgent())
     const harness = { run: vi.fn().mockResolvedValue({ status: 'success', summary: 'ok', artifacts: [] }) }

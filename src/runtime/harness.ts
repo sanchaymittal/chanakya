@@ -29,6 +29,20 @@ export const DEFAULT_AGENT_IDLE_TIMEOUT_MS = 120_000
  * kept for streaming agents (Claude / Gemini) whose stdout is event JSONL only.
  */
 const ONESHOT_STDOUT_MAX_BYTES = 16 * 1024 * 1024
+const TRANSIENT_SANDBOX_FILES = [
+  'GEMINI.md',
+  'CLAUDE.md',
+  'AGENTS.md',
+  'opencode.json',
+  path.join('.gemini', 'settings.json'),
+  path.join('.ag', 'mcp.json'),
+] as const
+
+type FileSnapshot = {
+  relPath: string
+  existed: boolean
+  content?: Buffer
+}
 
 /**
  * M.12 — Compute the PR URL prefix for the current repository.
@@ -63,6 +77,38 @@ function truncateWithEllipsis(str: string, maxLength: number): string {
   return str
 }
 
+function snapshotTransientFiles(root: string): FileSnapshot[] {
+  return TRANSIENT_SANDBOX_FILES.map(relPath => {
+    const absPath = path.join(root, relPath)
+    if (!fs.existsSync(absPath)) {
+      return { relPath, existed: false }
+    }
+    return {
+      relPath,
+      existed: true,
+      content: fs.readFileSync(absPath),
+    }
+  })
+}
+
+function restoreTransientFiles(root: string, snapshots: FileSnapshot[]): void {
+  for (const snapshot of snapshots) {
+    const absPath = path.join(root, snapshot.relPath)
+    try {
+      if (snapshot.existed) {
+        fs.mkdirSync(path.dirname(absPath), { recursive: true })
+        fs.writeFileSync(absPath, snapshot.content ?? Buffer.alloc(0))
+        continue
+      }
+      if (fs.existsSync(absPath)) {
+        fs.unlinkSync(absPath)
+      }
+    } catch {
+      // Best-effort cleanup only — never fail the task on restore.
+    }
+  }
+}
+
 export class Harness {
   /**
    * Injectable PR-URL prefix for the current repo (M.12).
@@ -90,10 +136,13 @@ export class Harness {
       `Call task_complete() when your work is done, or task_failed() if you cannot proceed.`,
     ].join('\n')
 
+    const transientFiles = snapshotTransientFiles(sandbox.root)
+
     // Bootstrap agent — validates requirements and writes config files
     try {
       await agent.bootstrap(sandbox.root)
     } catch (err) {
+      restoreTransientFiles(sandbox.root, transientFiles)
       const msg = err instanceof Error ? err.message : String(err)
       return { status: 'failure', summary: `Agent bootstrap failed: ${msg}`, artifacts: [] }
     }
@@ -108,6 +157,7 @@ export class Harness {
       proc = await agent.start(session.sessionId, url, intent, sandbox.root)
     } catch (err) {
       await mcpServer.stop().catch(() => {})
+      restoreTransientFiles(sandbox.root, transientFiles)
       throw err
     }
 
@@ -166,11 +216,7 @@ export class Harness {
 
     await mcpServer.stop().catch(() => { /* best-effort */ })
 
-    // Clean up mcp.json written by antigravity-cli-agent so ag does not try to reconnect on next standalone run
-    try {
-      const mcpJsonPath = path.join(sandbox.root, '.ag', 'mcp.json')
-      if (fs.existsSync(mcpJsonPath)) fs.unlinkSync(mcpJsonPath)
-    } catch { /* best-effort */ }
+    restoreTransientFiles(sandbox.root, transientFiles)
 
     try { proc.kill('SIGTERM') } catch { /* already gone */ }
 

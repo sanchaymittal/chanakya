@@ -13,6 +13,13 @@ import { createRun, closeDb } from '../../src/memory/sqlite'
 // Mocks — same pattern as resume.test.ts
 // ---------------------------------------------------------------------------
 
+vi.mock('../../src/runtime/observer-server', () => ({
+  ObserverServer: class {
+    async start() {}
+    async stop() {}
+  },
+}))
+
 vi.mock('../../src/runtime/sandbox', () => ({
   Sandbox: {
     create: vi.fn().mockResolvedValue({

@@ -71,7 +71,7 @@ Prints the chosen agent + model + the score breakdown that produced it.
 | `--max-input-price <n>`  | Hard-filter via `priority` rules: skip models above `$<n>/M` input tokens.   |
 | `--max-output-price <n>` | Same for output tokens.                                                      |
 
-Harness planners can attach the same fields per subtask via `register_task({ spec: { …, effort, intentCategory, constraints } })`. The `dispatchOneTask()` layer then calls `selectModel({ intent: intentCategory, effort, constraints })` per attempt, and the resulting `(agent, model)` is emitted as a `task:decision` event (visible in `chanakya replay <run-id>`).
+Harness planners can attach the same fields per subtask via `register_task({ spec: { …, effort, intentCategory, constraints, publishMode } })`. `publishMode` defaults to `none` for subtasks, so research/review fan-out stays ephemeral unless you explicitly request `pr`. The `dispatchOneTask()` layer then calls `selectModel({ intent: intentCategory, effort, constraints })` per attempt, and the resulting `(agent, model)` is emitted as a `task:decision` event (visible in `chanakya replay <run-id>`).
 
 Full design: [`docs/superpowers/specs/2026-04-20-model-decision-tree-design.md`](./superpowers/specs/2026-04-20-model-decision-tree-design.md).
 
