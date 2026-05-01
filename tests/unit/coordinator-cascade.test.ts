@@ -868,6 +868,152 @@ describe('M.22 — salvage path guards', () => {
   })
 })
 
+// ---------------------------------------------------------------------------
+// M.11 — Salvage push retry: 1 retry on transient push failure
+// ---------------------------------------------------------------------------
+
+describe('M.11 — salvage push retry', () => {
+  it('succeeds when push throws on first call but succeeds on second (1-retry)', async () => {
+    // Push fails once (network blip), then succeeds — salvage must succeed, not orphan the commit.
+    const sb = makeSandbox({
+      branch: 'feat/my-feature',
+      hasCommitsBeyondBase: vi.fn().mockReturnValue(true),
+      hasUncommittedChanges: vi.fn().mockReturnValue(false),
+      currentBranch: vi.fn().mockReturnValue('feat/my-feature'),
+      remoteBranchUrl: vi.fn().mockReturnValue(null),
+      diffSinceBase: vi.fn().mockResolvedValue('--- a/src/foo.ts\n+++ b/src/foo.ts\n'),
+      commitAll: vi.fn().mockResolvedValue(undefined),
+      push: vi.fn()
+        .mockRejectedValueOnce(new Error('network blip'))
+        .mockResolvedValueOnce(undefined),
+      createPR: vi.fn().mockResolvedValue('https://github.com/sanchaymittal/chanakya/pull/300'),
+    })
+    const sandboxFactory = vi.fn().mockResolvedValue(sb)
+
+    const appendedEvents: Array<{ type: string; payload: unknown }> = []
+    const testSessionFactory = (_runId: string, _taskId: string) => ({
+      sessionId: `${_runId}:${_taskId}`,
+      runId: _runId,
+      taskId: _taskId,
+      threadId: _taskId,
+      append: (type: string, payload: unknown) => { appendedEvents.push({ type, payload }) },
+      markComplete: vi.fn(),
+      markFailed: vi.fn(),
+      isComplete: vi.fn().mockReturnValue(false),
+      isFailed: vi.fn().mockReturnValue(false),
+      completionSummary: '',
+      failureReason: '',
+      events: () => [],
+    })
+
+    const selectAgentMock = vi.fn().mockResolvedValueOnce({
+      name: 'claude-code', model: 'claude-sonnet-4-6', // CI-allow-literal
+    })
+    const harnessMock = {
+      run: vi.fn().mockResolvedValueOnce({
+        status: 'failure', summary: 'timed out but left commits', artifacts: [],
+      }),
+    }
+
+    const result = await dispatchOneTask({
+      runId: 'r-m11', taskId: 't-retry-ok', name: 'retry-task', intent: 'do thing',
+      agentType: 'auto', baseBranch: 'main',
+      _harness: harnessMock as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: selectAgentMock as any,
+      _sessionFactory: testSessionFactory as any,
+      _pushRetryDelayMs: 0, // no delay in tests
+    })
+
+    // Retry succeeded → salvage success
+    expect(result.status).toBe('success')
+    expect(result.prUrl).toBe('https://github.com/sanchaymittal/chanakya/pull/300')
+
+    // push must have been called exactly twice
+    expect(sb.push).toHaveBeenCalledTimes(2)
+
+    // No push_failed event
+    const pushFailedEvent = appendedEvents.find(e => e.type === 'salvage:push_failed')
+    expect(pushFailedEvent).toBeUndefined()
+
+    // task_complete:salvaged event was emitted
+    const salvageEvent = appendedEvents.find(e => e.type === 'task_complete')
+    expect(salvageEvent).toBeDefined()
+    expect((salvageEvent?.payload as any)?.source).toBe('salvaged')
+  })
+
+  it('emits salvage:push_failed and returns null when both push attempts fail', async () => {
+    // Both push attempts fail → salvage:push_failed emitted, _trySalvage returns null,
+    // cascade falls through to failure (exhausted via selectAgent rejection on attempt 2).
+    const sb = makeSandbox({
+      branch: 'feat/my-feature',
+      hasCommitsBeyondBase: vi.fn().mockReturnValue(true),
+      hasUncommittedChanges: vi.fn().mockReturnValue(false),
+      currentBranch: vi.fn().mockReturnValue('feat/my-feature'),
+      remoteBranchUrl: vi.fn().mockReturnValue(null),
+      diffSinceBase: vi.fn().mockResolvedValue('diff'),
+      commitAll: vi.fn().mockResolvedValue(undefined),
+      push: vi.fn().mockRejectedValue(new Error('network down')),
+      createPR: vi.fn().mockResolvedValue('https://github.com/sanchaymittal/chanakya/pull/301'),
+    })
+    const sandboxFactory = vi.fn().mockResolvedValue(sb)
+
+    const appendedEvents: Array<{ type: string; payload: unknown }> = []
+    const testSessionFactory = (_runId: string, _taskId: string) => ({
+      sessionId: `${_runId}:${_taskId}`,
+      runId: _runId,
+      taskId: _taskId,
+      threadId: _taskId,
+      append: (type: string, payload: unknown) => { appendedEvents.push({ type, payload }) },
+      markComplete: vi.fn(),
+      markFailed: vi.fn(),
+      isComplete: vi.fn().mockReturnValue(false),
+      isFailed: vi.fn().mockReturnValue(false),
+      completionSummary: '',
+      failureReason: '',
+      events: () => [],
+    })
+
+    // Salvage returns null → cascade continues. Exhaust cascade via selectAgent rejection.
+    const selectAgentMock = vi.fn()
+      .mockResolvedValueOnce({ name: 'claude-code', model: 'claude-sonnet-4-6' }) // CI-allow-literal
+      .mockRejectedValue(new Error('no agents left'))
+    const harnessMock = {
+      run: vi.fn().mockResolvedValueOnce({
+        status: 'failure', summary: 'timed out', artifacts: [],
+      }),
+    }
+
+    const result = await dispatchOneTask({
+      runId: 'r-m11', taskId: 't-retry-fail', name: 'retry-fail-task', intent: 'do thing',
+      agentType: 'auto', baseBranch: 'main',
+      _harness: harnessMock as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: selectAgentMock as any,
+      _sessionFactory: testSessionFactory as any,
+      _pushRetryDelayMs: 0, // no delay in tests
+    })
+
+    // Both pushes failed → cascade exhausted → failure
+    expect(result.status).toBe('failure')
+
+    // push was called exactly twice (first attempt + retry)
+    expect(sb.push).toHaveBeenCalledTimes(2)
+
+    // salvage:push_failed event must have been emitted with correct payload keys
+    const pushFailedEvent = appendedEvents.find(e => e.type === 'salvage:push_failed')
+    expect(pushFailedEvent).toBeDefined()
+    const payload = pushFailedEvent?.payload as any
+    expect(payload).toHaveProperty('taskId', 't-retry-fail')
+    expect(payload).toHaveProperty('branch', 'feat/my-feature')
+    expect(payload).toHaveProperty('commitSha') // string (may be empty in tmpdir without git)
+    expect(payload).toHaveProperty('error', 'network down')
+
+    // createPR must NOT have been called (we returned null before getting there)
+    expect(sb.createPR).not.toHaveBeenCalled()
+  })
+})
+
 describe('M.14 — commitAllowlisted refuses OOS dirty files', () => {
   it('commitAllowlisted throws when dirty files fall outside the allowlist', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chanakya-m14-'))

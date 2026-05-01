@@ -78,6 +78,8 @@ export interface DispatchOneTaskInput {
   _sandboxFactory?: typeof Sandbox.create
   _selectAgent?: typeof selectAgent
   _sessionFactory?: (runId: string, taskId: string, bus?: RunBus) => Session
+  /** M.11 — delay (ms) between push attempts; defaults to 1000. Tests pass 0 for speed. */
+  _pushRetryDelayMs?: number
 }
 
 export interface DispatchOneTaskResult {
@@ -310,7 +312,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
     // M.3 — Salvage cascade work before falling back to the next agent.
     // If the failed agent left commits or uncommitted changes, try to recover
     // rather than discarding the work and starting from scratch.
-    const salvageResult = await _trySalvage(sandbox, session, agent.name, taskId, name, intent, input.keepSandbox)
+    const salvageResult = await _trySalvage(sandbox, session, agent.name, taskId, name, intent, input.keepSandbox, input._pushRetryDelayMs)
     if (salvageResult) {
       decisionChain[decisionChain.length - 1].reason += ` (salvaged)`
       if (!input.keepSandbox) {
@@ -358,6 +360,23 @@ interface SalvageResult {
 }
 
 /**
+ * M.11 — Safely recover the local commit SHA from the sandbox worktree.
+ * Returns empty string if git rev-parse fails (e.g. temp dir without git init in tests).
+ */
+function _safeRevParseHead(worktreeRoot: string): string {
+  try {
+    const { execFileSync: _execFileSync } = require('node:child_process') as typeof import('node:child_process')
+    return _execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: worktreeRoot,
+      encoding: 'utf8',
+      stdio: 'pipe',
+    }).trim()
+  } catch {
+    return ''
+  }
+}
+
+/**
  * Attempt to salvage work from a failed agent's sandbox before falling back.
  * Returns a SalvageResult if the sandbox has recoverable work, or null if empty.
  *
@@ -367,6 +386,9 @@ interface SalvageResult {
  *  3. Refuse (no-commits-and-no-allowlist) when worker has only uncommitted changes but no
  *     commits — we cannot safely scope what to include without an explicit allowlist.
  *  4. When commits exist (worker on conventional branch) → push + open PR. No commitAll.
+ *
+ * M.11: if push fails, retry exactly once after pushRetryDelayMs (default 1s).
+ * On second failure, emit salvage:push_failed event with commitSha and return null.
  */
 async function _trySalvage(
   sandbox: Sandbox,
@@ -375,7 +397,8 @@ async function _trySalvage(
   taskId: string,
   taskName: string,
   intent: string,
-  _keepSandbox?: boolean
+  _keepSandbox?: boolean,
+  pushRetryDelayMs = 1000
 ): Promise<SalvageResult | null> {
   const hasCommits = sandbox.hasCommitsBeyondBase?.() ?? false
   const hasChanges = sandbox.hasUncommittedChanges?.() ?? false
@@ -413,9 +436,25 @@ async function _trySalvage(
     const diff = await sandbox.diffSinceBase().catch(() => '')
 
     // Push the branch if not already pushed.
+    // M.11: retry push exactly once after a short delay to self-heal transient network blips.
     const isAlreadyPushed = sandbox.remoteBranchUrl?.() !== null
     if (!isAlreadyPushed) {
-      await sandbox.push()
+      try {
+        await sandbox.push()
+      } catch (pushErr1) {
+        await new Promise<void>(resolve => setTimeout(resolve, pushRetryDelayMs))
+        try {
+          await sandbox.push()
+        } catch (pushErr2) {
+          const commitSha = _safeRevParseHead(sandbox.root)
+          const errMsg = pushErr2 instanceof Error ? pushErr2.message : String(pushErr2)
+          session.append('salvage:push_failed', { taskId, branch, commitSha, error: errMsg })
+          console.error(
+            `Salvage push failed for task ${taskId} (commit ${commitSha || '(unknown)'}): ${errMsg}`
+          )
+          return null
+        }
+      }
     }
 
     // Open a PR.
