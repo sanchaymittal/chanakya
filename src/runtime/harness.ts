@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { execFileSync } from 'node:child_process'
 import type { CodingAgent } from '../agents/index'
 import type { ToolSet } from './tool-set'
 import type { Session } from './session'
@@ -17,8 +18,31 @@ export const DEFAULT_AGENT_TIMEOUT_MS = 600_000
 /** Default idle watchdog threshold (ms) — overridable via CHANAKYA_AGENT_IDLE_TIMEOUT_MS. */
 export const DEFAULT_AGENT_IDLE_TIMEOUT_MS = 120_000
 
-/** Regex to detect a GitHub PR URL in agent stdout. */
-const PR_URL_RE = /https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/pull\/\d+/g
+/**
+ * M.12 — Compute the PR URL prefix for the current repository.
+ * Returns a string like `https://github.com/<owner>/<repo>/pull/` so we only
+ * accept PR URLs that belong to THIS repo — not arbitrary github.com URLs that
+ * appear in read file outputs / test fixtures.
+ *
+ * Accepts both HTTPS and SSH remote URLs:
+ *   https://github.com/owner/repo.git
+ *   git@github.com:owner/repo.git
+ *
+ * Returns null when the remote cannot be determined (e.g. bare test dirs).
+ */
+export function currentRepoUrlPrefix(repoRoot: string): string | null {
+  try {
+    const remote = execFileSync('git', ['remote', 'get-url', 'origin'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    }).trim()
+    const m = remote.match(/github\.com[:/]+([^/]+)\/([^/.]+)/)
+    if (!m) return null
+    return `https://github.com/${m[1]}/${m[2]}/pull/`
+  } catch {
+    return null
+  }
+}
 
 /**
  * Rolling in-memory buffer that retains only the most recent `maxBytes` of data.
@@ -61,6 +85,17 @@ function truncateWithEllipsis(str: string, maxLength: number): string {
 }
 
 export class Harness {
+  /**
+   * Injectable PR-URL prefix for the current repo (M.12).
+   * Defaults to auto-detecting from `git remote get-url origin` in the sandbox root.
+   * Tests can pass a fixed prefix to avoid real git calls.
+   */
+  private readonly _repoUrlPrefixFn: ((sandboxRoot: string) => string | null) | null
+
+  constructor(opts?: { repoUrlPrefixFn?: (sandboxRoot: string) => string | null }) {
+    this._repoUrlPrefixFn = opts?.repoUrlPrefixFn ?? null
+  }
+
   async run(
     agent: CodingAgent,
     toolset: ToolSet,
@@ -315,8 +350,16 @@ export class Harness {
   }
 
   /**
-   * M.1 — Detect implicit task completion when an agent exits/times out without calling task_complete().
-   * Checks for (a) a PR URL in stdout, or (b) commits beyond base in the sandbox branch.
+   * M.12 — Detect implicit task completion when an agent exits/times out without calling task_complete().
+   *
+   * Fires ONLY when BOTH of the following are true:
+   *  1. A PR URL belonging to the CURRENT repository appears in stdout (scoped regex, not
+   *     any github.com URL — prevents foreign-repo URLs in test fixtures from triggering).
+   *  2. `hasCommitsBeyondBase()` returns true (the worker actually committed code).
+   *
+   * If only commits but no current-repo PR URL, returns null — implicit-complete does NOT
+   * fire on a bare "worker pushed commits but no PR" (that's handled by the salvage path).
+   *
    * Returns a WorkOutput with source:'implicit' if detected, or null if nothing found.
    */
   private async _detectImplicitComplete(
@@ -325,22 +368,32 @@ export class Harness {
     stdout: string,
     agentName: string
   ): Promise<WorkOutput | null> {
-    // Check stdout for a GitHub PR URL
-    const prMatches = stdout.match(PR_URL_RE)
-    const prUrl = prMatches?.[0]
+    // M.12 — Scope the regex to the CURRENT repository only.
+    const prefixFn = this._repoUrlPrefixFn ?? currentRepoUrlPrefix
+    const repoPrefix = prefixFn(sandbox.root)
 
-    // Check if sandbox branch has commits beyond base
+    let prUrl: string | undefined
+    if (repoPrefix) {
+      // Build a regex anchored to THIS repo's PR URL prefix.
+      const escapedPrefix = repoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const scopedRe = new RegExp(`${escapedPrefix}\\d+`, 'g')
+      const prMatches = stdout.match(scopedRe)
+      prUrl = prMatches?.[0]
+    }
+
+    // M.12 — AND-gate: BOTH URL (for current repo) AND commits beyond base must be present.
     const hasCommits = sandbox.hasCommitsBeyondBase?.() ?? false
 
-    if (!prUrl && !hasCommits) return null
+    // If no current-repo PR URL in stdout, return null — don't fire implicit complete.
+    if (!prUrl) return null
+    // If no commits beyond base, the agent didn't actually write code — return null.
+    if (!hasCommits) return null
 
     const diff = await sandbox.diffSinceBase().catch(() => '')
-    const summary = prUrl
-      ? `[implicit complete] PR: ${prUrl}`
-      : `[implicit complete] agent ${agentName} pushed commits without calling task_complete`
+    const summary = `[implicit complete] PR: ${prUrl}`
 
     // Emit a structured event so postmortems can see implicit completions.
-    session.append('task_complete', { summary, source: 'implicit', prUrl: prUrl ?? null })
+    session.append('task_complete', { summary, source: 'implicit', prUrl })
     session.append('run_complete', { status: 'success', exit_code: null, signal: null, ts: new Date().toISOString() })
 
     return {
