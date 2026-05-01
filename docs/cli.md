@@ -152,16 +152,34 @@ Re-uses the original run's sandbox if still present; otherwise reconstructs from
 
 ---
 
-## `chanakya usage [--last N]`
+## `chanakya usage`
 
-Cost summary across recent runs. Aggregates `token_usage` rows by run and applies per-model pricing.
+Multi-agent token spend and cost breakdown across chanakya runs.
+
+| Mode | Trigger | Output |
+|------|---------|--------|
+| TUI | `chanakya usage` in an interactive terminal | Full codeburn-style dashboard (period selector, per-agent breakdown) |
+| Text | `chanakya usage --last N` or non-interactive (pipe/CI) | Quick per-run text summary |
+| JSON | `chanakya usage --json` | Raw `ChanakyaRunUsage[]` array to stdout |
 
 ```bash
-chanakya usage             # default: last 1 run
-chanakya usage --last 5    # five most recent
+chanakya usage             # opens TUI (interactive terminal only)
+chanakya usage --last 5    # text summary: five most recent runs
+chanakya usage --last 10   # text summary: ten most recent runs (explicit --last always → text)
+chanakya usage --json      # machine-readable JSON
+chanakya usage | head      # pipe → non-interactive → text automatically
 ```
 
-Shows: input / output / cached tokens × cost. Pricing table is documented in `docs/observability.md`.
+Options:
+
+| Flag | Description |
+|------|-------------|
+| `--last <n>` | Quick text summary of last N runs. Any explicit `--last` value suppresses the TUI. |
+| `--since <Nd>` | Filter to runs started within the last N days (e.g. `--since 7d`). |
+| `--period <p>` | TUI period: `today`, `7d`, `30d`, `month`, `all` (default `7d`). |
+| `--json` | Dump raw JSON to stdout, one `ChanakyaRunUsage` per run. |
+
+Shows: input / output / cached tokens × cost per attempt. Pricing table documented in `docs/observability.md`.
 
 ---
 

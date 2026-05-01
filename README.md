@@ -133,6 +133,9 @@ Agents run in isolated git worktrees. 13 sandboxed MCP tools per run. Token usag
 | `chanakya run <intent>` | Run one agent on an intent |
 | `chanakya run-parallel [intents...]` | Run agents concurrently |
 | `chanakya status [run-id]` | List runs or inspect one |
+| `chanakya usage` | Interactive TUI — per-agent cascade cost breakdown |
+| `chanakya usage --last 5` | Quick text summary of last 5 runs |
+| `chanakya usage --json` | JSON dump of run usage for scripts |
 | `chanakya tokens <run-id>` | Token breakdown per run |
 | `chanakya replay <run-id>` | Raw event log for a run |
 | `chanakya observe` | Ship events to Phoenix as OTel spans |

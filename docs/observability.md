@@ -1,11 +1,78 @@
-# Chanakya Observability — Phoenix OTel Integration
+# Chanakya Observability — Phoenix OTel Integration + Multi-Agent Usage TUI
 
 Chanakya ships agent-run events to [Arize Phoenix](https://arize.com/phoenix) as OpenTelemetry traces. Phoenix renders each run as a hierarchical span tree with cost rollups for supported models.
+
+## Multi-Agent Usage TUI (M.4)
+
+`chanakya usage` now opens an interactive TUI that shows cost and token attribution per sub-agent cascade attempt. Design inspired by [codeburn](https://github.com/getagentseal/codeburn) (MIT).
+
+```
+chanakya usage                    # interactive TUI (default)
+chanakya usage --last 5           # text summary, no TUI
+chanakya usage --json             # JSON dump for scripts / CI
+chanakya usage --period 30d       # TUI pre-scoped to 30 days
+```
+
+TUI keyboard shortcuts: `j/↓` down · `k/↑` up · `enter/l` drill into run · `p/[` prev period · `n/]` next period · `q` quit.
+
+### What it shows
+
+Each chanakya run is a row. Drilling in (`enter`) shows the cascade:
+
+```
+run a3b7c2d1  2026-05-01  [completed]  $0.51  12m 45s
+  intent: implement a new REST endpoint with pagination
+  #1 claude-code    [fail]    $0.32  in:45.2K out:1.1K cached:266K  4m 12s  tools:18
+  #2 antigravity    [skip]    $0.00  in:—    out:—    cached:—      0s      tools:0
+  #3 opencode       [ok  ]    $0.18  in:8.4K  out:2.1K cached:—     3m 03s  tools:11
+  TOTAL $0.51  in:53.6K out:3.2K cached:266K
+```
+
+### Provider attribution
+
+Token costs are attributed by parsing provider session files directly (codeburn pattern):
+
+| Agent | Session files | Notes |
+|-------|--------------|-------|
+| `claude-code` | `~/.claude/projects/<hash>/<sessionId>.jsonl` | Full token + cost breakdown |
+| `gemini` | `~/.gemini/tmp/<dir>/chats/*.json[l]` | input/output/cached/thoughts |
+| `opencode` | `~/.local/share/opencode/opencode*.db` | via better-sqlite3 |
+| `antigravity` | — | binary protobuf, not yet parseable (returns zero + warning) |
+
+Fallback: if provider session files are not found, costs come from the SQLite `token_usage` table.
+
+### Architecture
+
+```
+chanakya run → events table (agent_started, task_complete, task_failed, salvage:skipped)
+                    │
+                    ▼
+         run-aggregator.ts
+           ├── parseAttempts()   — extract cascade history from events
+           └── collectProviderCalls() — time-window-match provider sessions
+                    │
+                    ├── providers/claude.ts  (JSONL parser)
+                    ├── providers/gemini.ts  (JSON/JSONL parser)
+                    ├── providers/opencode.ts (SQLite reader)
+                    └── providers/antigravity.ts (stub)
+                    │
+                    ▼
+           ChanakyaRunUsage[]
+                    │
+              ┌─────┴─────┐
+              │           │
+         dashboard.tsx  --json / --last
+         (React Ink TUI) (text/JSON output)
+```
+
+Pricing data: `src/observability/usage/pricing.json` (verbatim from codeburn's `litellm-snapshot.json`, ~600 model entries). Attribution: [codeburn MIT](https://github.com/getagentseal/codeburn) — see `LICENSE-codeburn.md`.
 
 ## CLI commands
 
 - **`chanakya tokens <run-id>`** — per-task token breakdown for one run. One row per `report_tokens` call.
-- **`chanakya usage [--last N]`** — cost rollup across recent runs. Applies per-model pricing (see [Token cost tracking](#token-cost-tracking)).
+- **`chanakya usage`** — interactive TUI. Per-run cascade breakdown with per-agent cost attribution (M.4).
+- **`chanakya usage --last N`** — quick text summary of last N runs (no TUI).
+- **`chanakya usage --json`** — JSON dump of `ChanakyaRunUsage[]` for scripts.
 - **`chanakya quality <run-id>`** — print derived quality metrics for a run as JSON (read-only; see [Quality signals](#quality-signals)).
 - **`chanakya analysis <run-id> [--judge]`** — same metrics as `quality`, but persisted to SQLite, with optional LLM-judge verdict (see [Analysis & LLM-judge feedback](#analysis--llm-judge-feedback)).
 - **`chanakya analysis list [--last N]`** — list persisted analyses, newest first.
@@ -14,6 +81,7 @@ Chanakya ships agent-run events to [Arize Phoenix](https://arize.com/phoenix) as
 Tokens are written to SQLite at `.chanakya/db/chanakya.db` (`token_usage` table). Sources:
 - **Sub-agent self-report**: agents call `report_tokens` MCP tool from inside their session.
 - **Harness parsing**: chanakya parses tokens from agent stdout/JSONL where the agent doesn't self-report (e.g. Claude CLI output format).
+- **Provider session parsers** (M.4): chanakya reads provider session files directly for richer per-model breakdowns.
 
 ## Quickstart
 
