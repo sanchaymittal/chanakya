@@ -15,8 +15,6 @@ export default defineConfig({
       '**/.chanakya/**',
       '**/.claude/**',
       '**/dist/**',
-      '**/spawn-claude.test.ts',
-      '**/spawn-via-stdio.test.ts',
     ],
   },
 })

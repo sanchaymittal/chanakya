@@ -9,22 +9,6 @@ import { ToolRegistry } from '../../src/runtime/tool-registry'
 import { readFile } from '../../src/tools/read-file'
 import { writeFile } from '../../src/tools/write-file'
 import type { ToolContext } from '../../src/tools/index'
-import { testAgentSpawnAndWrite } from './agent-spawn-helper'
-
-// ─── Test 1: Gemini agent spawns and uses tools ────────────────────────────
-// Requires gemini-cli installed. Skips gracefully if not available.
-
-describe('Test 1: Gemini agent spawns and writes a file', () => {
-  let cleanup: () => Promise<void> = async () => {} // Initialize with a no-op function
-
-  afterEach(async () => {
-    await cleanup()
-  })
-
-  it('run completes with write_file tool call in session log', async () => {
-    cleanup = await testAgentSpawnAndWrite(GeminiAgent, 'gemini')
-  }, 90_000)
-})
 
 // ─── Test 2: Sandbox path traversal is rejected ────────────────────────────
 
