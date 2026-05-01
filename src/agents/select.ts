@@ -9,21 +9,31 @@ import { getBenches } from '../bench'
 import type { BenchProvider } from '../bench/types'
 import { exec } from 'node:child_process'
 import { loadQuotaCache, getCachedOrProbeQuota } from './quota'
+import { appendEvent } from '../memory/sqlite'
 
 export interface SelectOptions {
   agents?: AgentConfig[]
   benchProvider: BenchProvider
   config: any
+  runId?: string
+  taskId?: string
+  threadId?: string
 }
 
 function runCheck(cmd: string): Promise<boolean> {
   return new Promise(r => exec(cmd, err => r(!err)))
 }
 
-function scoreModel(m: EnrichedModel, ctx: SelectionCtx, weights: Record<string, number>): number | null {
+function scoreModelDetailed(
+  m: EnrichedModel,
+  ctx: SelectionCtx,
+  weights: Record<string, number>,
+): { total: number | null; perScorer: Record<string, number | null> } {
   let num = 0, den = 0, hardPass = true
+  const perScorer: Record<string, number | null> = {}
   for (const s of SCORERS) {
     const v = s.score(m, ctx)
+    perScorer[s.name] = v
     if (v === null) continue
     if (s.weight === HARD_FILTER_WEIGHT) {
       if (v < 1) { hardPass = false; break }
@@ -33,8 +43,8 @@ function scoreModel(m: EnrichedModel, ctx: SelectionCtx, weights: Record<string,
     num += v * w
     den += w
   }
-  if (!hardPass) return null
-  return den > 0 ? num / den : null
+  if (!hardPass) return { total: null, perScorer }
+  return { total: den > 0 ? num / den : null, perScorer }
 }
 
 export async function selectModel(
@@ -122,7 +132,7 @@ export async function selectModel(
   }
 
   const scored = allModels
-    .map(m => ({ m, s: scoreModel(m, ctx, weights) }))
+    .map(m => { const { total, perScorer } = scoreModelDetailed(m, ctx, weights); return { m, s: total, perScorer } })
     .filter(x => x.s !== null)
     .sort((a, b) => (b.s! - a.s!))
   if (scored.length === 0) {
@@ -140,8 +150,28 @@ export async function selectModel(
   const ttl = config.decisionCache?.ttlHours ?? 4
   if (config.decisionCache?.enabled !== false) {
     const cached = await getFreshDecision(cacheKey, ttl)
-    if (cached) return cached
+    if (cached) {
+      if (opts.runId) {
+        appendEvent(opts.runId, 'task:decision', {
+          runId: opts.runId,
+          taskId: opts.taskId,
+          threadId: opts.threadId,
+          picked: { agent: cached.agent, model: cached.model },
+          source: 'cache-hit',
+          candidates: [],
+          weights,
+        }, opts.threadId)
+      }
+      return cached
+    }
   }
+
+  const candidates = scored.map(({ m, s, perScorer }) => ({
+    agent: m.agent,
+    model: m.id,
+    totalScore: s!,
+    scores: perScorer,
+  }))
 
   const top1 = scored[0].m
   const fallback: Decision = {
@@ -150,5 +180,18 @@ export async function selectModel(
     source: 'deterministic-fallback',
   }
   await putDecision(cacheKey, fallback)
+
+  if (opts.runId) {
+    appendEvent(opts.runId, 'task:decision', {
+      runId: opts.runId,
+      taskId: opts.taskId,
+      threadId: opts.threadId,
+      picked: { agent: fallback.agent, model: fallback.model },
+      source: 'deterministic-fallback',
+      candidates,
+      weights,
+    }, opts.threadId)
+  }
+
   return fallback
 }
