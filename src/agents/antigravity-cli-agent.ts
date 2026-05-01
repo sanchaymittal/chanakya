@@ -88,12 +88,25 @@ export class AntigravityCliAgent implements CodingAgent {
     }
 
     // Fold session id into the intent since `ag run` does not accept a -s flag.
-    const prompt = `Session: ${sessionId}\n\n${intent}`
+    // The directive is appended at the END (after intent) to exploit recency
+    // bias in Sonnet-thinking mode on long briefs — mid-prompt instructions are
+    // frequently dropped when the brief exceeds ~4k chars.
+    const toolUseDirective = [
+      '---',
+      'CRITICAL: Before exiting, you MUST call the `task_complete` MCP tool with a summary of what you did.',
+      'If you cannot proceed, call `task_failed` with the reason.',
+      'Do not respond with inline text and exit — the harness only sees tool calls, not your output.',
+    ].join('\n')
+    const prompt = `Session: ${sessionId}\n\n${intent}\n\n${toolUseDirective}`
 
     return spawn('ag', ['run', '-m', this.model, prompt], {
       cwd: workdir,
       stdio: AGENT_STDIO_CONFIG,
-      env: { ...process.env },
+      // L1: AG_DEBUG surfaces MCP client silent connection/init errors to stderr.
+      // Without it, ag's MCP client swallows errors (see ag src/mcp/client.js:184)
+      // making it impossible to distinguish "MCP not connected" from "task ran but
+      // exited without task_complete".
+      env: { ...process.env, AG_DEBUG: '1' },
     })
   }
 }

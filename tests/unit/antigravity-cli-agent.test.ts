@@ -155,5 +155,72 @@ describe('AntigravityCliAgent', () => {
       const [, args] = spawnSpy.mock.calls[0]
       expect(args).toContain('antigravity-gemini-3.1-pro-high')
     })
+
+    // Regression tests for p40 AG tool-use directive (L1 + L2 fix)
+    // Root cause: AG's Sonnet-thinking model on long briefs drops mid-prompt
+    // instructions and exits via inference without calling task_complete MCP tool.
+    // Fix: append CRITICAL directive at END of prompt (recency bias) + set AG_DEBUG=1.
+    // Evidence: live run fbaa086d — stderr showed "✔ Done" but no task_complete event.
+
+    it('appends CRITICAL tool-use directive AFTER the intent (recency bias)', async () => {
+      const cp = await import('child_process')
+      const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
+
+      const intent = 'implement pagination for GET /api/posts'
+      const agent = new AntigravityCliAgent()
+      await agent.start('sess-regression', 'http://localhost:4000', intent, undefined)
+
+      const [, args] = spawnSpy.mock.calls[0]
+      const prompt = args[args.length - 1] as string
+
+      // Directive must appear after intent (recency bias — not buried mid-prompt)
+      const intentIdx = prompt.indexOf(intent)
+      const criticalIdx = prompt.indexOf('CRITICAL')
+      const taskCompleteIdx = prompt.indexOf('task_complete')
+      expect(intentIdx).toBeGreaterThanOrEqual(0)
+      expect(criticalIdx).toBeGreaterThan(intentIdx)
+      expect(taskCompleteIdx).toBeGreaterThan(intentIdx)
+    })
+
+    it('prompt directive mentions both task_complete and task_failed', async () => {
+      const cp = await import('child_process')
+      const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
+
+      const agent = new AntigravityCliAgent()
+      await agent.start('sess-directive', 'http://localhost:4000', 'any task', undefined)
+
+      const [, args] = spawnSpy.mock.calls[0]
+      const prompt = args[args.length - 1] as string
+
+      expect(prompt).toContain('task_complete')
+      expect(prompt).toContain('task_failed')
+    })
+
+    it('prompt ends with the directive suffix (not the user intent)', async () => {
+      const cp = await import('child_process')
+      const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
+
+      const agent = new AntigravityCliAgent()
+      await agent.start('sess-suffix', 'http://localhost:4000', 'do something', undefined)
+
+      const [, args] = spawnSpy.mock.calls[0]
+      const prompt = args[args.length - 1] as string
+
+      // Prompt must end with the harness-only-sees-tool-calls line
+      expect(prompt.endsWith('the harness only sees tool calls, not your output.')).toBe(true)
+    })
+
+    it('sets AG_DEBUG=1 in spawned process env (L1: surfaces MCP client errors)', async () => {
+      const cp = await import('child_process')
+      const spawnSpy = vi.spyOn(cp, 'spawn').mockReturnValue({} as ReturnType<typeof cp.spawn>)
+
+      const agent = new AntigravityCliAgent()
+      await agent.start('sess-env', 'http://localhost:4000', 'any task', undefined)
+
+      const [, , opts] = spawnSpy.mock.calls[0]
+      const env = (opts as { env?: Record<string, string> }).env
+      expect(env).toBeDefined()
+      expect(env!['AG_DEBUG']).toBe('1')
+    })
   })
 })
