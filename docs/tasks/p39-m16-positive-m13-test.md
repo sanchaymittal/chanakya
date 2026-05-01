@@ -20,7 +20,9 @@ it('passes worker branch to createPR when worker checked out feat/foo', async ()
     hasCommitsBeyondBase: true,
     hasUncommittedChanges: false,
   })
-  const createPRMock = vi.spyOn(sb, 'createPR').mockResolvedValue('https://github.com/sanchaymittal/chanakya/pull/999')
+  // NOTE: use a non-resolvable placeholder URL to avoid tripping M.1 implicit-detect
+  // when this brief is itself read by a worker (M.30 false-positive guard).
+  const createPRMock = vi.spyOn(sb, 'createPR').mockResolvedValue('https://github.com/EXAMPLE-ORG/EXAMPLE-REPO/pull/N')
 
   const session = makeSession({ implicitComplete: true })
   // ... drive dispatchOneTask through the success path ...
