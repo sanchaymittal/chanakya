@@ -1,0 +1,255 @@
+diff --git a/GEMINI.md b/GEMINI.md
+index eed6dd5..0257fc8 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -1,42 +1,3 @@
+ See CLAUDE.md.
+ 
+-# Gemini CLI as a Chanakya harness
+-
+-Use `gemini` as a chanakya harness — Gemini dispatches sub-agents via the chanakya MCP server.
+-
+-## Prerequisites
+-
+-- Gemini CLI on PATH (`gemini --version`).
+-- chanakya built: `cd /path/to/chanakya && npm install && npm run build`.
+-
+-## Steps
+-
+-1. Edit `~/.gemini/settings.json` (or the per-project `.gemini/settings.json`) to register chanakya as a stdio MCP server. Merge with whatever is already there:
+-   ```json
+-   {
+-     "mcpServers": {
+-       "chanakya": {
+-         "command": "node",
+-         "args": ["/abs/path/to/chanakya/dist/cli/index.js", "serve", "--stdio"],
+-         "trust": true
+-       }
+-     }
+-   }
+-   ```
+-
+-2. Drop chanakya's `skills/chanakya/SKILL.md` content into the project's `GEMINI.md` (or reference it via `@./skills/chanakya/SKILL.md`, the same auto-load syntax used at the top of this file).
+-
+-3. Verify:
+-   ```bash
+-   gemini -p "list chanakya tools"
+-   ```
+-   Expected: model lists `start_run`, `spawn_agent`, `spawn_agents_parallel`, `spawn_reviewer`, `get_run_status`, `get_thread_events`.
+-
+-## Sub-agent mode
+-
+-Gemini also works as a chanakya sub-agent (the inverse direction, and the default pick from `selectAgent()`). The adapter at `src/agents/gemini-agent.ts` writes a per-worktree `.gemini/settings.json` pointing at chanakya's per-run HTTP MCP server — no extra config needed.
+-
+-## Notes
+-
+-- Stdio transport is required for the harness direction: `chanakya serve` only speaks stdio.
+-- The per-run sub-agent MCP server uses HTTP (Gemini's native `httpUrl` transport, see `gemini-agent.ts:88-95`). That is the inverse direction (chanakya → gemini) and is configured automatically.
++Fan-out hint: call register_task({ spec: { name, intent }, dependsOn? }) to spawn sub-tasks; the coordinator fan-out picks them up when deps complete.
+\ No newline at end of file
+diff --git a/src/memory/sqlite.ts b/src/memory/sqlite.ts
+index 3741b7d..60eb736 100644
+--- a/src/memory/sqlite.ts
++++ b/src/memory/sqlite.ts
+@@ -327,41 +327,21 @@ export function insertTokenUsage(
+   source: string,
+   tokens: { input_tokens: number; output_tokens: number; cached_tokens: number }
+ ): void {
+-  getDb()
+-    .prepare(
+-      'INSERT INTO token_usage (run_id, task_id, source, input_tokens, output_tokens, cached_tokens, ts) VALUES (?, ?, ?, ?, ?, ?, ?)'
+-    )
+-    .run(runId, taskId, source, tokens.input_tokens, tokens.output_tokens, tokens.cached_tokens, new Date().toISOString())
++  // W3.3: token data is DERIVE-ON-READ from provider session files
++  // (~/.gemini/tmp/<runId>-*/chats/*.json + ~/.claude/projects/<repo>/<sessionId>.jsonl).
++  // Caller-side call sites (src/runtime/harness.ts, src/tools/report-tokens.ts) unchanged.
++  return
+ }
+ 
+ export function getRunTokenSummary(runId: string): TokenSummary | null {
+-  const rows = getDb()
+-    .prepare(
+-      `SELECT source,
+-              COUNT(*) as count,
+-              SUM(input_tokens)  as input_tokens,
+-              SUM(output_tokens) as output_tokens,
+-              SUM(cached_tokens) as cached_tokens
+-       FROM token_usage
+-       WHERE run_id = ?
+-       GROUP BY source`
+-    )
+-    .all(runId) as TokenSourceSummary[]
+-
+-  if (rows.length === 0) return null
+-
+-  return {
+-    input_tokens: rows.reduce((s, r) => s + r.input_tokens, 0),
+-    output_tokens: rows.reduce((s, r) => s + r.output_tokens, 0),
+-    cached_tokens: rows.reduce((s, r) => s + r.cached_tokens, 0),
+-    by_source: rows,
+-  }
++  // W3.3: neutered per DERIVE-ON-READ. Return null to indicate no sqlite-side data.
++  // Readers should migrate to provider session file aggregation.
++  return null
+ }
+ 
+ export function getRunTokenDetail(runId: string): TokenUsageRow[] {
+-  return getDb()
+-    .prepare('SELECT * FROM token_usage WHERE run_id = ? ORDER BY ts')
+-    .all(runId) as TokenUsageRow[]
++  // W3.3: neutered per DERIVE-ON-READ.
++  return []
+ }
+ 
+ export function insertDagTask(task: TaskNode, runId: string): void {
+diff --git a/tests/unit/harness-token-capture.test.ts b/tests/unit/harness-token-capture.test.ts
+index 66e35b6..1cd1d0f 100644
+--- a/tests/unit/harness-token-capture.test.ts
++++ b/tests/unit/harness-token-capture.test.ts
+@@ -80,7 +80,7 @@ describe('Harness token capture', () => {
+     closeDb()
+   })
+ 
+-  it('captures Gemini token usage from adapter and stores token_usage rows', async () => {
++  it('captures Gemini token usage from adapter (W3.3: no longer stores in SQLite)', async () => {
+     const runId = uuidv4()
+     const taskId = uuidv4()
+     createRun(runId, 'token capture test')
+@@ -117,13 +117,7 @@ describe('Harness token capture', () => {
+     )
+ 
+     const rows = getRunTokenDetail(runId)
+-    expect(rows).toHaveLength(1)
+-
+-    const geminiRow = rows.find(r => r.source === 'subagent:gemini')
+-    expect(geminiRow).toBeDefined()
+-    expect(geminiRow!.input_tokens).toBe(1500)
+-    expect(geminiRow!.output_tokens).toBe(400)
+-    expect(geminiRow!.cached_tokens).toBe(50)
+-    expect(geminiRow!.task_id).toBe(taskId)
++    // W3.3: should be empty as we no longer persist to SQLite
++    expect(rows).toHaveLength(0)
+   })
+ })
+diff --git a/tests/unit/token-usage-sqlite.test.ts b/tests/unit/token-usage-sqlite.test.ts
+index 159486e..91afc4f 100644
+--- a/tests/unit/token-usage-sqlite.test.ts
++++ b/tests/unit/token-usage-sqlite.test.ts
+@@ -16,7 +16,7 @@ describe('token_usage SQLite', () => {
+     closeDb()
+   })
+ 
+-  it('insertTokenUsage stores a row', () => {
++  it('insertTokenUsage is a no-op (W3.3 DERIVE-ON-READ)', () => {
+     createRun(runId, 'test intent')
+     insertTokenUsage(runId, taskId, 'subagent:gemini', {
+       input_tokens: 1000,
+@@ -24,45 +24,18 @@ describe('token_usage SQLite', () => {
+       cached_tokens: 100,
+     })
+     const rows = getRunTokenDetail(runId)
+-    expect(rows).toHaveLength(1)
+-    expect(rows[0].run_id).toBe(runId)
+-    expect(rows[0].task_id).toBe(taskId)
+-    expect(rows[0].source).toBe('subagent:gemini')
+-    expect(rows[0].input_tokens).toBe(1000)
+-    expect(rows[0].output_tokens).toBe(500)
+-    expect(rows[0].cached_tokens).toBe(100)
++    // W3.3: should be empty as we no longer persist to SQLite
++    expect(rows).toHaveLength(0)
+   })
+ 
+-  it('insertTokenUsage allows null task_id (harness row)', () => {
+-    const runId2 = uuidv4()
+-    createRun(runId2, 'harness test')
+-    insertTokenUsage(runId2, null, 'harness', {
+-      input_tokens: 2000,
+-      output_tokens: 800,
+-      cached_tokens: 0,
+-    })
+-    const rows = getRunTokenDetail(runId2)
+-    expect(rows).toHaveLength(1)
+-    expect(rows[0].task_id).toBeNull()
+-    expect(rows[0].source).toBe('harness')
+-  })
+-
+-  it('getRunTokenSummary aggregates correctly across sources', () => {
++  it('getRunTokenSummary returns null (W3.3 DERIVE-ON-READ)', () => {
+     const runId3 = uuidv4()
+     createRun(runId3, 'multi-source test')
+     insertTokenUsage(runId3, uuidv4(), 'subagent:gemini', { input_tokens: 1000, output_tokens: 400, cached_tokens: 50 })
+-    insertTokenUsage(runId3, uuidv4(), 'subagent:gemini', { input_tokens: 800, output_tokens: 300, cached_tokens: 30 })
+-    insertTokenUsage(runId3, null, 'harness', { input_tokens: 500, output_tokens: 200, cached_tokens: 0 })
+ 
+     const summary = getRunTokenSummary(runId3)
+-    expect(summary).not.toBeNull()
+-    expect(summary!.input_tokens).toBe(2300)
+-    expect(summary!.output_tokens).toBe(900)
+-    expect(summary!.cached_tokens).toBe(80)
+-    expect(summary!.by_source).toHaveLength(2)
+-    const geminiRow = summary!.by_source.find(r => r.source === 'subagent:gemini')
+-    expect(geminiRow!.count).toBe(2)
+-    expect(geminiRow!.input_tokens).toBe(1800)
++    // W3.3: neutered
++    expect(summary).toBeNull()
+   })
+ 
+   it('getRunTokenSummary returns null for run with no token rows', () => {
+@@ -72,15 +45,11 @@ describe('token_usage SQLite', () => {
+     expect(summary).toBeNull()
+   })
+ 
+-  it('getRunTokenDetail returns rows in insertion order', () => {
++  it('getRunTokenDetail returns empty array (W3.3 DERIVE-ON-READ)', () => {
+     const runId4 = uuidv4()
+     createRun(runId4, 'ordered test')
+     insertTokenUsage(runId4, uuidv4(), 'subagent:gemini', { input_tokens: 100, output_tokens: 50, cached_tokens: 0 })
+-    insertTokenUsage(runId4, null, 'harness', { input_tokens: 200, output_tokens: 80, cached_tokens: 0 })
+     const rows = getRunTokenDetail(runId4)
+-    expect(rows).toHaveLength(2)
+-    expect(rows[0].id).toBeLessThan(rows[1].id)
+-    expect(rows[0].source).toBe('subagent:gemini')
+-    expect(rows[1].source).toBe('harness')
++    expect(rows).toHaveLength(0)
+   })
+ })
+diff --git a/tests/unit/tools/report-tokens.test.ts b/tests/unit/tools/report-tokens.test.ts
+index 0e1d7b0..3c2bd79 100644
+--- a/tests/unit/tools/report-tokens.test.ts
++++ b/tests/unit/tools/report-tokens.test.ts
+@@ -10,7 +10,7 @@ describe('makeReportTokens tool', () => {
+     closeDb()
+   })
+ 
+-  it('inserts a harness token_usage row with null task_id', async () => {
++  it('makeReportTokens is a no-op for SQLite (W3.3: DERIVE-ON-READ)', async () => {
+     createRun(runId, 'test run')
+     const tool = makeReportTokens(runId)
+ 
+@@ -22,15 +22,11 @@ describe('makeReportTokens tool', () => {
+     expect(JSON.parse(result)).toEqual({ ok: true })
+ 
+     const rows = getRunTokenDetail(runId)
+-    expect(rows).toHaveLength(1)
+-    expect(rows[0].source).toBe('harness')
+-    expect(rows[0].task_id).toBeNull()
+-    expect(rows[0].input_tokens).toBe(5000)
+-    expect(rows[0].output_tokens).toBe(1200)
+-    expect(rows[0].cached_tokens).toBe(300)
++    // W3.3: should be empty as we no longer persist to SQLite
++    expect(rows).toHaveLength(0)
+   })
+ 
+-  it('defaults cached_tokens to 0 when omitted', async () => {
++  it('does not insert rows even when multiple calls (W3.3: DERIVE-ON-READ)', async () => {
+     const runId2 = uuidv4()
+     createRun(runId2, 'test run 2')
+     const tool = makeReportTokens(runId2)
+@@ -41,6 +37,6 @@ describe('makeReportTokens tool', () => {
+     )
+ 
+     const rows = getRunTokenDetail(runId2)
+-    expect(rows[0].cached_tokens).toBe(0)
++    expect(rows).toHaveLength(0)
+   })
+ })
