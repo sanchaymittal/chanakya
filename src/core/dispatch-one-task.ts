@@ -12,7 +12,7 @@ import type { TaskGraph } from '../runtime/task-graph'
 import type { Effort, IntentCategory, SelectionConstraints } from '../types/task'
 
 /** Regex matching conventional feature branch prefixes (used by detectWorkerBranch / M.13). */
-const FEATURE_BRANCH_RE = /^(feat|fix|chore|test|docs|refactor)\//
+export const FEATURE_BRANCH_RE = /^(feat|fix|chore|test|docs|refactor|revert|perf|style|build|ci)\//
 
 /**
  * M.22 — Broader conventional-branch regex used by _trySalvage.
