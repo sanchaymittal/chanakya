@@ -1,12 +1,53 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs/promises'
+import fsSync from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { dispatchOneTask } from '../../src/core/dispatch-one-task'
+import { Session } from '../../src/runtime/session'
 
 const makeAgent = (name = 'gemini') => ({ name, available: vi.fn().mockResolvedValue(true) })
 const makeSelectAgent = (agentName = 'gemini') =>
   vi.fn().mockResolvedValue(makeAgent(agentName))
+
+describe('dispatchOneTask — task:decision payload (P40.9)', () => {
+  it('emits task:decision with worktree_root and worktree_branch', async () => {
+    const emittedPayloads: Array<{ taskId: string; payload: Record<string, unknown> }> = []
+    const mockBus = {
+      emitTask: vi.fn((event: string, taskId: string, payload: Record<string, unknown>) => {
+        if (event === 'task:decision') {
+          emittedPayloads.push({ taskId, payload })
+        }
+      }),
+    }
+    const harness = { run: vi.fn().mockResolvedValue({ status: 'success', summary: 'ok', artifacts: [] }) }
+    const sandboxFactory = vi.fn().mockResolvedValue({
+      commitAll: vi.fn().mockResolvedValue(undefined),
+      diffSinceBase: vi.fn().mockResolvedValue(''),
+      push: vi.fn().mockResolvedValue(undefined),
+      createPR: vi.fn().mockResolvedValue('https://pr-url'),
+      remove: vi.fn().mockResolvedValue(undefined),
+      root: '/tmp/sandbox-wt',
+      branch: 'chanakya/run1/task1',
+    })
+    await dispatchOneTask({
+      runId: 'r1', taskId: 't1', name: 'task', intent: 'do thing',
+      agentType: 'auto', baseBranch: 'main',
+      bus: mockBus as any,
+      _harness: harness as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: makeSelectAgent('gemini') as any,
+    })
+
+    expect(emittedPayloads).toHaveLength(1)
+    const payload = emittedPayloads[0].payload
+    expect(typeof payload.worktree_root).toBe('string')
+    expect(payload.worktree_root).toBeTruthy()
+    expect(typeof payload.worktree_branch).toBe('string')
+    expect(payload.worktree_branch).toBeTruthy()
+    expect(String(payload.worktree_branch)).toMatch(/^chanakya\//)
+  })
+})
 
 describe('dispatchOneTask — config loading (T7 regression)', () => {
   let tmpHome: string
@@ -74,6 +115,78 @@ describe('dispatchOneTask — config loading (T7 regression)', () => {
     })
     const callCtx = selectAgentSpy.mock.calls[0][2]
     expect(callCtx.config).toEqual(myConfig)
+  })
+})
+
+describe('dispatchOneTask — C1 task:decision JSONL routing', () => {
+  let tmpDir: string
+  let originalCwd: string
+  let originalEventsDir: string | undefined
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-jsonl-test-'))
+    originalCwd = process.cwd()
+    originalEventsDir = process.env.CHANAKYA_EVENTS_DIR
+    // Route JSONL writes to tmpDir so they don't pollute the real .chanakya dir
+    process.env.CHANAKYA_EVENTS_DIR = path.join(tmpDir, 'events')
+  })
+
+  afterEach(async () => {
+    process.chdir(originalCwd)
+    if (originalEventsDir === undefined) {
+      delete process.env.CHANAKYA_EVENTS_DIR
+    } else {
+      process.env.CHANAKYA_EVENTS_DIR = originalEventsDir
+    }
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('writes task:decision with worktree_root and worktree_branch to JSONL on disk', async () => {
+    const runId = 'test-jsonl-run-c1'
+    const taskId = 'test-jsonl-task-c1'
+
+    // Construct a real Session instance — it will write to CHANAKYA_EVENTS_DIR/<runId>.jsonl
+    const session = new Session(runId, taskId)
+
+    const harness = { run: vi.fn().mockResolvedValue({ status: 'success', summary: 'ok', artifacts: [] }) }
+    const sandboxFactory = vi.fn().mockResolvedValue({
+      commitAll: vi.fn().mockResolvedValue(undefined),
+      diffSinceBase: vi.fn().mockResolvedValue(''),
+      push: vi.fn().mockResolvedValue(undefined),
+      createPR: vi.fn().mockResolvedValue('https://pr-url'),
+      remove: vi.fn().mockResolvedValue(undefined),
+      root: '/tmp/wt-c1-root',
+      branch: 'chanakya/test-jsonl-run-c1/test-jsonl-task-c1',
+    })
+
+    await dispatchOneTask({
+      runId,
+      taskId,
+      name: 'C1 integration task',
+      intent: 'test JSONL routing',
+      agentType: 'auto',
+      baseBranch: 'main',
+      _harness: harness as any,
+      _sandboxFactory: sandboxFactory as any,
+      _selectAgent: makeSelectAgent('gemini') as any,
+      _sessionFactory: () => session,
+    })
+
+    // Read the JSONL file from disk
+    const jsonlFile = path.join(tmpDir, 'events', `${runId}.jsonl`)
+    expect(fsSync.existsSync(jsonlFile)).toBe(true)
+
+    const lines = fsSync.readFileSync(jsonlFile, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map(l => JSON.parse(l))
+
+    const decisionLine = lines.find((e: any) => e.type === 'task:decision')
+    expect(decisionLine).toBeDefined()
+    expect(typeof decisionLine.payload.worktree_root).toBe('string')
+    expect(decisionLine.payload.worktree_root).toBeTruthy()
+    expect(typeof decisionLine.payload.worktree_branch).toBe('string')
+    expect(String(decisionLine.payload.worktree_branch)).toMatch(/^chanakya\//)
   })
 })
 

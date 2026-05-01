@@ -17,6 +17,7 @@ export interface OrchestratorOptions {
   effort?: Effort
   intentCategory?: IntentCategory
   constraints?: SelectionConstraints
+  runId?: string
 }
 
 export interface RunResult {
@@ -28,7 +29,7 @@ export interface RunResult {
 }
 
 export async function run(intent: string, opts: OrchestratorOptions = {}): Promise<RunResult> {
-  const runId = uuidv4()
+  const runId = opts.runId ?? uuidv4()
 
   const baseBranch = opts.baseBranch ?? 'main'
   createRun(runId, intent, baseBranch)

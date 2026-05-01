@@ -14,6 +14,40 @@ function makeEvent(type: string, payload: unknown = {}): MemEvent {
 }
 
 describe('formatEvent', () => {
+  describe('task:decision', () => {
+    it('renders DECIDE with attempt, agent, model, effort, worktree, branch', () => {
+      const event = makeEvent('task:decision', {
+        attempt: 1,
+        agent: 'claude-code',
+        model: 'claude-sonnet-4-6',
+        effort: 'max',
+        worktree_root: '/tmp/wt',
+        worktree_branch: 'chanakya/r/t',
+      })
+      const out = formatEvent(event)
+      expect(out).toContain('attempt#1')
+      expect(out).toContain('agent=claude-code')
+      expect(out).toContain('model=claude-sonnet-4-6')
+      expect(out).toContain('effort=max')
+      expect(out).toContain('worktree=/tmp/wt')
+      expect(out).toContain('branch=chanakya/r/t')
+    })
+
+    it('renders DECIDE without worktree line when root and branch are empty', () => {
+      const event = makeEvent('task:decision', {
+        attempt: 2,
+        agent: 'gemini',
+        model: 'gemini-2.0-flash',
+        effort: 'medium',
+      })
+      const out = formatEvent(event)
+      expect(out).toContain('DECIDE')
+      expect(out).toContain('attempt#2')
+      // Should not contain a worktree line when root/branch absent
+      expect(out).not.toContain('worktree=')
+    })
+  })
+
   describe('agent_started', () => {
     it('renders cyan start with agent name', () => {
       const event = makeEvent('agent_started', { agent: 'gemini', mcpUrl: 'http://localhost:3000' })
