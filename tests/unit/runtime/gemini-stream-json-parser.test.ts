@@ -1,7 +1,7 @@
 // tests/unit/runtime/gemini-stream-json-parser.test.ts
 import { describe, it, expect } from 'vitest'
 import type { GeminiStreamJsonEvent } from '../../../src/runtime/gemini-stream-json-parser.types'
-import { GeminiStreamJsonParser } from '../../../src/runtime/gemini-stream-json-parser'
+import { GeminiStreamJsonParser, translate } from '../../../src/runtime/gemini-stream-json-parser'
 
 describe('GeminiStreamJsonEvent union', () => {
   it('accepts all six event types with discriminator', () => {
@@ -59,5 +59,19 @@ describe('GeminiStreamJsonParser.feed', () => {
     expect(events).toHaveLength(0)
     p.end()
     expect(events).toHaveLength(1)
+  })
+})
+
+describe('translate stream-json → session event', () => {
+  it.each<[GeminiStreamJsonEvent, { type: string; payload: Record<string, unknown> } | null]>([
+    [{ type: 'INIT', sessionId: 'abc' }, { type: 'agent_started', payload: { agent: 'gemini', sessionId: 'abc', source: 'stream-json' } }],
+    [{ type: 'MESSAGE', role: 'assistant', content: 'planning' }, { type: 'message', payload: { role: 'assistant', content: 'planning' } }],
+    [{ type: 'TOOL_USE', toolName: 'read_file', toolId: 't1', parameters: { path: 'a.ts' } }, { type: 'tool_call', payload: { name: 'read_file', tool_id: 't1', args: { path: 'a.ts' }, source: 'stream-json' } }],
+    [{ type: 'TOOL_RESULT', toolId: 't1', status: 'success', output: 'ok' }, { type: 'tool_result', payload: { tool_id: 't1', status: 'success', output: 'ok', source: 'stream-json' } }],
+    [{ type: 'ERROR', severity: 'warn', message: 'transient' }, { type: 'agent_error', payload: { severity: 'warn', message: 'transient', source: 'stream-json' } }],
+    [{ type: 'RESULT', status: 'success', stats: { inputTokens: 100, outputTokens: 50, cachedTokens: 0 } }, { type: 'task_complete', payload: { source: 'stream-json', status: 'success', stats: { inputTokens: 100, outputTokens: 50, cachedTokens: 0 } } }],
+    [{ type: 'RESULT', status: 'failure' }, { type: 'task_failed', payload: { reason: 'gemini RESULT.status=failure', source: 'stream-json' } }],
+  ])('translate %j → %j', (input, expected) => {
+    expect(translate(input)).toEqual(expected)
   })
 })

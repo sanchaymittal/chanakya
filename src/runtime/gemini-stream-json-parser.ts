@@ -49,3 +49,49 @@ export class GeminiStreamJsonParser {
     }
   }
 }
+
+export function translate(
+  evt: GeminiStreamJsonEvent
+): { type: string; payload: Record<string, unknown> } | null {
+  switch (evt.type) {
+    case 'INIT':
+      return {
+        type: 'agent_started',
+        payload: { agent: 'gemini', sessionId: evt.sessionId, source: 'stream-json' },
+      }
+    case 'MESSAGE':
+      return {
+        type: 'message',
+        payload: { role: evt.role, content: evt.content },
+      }
+    case 'TOOL_USE':
+      return {
+        type: 'tool_call',
+        payload: { name: evt.toolName, tool_id: evt.toolId, args: evt.parameters, source: 'stream-json' },
+      }
+    case 'TOOL_RESULT':
+      return {
+        type: 'tool_result',
+        payload: { tool_id: evt.toolId, status: evt.status, output: evt.output, source: 'stream-json' },
+      }
+    case 'ERROR':
+      return {
+        type: 'agent_error',
+        payload: { severity: evt.severity, message: evt.message, source: 'stream-json' },
+      }
+    case 'RESULT': {
+      if (evt.status === 'success') {
+        return {
+          type: 'task_complete',
+          payload: { source: 'stream-json', status: 'success', stats: evt.stats },
+        }
+      }
+      return {
+        type: 'task_failed',
+        payload: { reason: `gemini RESULT.status=${evt.status}`, source: 'stream-json' },
+      }
+    }
+    default:
+      return null
+  }
+}
