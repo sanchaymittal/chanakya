@@ -1,5 +1,5 @@
 import chalk from 'chalk'
-import { getRun, getRunTokenDetail } from '../../memory/sqlite'
+import { getRunMeta as getRun, getRunTokenDetail } from '../../observability/events-jsonl'
 import type { TokenUsageRow } from '../../memory/sqlite'
 
 function fmt(n: number): string {

@@ -1,5 +1,5 @@
 import chalk from 'chalk'
-import { getRunThreads } from '../../memory/sqlite'
+import { getRunThreads } from '../../observability/events-jsonl'
 
 export function threadsCommand(runId: string): void {
   console.log(chalk.cyan(`\nChanakya › Threads for run: ${runId}\n`))
@@ -17,15 +17,13 @@ export function threadsCommand(runId: string): void {
 
   for (const t of threads) {
     const statusColor = t.status === 'completed' ? chalk.green : (t.status === 'failed' ? chalk.red : chalk.yellow)
-    const id = t.id.slice(0, 8) + '...' + t.id.slice(-8)
-    const parent = t.parent_id ? (t.parent_id.slice(0, 8) + '...') : 'root'
     
     console.log(
       '  ' + 
       t.id.padEnd(38) + 
       statusColor(t.status.padEnd(15)) + 
       t.agent_name.padEnd(15) + 
-      parent
+      (t.parent_id || 'root')
     )
   }
   console.log()

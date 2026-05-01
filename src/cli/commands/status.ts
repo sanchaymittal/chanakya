@@ -1,6 +1,5 @@
 import chalk from 'chalk'
-import { listRuns as listRunsFromDb, getRun, getRunTasks, getRunTokenSummary } from '../../memory/sqlite'
-
+import { listRuns as listRunsFromDb, getRunMeta as getRun, getRunTokenSummary } from '../../observability/events-jsonl'
 
 export function statusCommand(runId?: string): void {
   if (runId) {
@@ -23,14 +22,6 @@ function showRunDetail(runId: string): void {
   console.log(`  Created: ${run.created_at}`)
   console.log(`  Updated: ${run.updated_at}`)
 
-  const tasks = getRunTasks(runId)
-  if (tasks.length > 0) {
-    console.log(`\n  Tasks (${tasks.length}):`)
-    for (const t of tasks) {
-      const icon = t.state === 'completed' ? chalk.green('✓') : t.state === 'failed' ? chalk.red('✗') : chalk.yellow('⋯')
-      console.log(`    ${icon} [${t.id.slice(0, 8)}] ${t.role} — ${t.state}`)
-    }
-  }
   const tokenSummary = getRunTokenSummary(runId)
   if (tokenSummary) {
     const sourceStr = tokenSummary.by_source

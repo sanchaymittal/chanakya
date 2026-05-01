@@ -11,7 +11,8 @@
 import chalk from 'chalk'
 import { Command } from 'commander'
 import { analyzeRun, readReview } from '../../observability/analysis/analyzer'
-import { listRunReviews, type RunReviewRow } from '../../memory/sqlite'
+import { listRunReviews } from '../../observability/events-jsonl'
+import type { RunReviewRow } from '../../memory/sqlite'
 
 function rowToJson(row: RunReviewRow): Record<string, unknown> {
   let metrics: unknown

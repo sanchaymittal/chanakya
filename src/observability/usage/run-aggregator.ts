@@ -3,7 +3,7 @@
  * to produce ChanakyaRunUsage[] with per-attempt cost and token breakdowns.
  */
 
-import { listRuns, getEventsSince, getRunTokenSummary } from '../../memory/sqlite'
+import { listRuns, getEventsSince, getRunTokenSummary } from '../events-jsonl'
 import type { RunRow, EventRow } from '../../memory/sqlite'
 import { claude } from './providers/claude'
 import { gemini } from './providers/gemini'
