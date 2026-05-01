@@ -17,6 +17,7 @@ import { EventEmitter } from 'events'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
+import { DEFAULT_ANTIGRAVITY_MODEL } from '../../src/agents/defaults'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -46,7 +47,7 @@ function makeHangingOneShotAgent(): CodingAgent {
 function makeOneShotAgent(stdout: string, exitCode = 0): CodingAgent {
   return {
     name: 'antigravity',
-    model: 'antigravity-claude-sonnet-4-6', // CI-allow-literal
+    model: DEFAULT_ANTIGRAVITY_MODEL,
     available: async () => true,
     isOneShot: () => true,
     bootstrap: async () => {},

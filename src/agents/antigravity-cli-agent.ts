@@ -4,6 +4,7 @@ import * as path from 'path'
 import type { ChildProcess } from 'child_process'
 import type { CodingAgent } from './index'
 import { AGENT_STDIO_CONFIG } from './constants'
+import { DEFAULT_ANTIGRAVITY_MODEL } from './defaults'
 
 // AGENTS.md is written into the sandbox for reference. The ag CLI's `run`
 // subcommand has its own built-in system prompt (see ag's src/agent.js
@@ -23,7 +24,7 @@ const AGENT_BOOTSTRAP_RULES = [
 export class AntigravityCliAgent implements CodingAgent {
   name = 'antigravity'
 
-  constructor(public readonly model: string = 'antigravity-claude-sonnet-4-6') {} // CI-allow-literal
+  constructor(public readonly model: string = DEFAULT_ANTIGRAVITY_MODEL) {}
 
   async available(): Promise<boolean> {
     // Probe `ag run --help` and verify the output is from antigravity-cli. // CI-allow-literal

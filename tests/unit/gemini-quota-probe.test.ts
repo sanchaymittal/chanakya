@@ -20,6 +20,7 @@ import EventEmitter from 'events'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
+import { DEFAULT_GEMINI_MODEL } from '../../src/agents/defaults'
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -97,7 +98,7 @@ function makeExitingProc(exitCode: number | null = 0, signal: NodeJS.Signals | n
 function makeOneShotAgent(quotaProbeResult: boolean, agentName = 'gemini'): CodingAgent & { probeQuota: () => Promise<boolean> } {
   return {
     name: agentName,
-    model: 'gemini-2.5-flash', // CI-allow-literal
+    model: DEFAULT_GEMINI_MODEL,
     available: async () => true,
     bootstrap: async () => {},
     start: async (_sessionId: string, _url: string, _intent: string, _workdir?: string) =>
@@ -166,7 +167,7 @@ describe('Gemini quota probe — run_complete event status', () => {
     // We need an agent whose process emits stdout data before exiting
     const agent: CodingAgent & { probeQuota: () => Promise<boolean> } = {
       name: 'gemini',
-      model: 'gemini-2.5-flash', // CI-allow-literal
+      model: DEFAULT_GEMINI_MODEL,
       available: async () => true,
       bootstrap: async () => {},
       start: async () => {
@@ -204,7 +205,7 @@ describe('Gemini quota probe — run_complete event status', () => {
   it('does NOT call probeQuota for non-one-shot agents with empty exit', async () => {
     const agent: CodingAgent & { probeQuota: () => Promise<boolean> } = {
       name: 'gemini',
-      model: 'gemini-2.5-flash', // CI-allow-literal
+      model: DEFAULT_GEMINI_MODEL,
       available: async () => true,
       bootstrap: async () => {},
       start: async () => makeExitingProc(0, null) as unknown as ChildProcess,
