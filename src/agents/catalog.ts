@@ -67,7 +67,7 @@ export const AGENT_CATALOG: AgentEntry[] = [
       { id: 'antigravity-gemini-3-flash',             description: 'Gemini Flash via Antigravity' },
       { id: 'antigravity-gpt-oss-120b',               description: 'GPT OSS 120B via Antigravity' },
     ],
-    checkAvailable: 'ag --version',
+    checkAvailable: 'ag chat --help',
     checkQuota:     null,
     listModels:     'ag models',
   },

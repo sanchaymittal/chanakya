@@ -127,7 +127,7 @@ async function buildDefaults(): Promise<Registry> {
     'opencode/gpt-5-nano': 'low',
     'opencode/gpt-5.1': 'high',
     'opencode/gpt-5.1-codex': 'high',
-    'opencode/gpt-5.1-codex-max': 'max',
+    'opencode/gpt-5.1-codex-max': 'high',
     'opencode/gpt-5.1-codex-mini': 'medium',
     'opencode/gpt-5.2': 'xhigh',
     'opencode/gpt-5.2-codex': 'xhigh',
@@ -208,7 +208,7 @@ async function buildDefaults(): Promise<Registry> {
     agents.push({
       name: entry.name,
       cli: entry.cli,
-      checkAvailable: entry.name === 'antigravity' ? 'ag chat --help' : entry.checkAvailable,
+      checkAvailable: entry.checkAvailable,
       quotaCheckCmd: entry.checkQuota,
       quotaErrorPattern: entry.checkQuota ? 'quota|TerminalQuotaError|RESOURCE_EXHAUSTED' : undefined,
       quotaCheckTTLHours: entry.checkQuota ? 6 : undefined,
