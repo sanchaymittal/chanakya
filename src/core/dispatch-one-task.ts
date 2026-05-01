@@ -11,8 +11,21 @@ import type { RunBus } from '../runtime/run-bus'
 import type { TaskGraph } from '../runtime/task-graph'
 import type { Effort, IntentCategory, SelectionConstraints } from '../types/task'
 
-/** Regex matching conventional feature branch prefixes. */
+/** Regex matching conventional feature branch prefixes (used by detectWorkerBranch / M.13). */
 const FEATURE_BRANCH_RE = /^(feat|fix|chore|test|docs|refactor)\//
+
+/**
+ * M.22 — Broader conventional-branch regex used by _trySalvage.
+ * Matches any conventional-commit prefix so we know the worker created a real feature branch.
+ * The UUID auto-branch (chanakya/<uuid>/<uuid>) and any non-conventional branch are refused.
+ */
+const SALVAGE_BRANCH_RE = /^(feat|fix|chore|test|docs|refactor|revert|perf|style|build|ci)\//
+
+/**
+ * M.22 — Regex matching the chanakya UUID auto-branch created by Sandbox.create().
+ * Format: chanakya/<runId>/<taskId> (UUIDs are lowercase hex + hyphens).
+ */
+const CHANAKYA_UUID_BRANCH_RE = /^chanakya\/[0-9a-f-]+\/[0-9a-f-]+$/
 
 /**
  * M.13 — Detect the actual branch the worker is using in the sandbox worktree.
@@ -348,11 +361,12 @@ interface SalvageResult {
  * Attempt to salvage work from a failed agent's sandbox before falling back.
  * Returns a SalvageResult if the sandbox has recoverable work, or null if empty.
  *
- * Priority order:
- *  1. Branch already pushed with commits → open PR if missing, emit task_complete:salvaged.
- *  2. Branch has commits but not pushed → push + open PR, emit task_complete:salvaged.
- *  3. Only uncommitted changes → commit as "[salvaged from agent X]" + push + open PR.
- *  4. Nothing → return null (fallback to next agent).
+ * M.22 guards:
+ *  1. Refuse when worker is on the chanakya UUID auto-branch (^chanakya/<uuid>/<uuid>$).
+ *  2. Refuse when worker is on a non-conventional branch (no feat|fix|chore|... prefix).
+ *  3. Refuse (no-commits-and-no-allowlist) when worker has only uncommitted changes but no
+ *     commits — we cannot safely scope what to include without an explicit allowlist.
+ *  4. When commits exist (worker on conventional branch) → push + open PR. No commitAll.
  */
 async function _trySalvage(
   sandbox: Sandbox,
@@ -368,10 +382,32 @@ async function _trySalvage(
 
   if (!hasCommits && !hasChanges) return null
 
+  // M.22 Guard 1 + 2: check the branch the worker is actually on.
+  const branch = sandbox.currentBranch?.() ?? sandbox.branch
+  if (CHANAKYA_UUID_BRANCH_RE.test(branch) || !SALVAGE_BRANCH_RE.test(branch)) {
+    session.append('salvage:skipped', { reason: 'no-feature-branch', branch, taskId })
+    return null
+  }
+
+  // M.22 Guard 3: uncommitted changes only, no commits → refuse (no safe allowlist).
+  if (!hasCommits && hasChanges) {
+    session.append('salvage:skipped', { reason: 'no-commits-and-no-allowlist', branch, taskId })
+    return null
+  }
+
+  // Worker is on a conventional branch and has commits — safe to salvage.
   try {
-    // Commit uncommitted changes if any.
-    if (hasChanges) {
-      await sandbox.commitAll(`[salvaged from agent ${agentName}] chanakya: ${taskName} (${taskId.slice(0, 8)})`)
+    // Derive committed file list for telemetry (best-effort).
+    let committedFiles: string[] = []
+    try {
+      const { execFileSync: _execFileSync } = await import('node:child_process')
+      const raw = _execFileSync(
+        'git', ['diff', '--name-only', `${(sandbox as any).baseBranch ?? 'main'}..HEAD`],
+        { cwd: sandbox.root, encoding: 'utf8', stdio: 'pipe' }
+      )
+      committedFiles = raw.trim().split('\n').filter(Boolean)
+    } catch {
+      // Best-effort — ignore on failure.
     }
 
     const diff = await sandbox.diffSinceBase().catch(() => '')
@@ -387,7 +423,8 @@ async function _trySalvage(
     try {
       prUrl = await sandbox.createPR(
         `chanakya: ${taskName} [salvaged]`,
-        `Salvaged work from agent ${agentName} — agent failed to call task_complete but left commits.\n\n**Intent:** ${intent}`
+        `Salvaged work from agent ${agentName} — agent failed to call task_complete but left commits.\n\n**Intent:** ${intent}`,
+        branch
       )
     } catch (e) {
       console.error(`Failed to create salvage PR for task ${taskId}:`, e)
@@ -396,7 +433,17 @@ async function _trySalvage(
     const summary = `[salvaged from ${agentName}] ${prUrl ?? 'commits pushed but PR creation failed'}`
 
     // Emit task_complete:salvaged so postmortems can identify recovered runs.
-    session.append('task_complete', { summary, source: 'salvaged', prUrl: prUrl ?? null, agent: agentName })
+    session.append('task_complete', {
+      summary,
+      source: 'salvaged',
+      prUrl: prUrl ?? null,
+      agent: agentName,
+      branch,
+      files: committedFiles,
+    })
+
+    // Emit salvage:committed telemetry event.
+    session.append('salvage:committed', { branch, files: committedFiles, prUrl: prUrl ?? null })
 
     return { prUrl, diff, summary }
   } catch (err) {
