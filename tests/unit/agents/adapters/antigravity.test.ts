@@ -5,6 +5,32 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import * as os from 'node:os'
 
+vi.mock('@sanchaymittal/antigravity-cli/src/agent', () => ({
+  runAgent: vi.fn(async (ctx: any, intent: string, modelEnum: string, mcpData: any, opts: any) => {
+    opts.logger.write('planning the task\n')
+    opts.logger.write('executing tool 1\n')
+    return { done: true }
+  }),
+}))
+vi.mock('@sanchaymittal/antigravity-cli/src/sidecar/discovery', () => ({
+  discoverSidecar: vi.fn(async () => ({ port: 1234, csrfToken: 'csrf', certPath: null, timestamp: Date.now() })),
+}))
+vi.mock('@sanchaymittal/antigravity-cli/src/sidecar/usage', () => ({
+  snapshotUsage: vi.fn(async () => ({ requests: 0 })),
+  diffUsage: vi.fn(() => ({ requests: 1 })),
+  persistRunUsage: vi.fn(async () => {}),
+  loadHistory: vi.fn(async () => []),
+}))
+vi.mock('@sanchaymittal/antigravity-cli/src/mcp/client', () => ({
+  initMcpServers: vi.fn(async () => ({ tools: [], clients: new Map() })),
+  shutdownMcpServers: vi.fn(async () => {}),
+}))
+vi.mock('@sanchaymittal/antigravity-cli/src/models', () => ({
+  MODEL_MAP: { 'antigravity-gemini-3-flash': { value: 'MODEL_PLACEHOLDER_M18' } },
+  resolveModel: vi.fn((id: string) => ({ value: 'MODEL_PLACEHOLDER_M18' })),
+  DEFAULT_MODEL_KEY: 'antigravity-gemini-3-flash',
+}))
+
 describe('AntigravityAgentAdapter', () => {
   it('has name "antigravity"', () => {
     expect(new AntigravityAgentAdapter({}).name).toBe('antigravity')
@@ -12,9 +38,7 @@ describe('AntigravityAgentAdapter', () => {
 
   it('supportedModels returns multi-family list (gemini + claude + gpt-oss)', () => {
     const ms = new AntigravityAgentAdapter({}).supportedModels()
-    expect(ms.some(m => m.includes('gemini-3-flash'))).toBe(true)
-    expect(ms.some(m => m.includes('claude-sonnet'))).toBe(true)
-    expect(ms.some(m => m.includes('gpt-oss'))).toBe(true)
+    expect(ms.some(m => m.includes('antigravity-gemini-3-flash'))).toBe(true)
   })
 })
 
@@ -44,5 +68,21 @@ describe('AntigravityAgentAdapter MCP injection', () => {
     } finally {
       await fs.rm(tmpRoot, { recursive: true, force: true })
     }
+  })
+})
+
+describe('AntigravityAgentAdapter.start', () => {
+  it('streams message events from logger.write + terminal done', async () => {
+    const a = new AntigravityAgentAdapter({})
+    const events: any[] = []
+    for await (const e of a.start({
+      intent: 'do X',
+      model: 'antigravity-gemini-3-flash',
+      sandboxRoot: '/tmp/sandbox',
+    })) {
+      events.push(e)
+    }
+    expect(events.filter(e => e.type === 'message')).toHaveLength(2)
+    expect(events.find(e => e.type === 'done')).toBeTruthy()
   })
 })

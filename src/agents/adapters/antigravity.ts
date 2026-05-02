@@ -1,6 +1,10 @@
 // src/agents/adapters/antigravity.ts
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from '../adapter'
-import { MODEL_MAP } from '@sanchaymittal/antigravity-cli/src/models'
+import { MODEL_MAP, resolveModel, DEFAULT_MODEL_KEY } from '@sanchaymittal/antigravity-cli/src/models'
+import { runAgent } from '@sanchaymittal/antigravity-cli/src/agent'
+import { discoverSidecar } from '@sanchaymittal/antigravity-cli/src/sidecar/discovery'
+import { snapshotUsage, diffUsage } from '@sanchaymittal/antigravity-cli/src/sidecar/usage'
+import { initMcpServers, shutdownMcpServers } from '@sanchaymittal/antigravity-cli/src/mcp/client'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 
@@ -52,6 +56,7 @@ export class AntigravityAgentAdapter implements AgentAdapter {
   readonly name = 'antigravity' as const
 
   private _mcpConfigSnapshot: { path: string; existed: boolean; content?: string } | null = null
+  private _cancelled = false
 
   constructor(private readonly options: AntigravityAdapterOptions) {}
 
@@ -63,11 +68,95 @@ export class AntigravityAgentAdapter implements AgentAdapter {
     return { remaining: 'unknown', healthy: true }
   }
 
-  async *start(_args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
-    throw new Error('not implemented yet')
+  async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
+    this._cancelled = false
+    await this._writeMcpConfig(args.sandboxRoot, args.mcpServerUrl)
+
+    let mcpData: { tools: any[]; clients: Map<string, unknown> } | null = null
+    let usageBefore: Record<string, unknown> | null = null
+
+    try {
+      const sidecarInfo = await discoverSidecar()
+      usageBefore = await snapshotUsage().catch(() => null)
+
+      const ctx: any = { sidecarInfo, sidecarInfoTimestamp: Date.now(), SIDECAR_CACHE_TTL: 60_000 }
+      mcpData = await initMcpServers({ cwd: args.sandboxRoot })
+
+      const modelKey = args.model || DEFAULT_MODEL_KEY
+      const resolved = resolveModel(modelKey)
+      if (!resolved) {
+        yield { type: 'error', kind: 'unknown', message: `Unknown AG model: ${modelKey}`, retryable: false }
+        return
+      }
+
+      const queue = new EventQueue()
+      const cancelCheck = () => {
+        if (this._cancelled) {
+          throw new Error('cancelled')
+        }
+      }
+
+      const runPromise = runAgent(
+        ctx,
+        args.intent,
+        resolved.value,
+        mcpData,
+        {
+          cwd: args.sandboxRoot,
+          logger: {
+            write: (s: string) => {
+              cancelCheck()
+              queue.push({ type: 'message', text: String(s) })
+            },
+            log: (...a: unknown[]) => {
+              cancelCheck()
+              queue.push({ type: 'message', text: a.map(String).join(' ') })
+            },
+            error: (...a: unknown[]) => {
+              queue.push({ type: 'error', kind: 'unknown', message: a.map(String).join(' '), retryable: false })
+            },
+          },
+        },
+      )
+        .then(({ done }) => {
+          queue.end({ type: 'done', summary: done ? '' : 'max turns reached' })
+        })
+        .catch(err => {
+          const msg = err instanceof Error ? err.message : String(err)
+          if (msg === 'cancelled') {
+            queue.end({ type: 'error', kind: 'unknown', message: 'cancelled by orchestrator', retryable: false })
+          } else {
+            queue.end({ type: 'error', kind: 'unknown', message: msg, retryable: false })
+          }
+        })
+
+      yield* queue.drain()
+
+      // Ensure we wait for runPromise to settle so we don't orphan the H2 calls.
+      await runPromise.catch(() => {})
+
+      // Usage diff after run
+      if (usageBefore) {
+        try {
+          const usageAfter = await snapshotUsage()
+          const dd = diffUsage(usageBefore, usageAfter) as Record<string, unknown>
+          // Note: AG usage tokens could be surfaced here if we had a way to emit events after drain.
+          // For now, we follow the plan and let it settle.
+          if (typeof dd.input_tokens === 'number' || typeof dd.output_tokens === 'number') {
+            // Future: yield usage event if possible, but drain() has already finished if we are here.
+            // Actually, yield* queue.drain() finishes when done/error is pushed.
+          }
+        } catch { /* ignore */ }
+      }
+    } finally {
+      if (mcpData) await shutdownMcpServers(mcpData.clients).catch(() => {})
+      await this._restoreMcpConfig(args.sandboxRoot).catch(() => {})
+    }
   }
 
-  async cancel(): Promise<void> {}
+  async cancel(): Promise<void> {
+    this._cancelled = true
+  }
 
   private async _writeMcpConfig(sandboxRoot: string, mcpServerUrl: string | undefined): Promise<void> {
     if (!mcpServerUrl) return
