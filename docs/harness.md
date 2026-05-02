@@ -44,8 +44,10 @@ the orchestrator, replacing the legacy stdio scrape + JSONL polling.
 | opencode | `OpencodeAgentAdapter` | Phase 1 (P41-r3) |
 | codex | `CodexAgentAdapter` | Phase 1 (next) |
 | gemini | `GeminiAgentAdapter` | Phase 1 (pending SDK availability) |
-| antigravity | `AntigravityModuleAdapter` | Phase 2 |
+| antigravity | `AntigravityAgentAdapter` | Phase 1 (P41-r6) ✓ — **Tier B-minus** (non-streaming, best-effort cancel) |
 | claude-code | `ClaudeSdkAdapter` | Phase 2 |
+
+**AG Tier B-minus caveats:** Unlike Codex/OpenCode/Gemini Track 2, AG's `runAgent` returns a single `Promise<{done}>` rather than an event stream. The adapter facades this via a queue + custom logger interception, which means events arrive when ag-cli's per-turn logger.write fires — typically after each turn completes, not mid-turn. Cancellation throws from the intercepted logger; the in-flight H2 call to the sidecar still runs to completion. For full streaming support, we'd need to vendor a ConnectRPC client directly against `exa.language_server_pb.LanguageServerService` (Phase 4 candidate).
 
 `cli` (subprocess wrap) remains the default tier. `sdk` is opt-in while adapters
 are in Phase 1 validation.

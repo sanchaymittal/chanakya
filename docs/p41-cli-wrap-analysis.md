@@ -57,7 +57,7 @@ Class 4 (PR-creation coupling, 6 failures) is also subprocess-induced: forced PR
 | **Codex** | First-party SDK | `@openai/codex-sdk` (TS) + Python SDK in `openai/codex/sdk/`. Streamed events. |
 | **Gemini CLI** | Structured CLI output (Track 1 shipped P41-r4) + First-party SDK (unpublished, Track 2 deferred) | Track 1: `gemini --output-format stream-json` emits typed JSONL (INIT/MESSAGE/TOOL_USE/TOOL_RESULT/ERROR/RESULT) — wired into chanakya via `runtime/gemini-stream-json-parser.ts`. Track 2: `@google/gemini-cli-sdk` is 404 on npm; `@google/gemini-cli-core@nightly` direct `Config` instantiation works (mcpEnabled defaults true; SDK wrapper hardcoded false). |
 | **OpenCode** | HTTP server + generated SDK | `opencode serve` exposes OpenAPI 3.1 at `/doc`. Generated TS SDK at `packages/sdk/js/`. Auth via `OPENCODE_SERVER_PASSWORD`. |
-| **Antigravity** | In-process module via your own fork | `@sanchaymittal/antigravity-cli` v0.1.1 — 1512-LOC JS SDK exporting `runAgent` (agent loop), `discoverSidecar` (find AG.app sidecar), `makeH2JsonCall` (ConnectRPC client), `snapshotUsage`/`diffUsage`/`persistRunUsage`/`loadHistory` (quota tracking), `MODEL_MAP`/`resolveModel`. Two paths: full Cascade RPC (browser, brain, code_tracker, annotations) or raw `GetModelResponse` for pure LLM inference. Multi-model gateway: 1 AG quota → 6 models (gemini-3-flash, gemini-3.1-pro-high/low, claude-sonnet-4-6, claude-opus-4-6-thinking, gpt-oss-120b). |
+| **Antigravity** | In-process module via your own fork (Tier B-minus) | `@sanchaymittal/antigravity-cli@0.1.1` shipped (P41-r6); 1512-LOC JS module exporting `runAgent` (non-streaming Promise<{done}>), `discoverSidecar`, `snapshotUsage`/`diffUsage`. Multi-model gateway (1 quota → 6 models). Long-term Phase 4 pivot: vendored ConnectRPC client against `LanguageServerService` for true streaming + cancel. |
 | ~~Aider~~ | **Out of scope for P41** | User direction 2026-05-01. |
 
 Sources:
@@ -260,7 +260,7 @@ Detailed phased plan lives in **`docs/p41-arch/02-differentiation-plan.md`**. Su
 
 1. **Phase 1 (foundation)** — `AgentAdapter` interface + Claude SDK adapter + AG in-process adapter, behind `--adapter-tier=sdk` flag. `publishMode='none'` default ships independently.
 2. **Phase 2 (parity)** — per-(agent, model) scoring, tool whitelist enforcement, structured errors, retry-in-loop, cleaned-history transfer, reflection loop port.
-3. **Phase 3 (differentiation)** — quota arbitrage routing, time-budget aware effort, sibling-aware DAG, cross-agent handoff polish, live ReAct streaming, MCP host mode polish.
+3. **Phase 3 (differentiation)** — quota arbitrage routing, time-budget aware effort tier, sibling-aware DAG, cross-agent handoff polish, live ReAct streaming, MCP host mode polish.
 4. **Phase 4 (ecosystem)** — Codex SDK adapter, Gemini SDK adapter, OpenCode HTTP adapter, ZeroEval bench refresh.
 
 First commit: `feat/p41-r1-publish-mode-default-none` (independent, ships now). Then `feat/p41-r2-agent-adapter-interface` (design + types, no runtime change). Then SDK / module adapter spikes.
