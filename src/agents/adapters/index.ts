@@ -2,13 +2,15 @@ import type { AgentAdapter } from '../adapter'
 import { OpencodeAgentAdapter, type OpencodeAdapterOptions } from './opencode'
 import { CodexAgentAdapter, type CodexAdapterOptions } from './codex'
 import { AntigravityAgentAdapter, type AntigravityAdapterOptions } from './antigravity'
+import { GeminiAgentAdapter, type GeminiAdapterOptions } from './gemini'
 
-export type AdapterName = 'opencode' | 'codex' | 'antigravity'
+export type AdapterName = 'opencode' | 'codex' | 'antigravity' | 'gemini'
 
 export type AdapterOptions =
   | ({ name: 'opencode' } & OpencodeAdapterOptions)
   | ({ name: 'codex' } & CodexAdapterOptions)
   | ({ name: 'antigravity' } & AntigravityAdapterOptions)
+  | ({ name: 'gemini' } & GeminiAdapterOptions)
 
 export function getAdapter(name: string, options: Record<string, unknown>): AgentAdapter {
   switch (name) {
@@ -28,6 +30,10 @@ export function getAdapter(name: string, options: Record<string, unknown>): Agen
       })
     case 'antigravity':
       return new AntigravityAgentAdapter({})
+    case 'gemini':
+      return new GeminiAgentAdapter({
+        targetDir: typeof options.targetDir === 'string' ? options.targetDir : undefined,
+      })
     default:
       throw new Error(`unknown adapter: ${name}`)
   }

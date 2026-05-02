@@ -63,6 +63,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.88.0",
     "@arizeai/openinference-semantic-conventions": "^2.2.0",
+    "@google/gemini-cli-core": "^0.42.0-nightly.20260502.g4e175527a",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@openai/codex": "^0.128.0",
     "@openai/codex-sdk": "^0.128.0",

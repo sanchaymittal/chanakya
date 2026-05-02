@@ -3,6 +3,7 @@ import { getAdapter } from '../../../../src/agents/adapters'
 import { OpencodeAgentAdapter } from '../../../../src/agents/adapters/opencode'
 import { CodexAgentAdapter } from '../../../../src/agents/adapters/codex'
 import { AntigravityAgentAdapter } from '../../../../src/agents/adapters/antigravity'
+import { GeminiAgentAdapter } from '../../../../src/agents/adapters/gemini'
 
 describe('getAdapter', () => {
   it('constructs OpencodeAgentAdapter when name = "opencode"', () => {
@@ -25,5 +26,11 @@ describe('getAdapter', () => {
     const a = getAdapter('antigravity', {})
     expect(a).toBeInstanceOf(AntigravityAgentAdapter)
     expect(a.name).toBe('antigravity')
+  })
+
+  it('constructs GeminiAgentAdapter when name = "gemini"', () => {
+    const a = getAdapter('gemini', {})
+    expect(a).toBeInstanceOf(GeminiAgentAdapter)
+    expect(a.name).toBe('gemini')
   })
 })
