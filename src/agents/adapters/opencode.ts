@@ -25,6 +25,7 @@ export class OpencodeAgentAdapter implements AgentAdapter {
   private _server: OpencodeServer | null = null
   private _client: OpencodeClient | null = null
   private _bootPromise: Promise<void> | null = null
+  private _sessionId: string | null = null
 
   constructor(private readonly options: OpencodeAdapterOptions) {}
 
@@ -59,10 +60,70 @@ export class OpencodeAgentAdapter implements AgentAdapter {
     this._bootPromise = null
   }
 
-  async *start(_args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
+  async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
     await this._boot()
-    throw new Error('not implemented yet')
+    if (!this._client) throw new Error('client not initialized after boot')
+
+    const [providerID, ...rest] = args.model.split('/')
+    const modelID = rest.join('/')
+    if (!providerID || !modelID) {
+      throw new Error(`Invalid model id ${args.model} — expected <provider>/<model>`)
+    }
+
+    // Create session
+    const session = await (this._client as any).session.create({})
+    this._sessionId = session.id
+
+    // Open the event stream BEFORE issuing the prompt to avoid missing early events.
+    const eventStream = (this._client as any).events()
+
+    // Fire prompt asynchronously
+    await (this._client as any).session.promptAsync({
+      path: { id: session.id },
+      body: {
+        model: { providerID, modelID },
+        agent: 'build',
+        parts: [{ type: 'text', text: args.intent }],
+      },
+    })
+
+    for await (const evt of eventStream) {
+      const out = translateEvent(evt, session.id)
+      if (!out) continue
+      yield out
+      if (out.type === 'done' || out.type === 'error') return
+    }
   }
 
-  async cancel(): Promise<void> {}
+  async cancel(): Promise<void> {
+    if (!this._client || !this._sessionId) return
+    await (this._client as any).session.abort({ path: { id: this._sessionId } }).catch(() => {})
+  }
+}
+
+export function translateEvent(evt: any, sessionId: string): AgentEvent | null {
+  if (evt?.properties?.sessionID && evt.properties.sessionID !== sessionId) return null
+  switch (evt?.type) {
+    case 'message.part.updated': {
+      const part = evt.properties?.part
+      if (!part) return null
+      if (part.type === 'reasoning') return { type: 'thought', text: String(part.text ?? '') }
+      if (part.type === 'text')      return { type: 'message', text: String(part.text ?? '') }
+      if (part.type === 'tool')      return {
+        type: 'tool_call',
+        name: String(part.tool ?? ''),
+        args: part.input ?? {},
+        callId: String(part.callID ?? part.id ?? ''),
+      }
+      return null
+    }
+    case 'session.idle': return { type: 'done', summary: '' }
+    case 'session.error': return {
+      type: 'error',
+      kind: 'unknown',
+      message: String(evt.properties?.error?.message ?? 'unknown error'),
+      retryable: false,
+    }
+    default: return null
+  }
 }

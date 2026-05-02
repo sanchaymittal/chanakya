@@ -54,3 +54,43 @@ describe('OpencodeAgentAdapter lifecycle', () => {
     await (a as any)._shutdown()
   })
 })
+
+describe('OpencodeAgentAdapter.start', () => {
+  it('creates a session and emits a thought event', async () => {
+    const sessionId = 'sess-123'
+    const sdk = await import('@opencode-ai/sdk')
+    ;(sdk.createOpencodeClient as any).mockReturnValue({
+      session: {
+        create: vi.fn(async () => ({ id: sessionId })),
+        promptAsync: vi.fn(async () => ({})),
+      },
+      // Stub event source as an async iterable of one OpenCode event
+      events: vi.fn(async function* () {
+        yield {
+          type: 'message.part.updated',
+          properties: {
+            sessionID: sessionId,
+            messageID: 'msg-1',
+            part: { type: 'reasoning', text: 'planning the change' },
+          },
+        }
+        yield {
+          type: 'session.idle',
+          properties: { sessionID: sessionId },
+        }
+      }),
+    })
+
+    const a = new OpencodeAgentAdapter({ port: 14096 })
+    const events: any[] = []
+    for await (const e of a.start({
+      intent: 'add hello.ts',
+      model: 'anthropic/claude-sonnet-4-5',
+      sandboxRoot: '/tmp/sandbox',
+    })) {
+      events.push(e)
+    }
+    expect(events.some(e => e.type === 'thought' && e.text.includes('planning'))).toBe(true)
+    expect(events.some(e => e.type === 'done')).toBe(true)
+  })
+})
