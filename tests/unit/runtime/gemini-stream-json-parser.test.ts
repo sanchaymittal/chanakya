@@ -43,6 +43,26 @@ describe('GeminiStreamJsonParser.feed', () => {
     expect(events[1].type).toBe('RESULT')
   })
 
+  it('recovers JSON when prefixed by an info line without newline (Gemini MCP issue case)', () => {
+    // Real-world Gemini stdout pattern observed 2026-05-02 P41-r5 dispatch:
+    // a CLI info line and a JSON event glued together with no \n separator.
+    const events: any[] = []
+    const errors: Array<{ line: string; err: Error }> = []
+    const p = new GeminiStreamJsonParser(
+      e => events.push(e),
+      (line, err) => errors.push({ line, err })
+    )
+    p.feed(Buffer.from(
+      'MCP issues detected. Run /mcp list for status.{"type":"TOOL_RESULT","toolId":"t1","status":"success","output":"ok"}\n'
+    ))
+    expect(events).toHaveLength(1)
+    expect(events[0].type).toBe('TOOL_RESULT')
+    // Recovery still records the prefix as a parse-warning so operators see the issue,
+    // but does NOT lose the JSON event that follows it.
+    expect(errors).toHaveLength(1)
+    expect(errors[0]!.line).toContain('MCP issues')
+  })
+
   it('ignores blank lines and lines that fail to parse', () => {
     const events: any[] = []
     const errors: Array<{ line: string; err: Error }> = []

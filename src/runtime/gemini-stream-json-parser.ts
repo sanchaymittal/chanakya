@@ -39,6 +39,27 @@ export class GeminiStreamJsonParser {
     try {
       parsed = JSON.parse(trimmed)
     } catch (err) {
+      // Recovery for the Gemini-CLI case where an INFO/WARN line and a JSON event are
+      // emitted without a newline separator (e.g. "MCP issues detected. ...{...JSON...}").
+      // If a `{` appears mid-line, split on it and try parsing the JSON tail. Surface the
+      // prefix as a parse-warning so operators still see the original log message.
+      const braceIdx = trimmed.indexOf('{')
+      if (braceIdx > 0) {
+        const prefix = trimmed.slice(0, braceIdx)
+        const tail = trimmed.slice(braceIdx)
+        try {
+          const tailParsed = JSON.parse(tail)
+          this.onParseError(prefix.trim(), err as Error)
+          if (tailParsed && typeof tailParsed === 'object' && typeof (tailParsed as { type?: unknown }).type === 'string') {
+            this.onEvent(tailParsed as GeminiStreamJsonEvent)
+          } else {
+            this.onParseError(tail, new Error('event missing string `type` field'))
+          }
+          return
+        } catch {
+          // Tail also fails — fall through to original error path.
+        }
+      }
       this.onParseError(trimmed, err as Error)
       return
     }
