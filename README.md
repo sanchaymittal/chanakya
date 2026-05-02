@@ -69,7 +69,7 @@ Chanakya is symmetric: any supported coding agent can drive Chanakya as harness,
 | Agent        | Harness mode                  | Sub-agent mode | Adapter tier            | Install ref                                                 |
 |--------------|-------------------------------|----------------|-------------------------|-------------------------------------------------------------|
 | Claude Code  | host-MCP via stdio            | yes            | Phase 2 (planned)       | [`.claude-plugin/INSTALL.md`](./.claude-plugin/INSTALL.md)  |
-| Gemini CLI   | host-MCP via stdio            | yes (default)  | Phase 1 (pending SDK)   | [`GEMINI.md`](./GEMINI.md)                                  |
+| Gemini CLI   | host-MCP via stdio            | yes (default)  | **`cli` (P41-r4) + `sdk` (P41-r2)** | [`GEMINI.md`](./GEMINI.md)                                  |
 | OpenCode     | host-MCP via stdio            | yes            | **`sdk` (P41-r3)**      | [`.opencode/INSTALL.md`](./.opencode/INSTALL.md)            |
 | Antigravity  | host-MCP via stdio            | yes            | Phase 2 (planned)       | [`.ag/INSTALL.md`](./.ag/INSTALL.md)                        |
 | Codex        | host-MCP via stdio            | not yet wired  | Phase 1 (next)          | [`.codex/INSTALL.md`](./.codex/INSTALL.md)                  |

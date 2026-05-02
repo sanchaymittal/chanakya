@@ -273,7 +273,7 @@ wrap) remains the default.
 |-------|---------|--------|
 | opencode | `OpencodeAgentAdapter` (`src/agents/adapters/opencode.ts`) | Phase 1 (P41-r3) |
 | codex | `CodexAgentAdapter` | Phase 1 (next) |
-| gemini | `GeminiAgentAdapter` | Phase 1 (pending SDK availability) |
+| gemini | `GeminiAgentAdapter` | Phase 1 (P41-r2) ✓ — cli (P41-r4) + sdk (P41-r2) |
 | antigravity | `AntigravityModuleAdapter` | Phase 2 |
 | claude-code | `ClaudeSdkAdapter` | Phase 2 |
 
