@@ -85,4 +85,33 @@ describe('AntigravityAgentAdapter.start', () => {
     expect(events.filter(e => e.type === 'message')).toHaveLength(2)
     expect(events.find(e => e.type === 'done')).toBeTruthy()
   })
+
+  it('cancel() interrupts the run on next logger.write', async () => {
+    const { runAgent } = await import('@sanchaymittal/antigravity-cli/src/agent')
+    ;(runAgent as any).mockImplementationOnce(async (ctx: any, intent: string, modelEnum: string, mcpData: any, opts: any) => {
+      for (let i = 0; i < 100; i++) {
+        // logger.write throws if cancelled, propagating to the catch in start()
+        opts.logger.write(`turn ${i}\n`)
+        await new Promise(r => setTimeout(r, 5))
+      }
+      return { done: true }
+    })
+
+    const a = new AntigravityAgentAdapter({})
+    const events: any[] = []
+    const it = a.start({
+      intent: 'long', model: 'antigravity-gemini-3-flash', sandboxRoot: '/tmp/sandbox',
+    })[Symbol.asyncIterator]()
+    // Drain a few then cancel
+    for (let i = 0; i < 3; i++) {
+      const { value } = await it.next()
+      events.push(value)
+    }
+    await a.cancel()
+    // Drain remaining
+    for await (const e of { [Symbol.asyncIterator]: () => it } as any) {
+      events.push(e)
+    }
+    expect(events.find(e => e.type === 'error' && /cancelled/i.test(e.message))).toBeTruthy()
+  })
 })
