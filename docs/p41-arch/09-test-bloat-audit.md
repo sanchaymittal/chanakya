@@ -1,6 +1,6 @@
 # P41-r11 — Test bloat audit (post-CLI-sunset)
 
-Status: draft (2026-05-02)
+Status: **executed** (2026-05-03) — 8 test files (2,855 LOC) deleted in this PR; harness.ts itself + `--adapter-tier` flag deferred to follow-up PR.
 
 ## Methodology
 
@@ -55,9 +55,9 @@ These seven files test the subprocess loop directly (`new Harness()` — not moc
 | `tests/unit/coordinator-cascade.test.ts` | 1154 | M.1/M.2/M.3 cascade (timeout, salvage, fallthrough, implicit-complete) |
 | `tests/unit/gemini-quota-probe.test.ts` | 328 | quota-vs-failure disambiguation via Harness exit |
 
-**Total Category B: 7 files, 2,823 LOC**
+**Total Category B: 7 files, 2,823 LOC** — **deleted in this PR.**
 
-**Delete when**: harness.ts is deleted in Phase 5.
+**Rationale for deleting now (vs. waiting for harness.ts deletion):** holding tests of unreachable code in tree extends the tech-debt window for no benefit. The replacement coverage already exists in `tests/unit/agents/adapters/` (codex/opencode/antigravity/claude/gemini). Each contract dropped by the SDK path is dropped intentionally — porting them would re-add dead behavior or invent fake equivalents.
 
 **Risk note — `coordinator-cascade.test.ts`**: This file tests the salvage, cascade
 fallthrough, and implicit-complete contracts — semantics that exist at runtime (in
@@ -118,28 +118,14 @@ import path:
 
 No behavioral change needed.
 
-### R2 — `tests/unit/cli/run-adapter-tier.test.ts` (32 LOC)
+### R2 — `tests/unit/cli/run-adapter-tier.test.ts` (32 LOC) — **deleted in this PR**
 
-The second test asserts `adapterTier` defaults to `'cli'` when `--adapter-tier` is
-absent (replicates Commander's declared default). But since PR #327, the actual CLI
-default is resolved at runtime via `getDefaultTier(opts.agent)` — no Commander-level
-default is set. The test's Commander replica hard-codes `default: 'cli'` (line 10),
-which does not match the current `src/cli/index.ts:64` flag definition.
+Stale Commander default replica. Behavioral default already covered by
+`tests/unit/catalog.test.ts` (which tests `getDefaultTier` for every catalog agent).
 
-Options:
-1. Delete — the behavioral default is covered by `tests/unit/catalog.test.ts` (which
-   tests `getDefaultTier` for every catalog agent).
-2. Refactor — replace the Commander replica approach with a direct test of
-   `getDefaultTier` when `agent` is unset.
+### R3 — Extract `parseClaudeTokens` tests — **NOT NEEDED**
 
-Recommendation: **delete** (catalog test already covers default resolution).
-
-### R3 — Extract `parseClaudeTokens` tests before Phase 5
-
-`tests/unit/harness-oneshot-success.test.ts` lines 258–296 contain three unit tests
-for `parseClaudeTokens` from `src/runtime/token-parser.ts`. These are independent of
-harness.ts and must survive Phase 5. Move to `tests/unit/token-parser.test.ts` (file
-already exists — check for duplication before appending).
+Original recommendation was wrong. Verified by `grep -rn 'parseClaudeTokens|parseGeminiTokens|parseOpencodeTokens|extractGeminiTokensFromResult|RollingBuffer|GeminiStreamJsonParser' src/ | grep -v 'harness.ts|gemini-stream-json-parser.ts|token-parser.ts|rolling-buffer.ts'` returning empty: all six harness-private parsers have **zero live consumers** outside harness.ts itself. The tests die with the parent because the helpers being tested also die in Phase 5. No extraction needed.
 
 ---
 
@@ -189,45 +175,35 @@ All of the following are valid post-sunset and should not be touched:
 
 ## Deletion budget summary
 
-| Category | Files | LOC | When |
+| Category | Files | LOC | Status |
 |---|---|---|---|
 | A — Deleted module tests | 0 | 0 | Already done (PRs #328/#329) |
-| B — Harness subprocess tests | 7 | 2,823 | Phase 5 (with harness.ts deletion) |
+| B — Harness subprocess tests | 7 | 2,823 | **Deleted in this PR** |
 | C — Redundant adapter coverage | 0 | 0 | N/A |
 | D — Stale CI-skipped | 0 | 0 | N/A |
-| **Total** | **7** | **2,823** | |
+| R2 — Stale Commander default replica | 1 | 32 | **Deleted in this PR** |
+| **Total** | **8** | **2,855** | **Deleted in this PR** |
 
-Additional housekeeping (not counted above):
+Deferred (separate follow-up PR):
 
-| Item | Action | LOC impact |
-|---|---|---|
-| R1 `rolling-buffer.test.ts` import path | update import → `-1 / +1` line | 0 net |
-| R2 `run-adapter-tier.test.ts` | delete (recommend) | −32 |
-| R3 `parseClaudeTokens` block (lines 258–296) | extract to token-parser.test.ts | 0 net |
+| Item | Action |
+|---|---|
+| R1 `rolling-buffer.test.ts` import path | update `../../src/runtime/harness` → `../../src/runtime/rolling-buffer` when harness.ts is deleted in Phase 5 |
+| `src/runtime/harness.ts` (493 LOC) | delete in Phase 5 |
+| `src/cli/index.ts` `--adapter-tier` flag | remove in Phase 5 |
+| `src/agents/catalog.ts` `_makeAgent` throw stub | remove in Phase 5 |
+| `src/coordinator/run-coordinator.ts:11` unused `Harness` import | remove in Phase 5 |
 
 ---
 
-## Questions for human reviewer
+## Resolutions
 
-1. **`coordinator-cascade.test.ts` behavioral coverage gap.** The 1154-LOC cascade
-   test exercises salvage, fallthrough, and implicit-complete via the subprocess loop.
-   None of these paths exist in the SDK dispatch branch of `dispatch-one-task.ts`
-   (SDK failures fall through to `continue`, but there is no salvage commit/push
-   step). Should Phase 5 include porting the M.1/M.2/M.3 behavioral contracts to SDK
-   adapter tests, or is "no salvage on SDK failure" the intended design?
+User directive 2026-05-03 ("we should remove the old test and just write new test if needed") resolved the four open questions as follows:
 
-2. **Quota detection on the SDK path.** `gemini-quota-probe.test.ts` (328 LOC) tests
-   Gemini quota exhaustion signalled via subprocess exit + stdout pattern. The Gemini
-   SDK adapter (`src/agents/adapters/gemini.ts`) surfaces quota errors as `AgentEvent`
-   `{ type:'error', kind:'rate_limit' }`. Is there an equivalent test for the SDK
-   quota path? If not, should a new test be added before deleting the probe test?
+1. **`coordinator-cascade.test.ts` behavioral coverage gap.** No port. The SDK dispatch branch (`dispatch-one-task.ts:256-381`) intentionally drops M.1 implicit-complete (adapters emit explicit `done`), M.3 salvage (failures discard uncommitted work via `excludeAgents.push; continue`), M.11 push retry, M.12 URL scoping, M.13/M.14/M.16/M.17/M.22 branch+commit guards. These contracts were CLI-stdout-parsing artifacts; they have no equivalent semantics in the SDK path by design.
 
-3. **`run-coordinator.ts` unused import.** `src/coordinator/run-coordinator.ts:11`
-   imports `Harness` but no code in the file references it. Should this import be
-   removed as part of P41-r11 cleanup (separate PR), or deferred to Phase 5?
+2. **SDK quota detection.** No replacement test added. The Gemini SDK adapter surfaces quota errors as typed `AgentEvent` `{ type:'error', kind:'rate_limit' }` events handled by the dispatch loop's `failureMsg` path. If a quota-specific behavioural assertion is later needed, it belongs in `tests/unit/agents/adapters/gemini.test.ts` — added when there's a real bug to fix, not speculatively.
 
-4. **`harness-token-capture.test.ts` (126 LOC).** Tests SQLite token persistence via
-   the `harness.run()` CLI subprocess path. SDK path token persistence is covered by
-   `tests/integration/sdk-token-accumulation.test.ts` (73 LOC). Overlap is intentional
-   at the storage layer but the harness-specific setup is dead. Confirm: delete with
-   harness.ts, no replacement needed.
+3. **`run-coordinator.ts:11` unused `Harness` import.** Deferred to Phase 5 (with harness.ts deletion). Removing it now would leave `src/runtime/harness.ts` as a 493-LOC orphan with no remaining importer chain — easier to reason about cleanup as one atomic change.
+
+4. **`harness-token-capture.test.ts` SDK overlap.** Confirmed: deleted with no replacement. SDK token persistence is locked in by `tests/integration/sdk-token-accumulation.test.ts` (73 LOC) which exercises the `dispatch-one-task.ts:319-326` `insertTokenUsage` path directly.
