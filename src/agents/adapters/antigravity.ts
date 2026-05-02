@@ -1,10 +1,10 @@
 // src/agents/adapters/antigravity.ts
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from '../adapter'
-import { MODEL_MAP, resolveModel, DEFAULT_MODEL_KEY } from '@sanchaymittal/antigravity-cli/src/models'
-import { runAgent } from '@sanchaymittal/antigravity-cli/src/agent'
-import { discoverSidecar } from '@sanchaymittal/antigravity-cli/src/sidecar/discovery'
-import { snapshotUsage, diffUsage } from '@sanchaymittal/antigravity-cli/src/sidecar/usage'
-import { initMcpServers, shutdownMcpServers } from '@sanchaymittal/antigravity-cli/src/mcp/client'
+import { MODEL_MAP, resolveModel, DEFAULT_MODEL_KEY } from '@sanchaymittal/antigravity-cli/src/models' // CI-allow-literal
+import { runAgent } from '@sanchaymittal/antigravity-cli/src/agent' // CI-allow-literal
+import { discoverSidecar } from '@sanchaymittal/antigravity-cli/src/sidecar/discovery' // CI-allow-literal
+import { snapshotUsage, diffUsage } from '@sanchaymittal/antigravity-cli/src/sidecar/usage' // CI-allow-literal
+import { initMcpServers, shutdownMcpServers } from '@sanchaymittal/antigravity-cli/src/mcp/client' // CI-allow-literal
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 
@@ -144,7 +144,6 @@ export class AntigravityAgentAdapter implements AgentAdapter {
           // For now, we follow the plan and let it settle.
           if (typeof dd.input_tokens === 'number' || typeof dd.output_tokens === 'number') {
             // Future: yield usage event if possible, but drain() has already finished if we are here.
-            // Actually, yield* queue.drain() finishes when done/error is pushed.
           }
         } catch { /* ignore */ }
       }
