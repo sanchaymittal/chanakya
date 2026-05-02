@@ -15,6 +15,7 @@ vi.mock('@google/gemini-cli-core', () => { // CI-allow-literal
     send: mockSend,
     abort: vi.fn(),
   }
+  const streamQueue: any[] = []
   class MockAgentSession {
     _protocol = mockProtocol
     async send(payload: any) { return mockProtocol.send(payload) }
@@ -22,13 +23,16 @@ vi.mock('@google/gemini-cli-core', () => { // CI-allow-literal
     async abort() { return mockProtocol.abort() }
     get events() { return mockProtocol.events }
     async *sendStream(payload: any) {
-      const result = await mockProtocol.send(payload)
-      if (!result) return
+      await mockProtocol.send(payload)
+      while (streamQueue.length > 0) {
+        yield streamQueue.shift()
+      }
     }
     async *stream() {}
   }
+  const constructedConfigs: any[] = []
   class MockConfig {
-    constructor(public readonly params: any) {}
+    constructor(public readonly params: any) { constructedConfigs.push(this) }
     async initialize() {}
     getGeminiClient() { return {} }
     getModel() { return this.params.model ?? 'gemini-2.5-flash' } // CI-allow-literal
@@ -55,6 +59,8 @@ vi.mock('@google/gemini-cli-core', () => { // CI-allow-literal
     constructor(
       public command?: string, public args?: string[], public env?: Record<string, string>,
       public cwd?: string, public url?: string, public httpUrl?: string,
+      public headers?: Record<string, string>, public tcp?: string,
+      public type?: 'sse' | 'http',
     ) {}
   }
   return {
@@ -65,6 +71,8 @@ vi.mock('@google/gemini-cli-core', () => { // CI-allow-literal
     mockSend,
     mockProtocol,
     mockSubscribers,
+    constructedConfigs,
+    streamQueue,
   }
 })
 
@@ -86,6 +94,100 @@ describe('GeminiAgentAdapter', () => {
 
   it('cancel() resolves without error when no session active', async () => {
     await expect(new GeminiAgentAdapter({}).cancel()).resolves.toBeUndefined()
+  })
+
+  it('constructs MCPServerConfig with url + type:"http" when mcpServerUrl is set', async () => {
+    const sdk: any = await import('@google/gemini-cli-core') // CI-allow-literal
+    sdk.constructedConfigs.length = 0
+    sdk.streamQueue.length = 0
+    sdk.streamQueue.push({ type: 'agent_end', reason: 'completed' })
+
+    const adapter = new GeminiAgentAdapter({})
+    for await (const _e of adapter.start({
+      intent: 'noop',
+      model: 'gemini-2.5-flash', // CI-allow-literal
+      sandboxRoot: '/tmp',
+      mcpServerUrl: 'http://127.0.0.1:1234/mcp',
+    })) { /* drain */ }
+
+    const config = sdk.constructedConfigs.at(-1)
+    expect(config.params.mcpEnabled).toBe(true)
+    const entry = config.params.mcpServers.chanakya
+    expect(entry.url).toBe('http://127.0.0.1:1234/mcp')
+    expect(entry.httpUrl).toBeUndefined()
+    expect(entry.type).toBe('http')
+  })
+
+  it('omits mcpServers and disables mcpEnabled when mcpServerUrl is undefined', async () => {
+    const sdk: any = await import('@google/gemini-cli-core') // CI-allow-literal
+    sdk.constructedConfigs.length = 0
+    sdk.streamQueue.length = 0
+    sdk.streamQueue.push({ type: 'agent_end', reason: 'completed' })
+
+    const adapter = new GeminiAgentAdapter({})
+    for await (const _e of adapter.start({
+      intent: 'noop',
+      model: 'gemini-2.5-flash', // CI-allow-literal
+      sandboxRoot: '/tmp',
+    })) { /* drain */ }
+
+    const config = sdk.constructedConfigs.at(-1)
+    expect(config.params.mcpEnabled).toBe(false)
+    expect(config.params.mcpServers).toBeUndefined()
+  })
+
+  it('start() event loop: translates streamed tool_request + agent_end to tool_call + done', async () => {
+    const sdk: any = await import('@google/gemini-cli-core') // CI-allow-literal
+    sdk.streamQueue.length = 0
+    sdk.streamQueue.push(
+      { type: 'tool_request', requestId: 'r1', name: 'bash', args: { command: 'echo hi' } },
+      { type: 'tool_response', requestId: 'r1', name: 'bash', content: [{ type: 'text', text: 'hi' }] },
+      { type: 'agent_end', reason: 'completed' },
+    )
+
+    const adapter = new GeminiAgentAdapter({})
+    const events: any[] = []
+    for await (const e of adapter.start({
+      intent: 'noop',
+      model: 'gemini-2.5-flash', // CI-allow-literal
+      sandboxRoot: '/tmp',
+    })) {
+      events.push(e)
+    }
+
+    const types = events.map(e => e.type)
+    expect(types).toEqual(['tool_call', 'tool_result', 'done'])
+    const toolCall = events[0]
+    expect(toolCall.name).toBe('bash')
+    expect(toolCall.callId).toBe('r1')
+  })
+
+  it('start() emits cancelled error when signal aborts mid-stream', async () => {
+    const sdk: any = await import('@google/gemini-cli-core') // CI-allow-literal
+    sdk.streamQueue.length = 0
+    sdk.streamQueue.push(
+      { type: 'tool_request', requestId: 'r1', name: 'bash', args: {} },
+      { type: 'agent_end', reason: 'completed' },
+    )
+
+    const ctrl = new AbortController()
+    const adapter = new GeminiAgentAdapter({})
+    const events: any[] = []
+    const iter = adapter.start({
+      intent: 'noop',
+      model: 'gemini-2.5-flash', // CI-allow-literal
+      sandboxRoot: '/tmp',
+      signal: ctrl.signal,
+    })
+    for await (const e of iter) {
+      events.push(e)
+      if (e.type === 'tool_call') ctrl.abort()
+    }
+
+    const last = events.at(-1)
+    expect(last.type).toBe('error')
+    expect(last.message).toBe('cancelled')
+    expect(last.retryable).toBe(false)
   })
 })
 

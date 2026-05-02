@@ -43,13 +43,25 @@ export class GeminiAgentAdapter implements AgentAdapter {
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
     const sdk = await loadSdk()
 
-    // Build mcpServers config if a URL was provided
+    // Build mcpServers config if a URL was provided.
+    // MCPServerConfig positional signature (verified against
+    // @google/gemini-cli-core@0.42.0-nightly dist/src/config/config.d.ts): // CI-allow-literal
+    //   (command, args, env, cwd, url, httpUrl, headers, tcp, type, ...)
+    // The SDK warns that httpUrl (slot 6) is deprecated; the supported path
+    // is url (slot 5) + type:'http' (slot 9), which routes through
+    // StreamableHTTPClientTransport in dist/src/tools/mcp-client.js.
     const mcpServers: Record<string, InstanceType<GeminiSdk['MCPServerConfig']>> = {}
     if (args.mcpServerUrl) {
-      // MCPServerConfig(command, args, env, cwd, url, httpUrl, ...)
-      // httpUrl is the preferred field for HTTP-based MCP servers
       mcpServers['chanakya'] = new sdk.MCPServerConfig(
-        undefined, undefined, undefined, undefined, undefined, args.mcpServerUrl,
+        undefined, // command
+        undefined, // args
+        undefined, // env
+        undefined, // cwd
+        args.mcpServerUrl, // url
+        undefined, // httpUrl (deprecated)
+        undefined, // headers
+        undefined, // tcp
+        'http',    // type — selects StreamableHTTPClientTransport
       )
     }
 
