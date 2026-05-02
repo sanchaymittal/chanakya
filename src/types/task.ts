@@ -10,6 +10,7 @@ export type TaskStatus =
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type IntentCategory = 'coding' | 'reasoning' | 'reviewing' | 'text' | 'image'
+export type PublishMode = 'pr' | 'none'
 
 export interface SelectionConstraints {
   maxInputPricePerM?: number
@@ -29,6 +30,8 @@ export interface TaskSpec {
   intentCategory?: IntentCategory
   /** Forwarded to selectModel as constraints (price ceilings, context window, etc.). */
   constraints?: SelectionConstraints
+  /** Delivery mode for task output: open a PR or return summary/diff only. */
+  publishMode?: PublishMode
 }
 
 export interface TaskNode {

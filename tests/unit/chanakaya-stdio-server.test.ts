@@ -97,6 +97,29 @@ describe('ChanakayaStdioServer', () => {
     })
   })
 
+  it('spawn_agent forwards intentCategory and publishMode', async () => {
+    const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test' }))
+    const instance = vi.mocked(RunCoordinator).mock.results[0].value as ReturnType<typeof makeCoordinatorMock>
+
+    await server.handleTool('spawn_agent', {
+      runId,
+      name: 'research-task',
+      intent: 'trace flaky integration failure',
+      intentCategory: 'reasoning',
+      publishMode: 'none',
+    })
+
+    expect(instance.spawnTask).toHaveBeenCalledWith({
+      name: 'research-task',
+      intent: 'trace flaky integration failure',
+      agentType: 'auto',
+      model: undefined,
+      intentCategory: 'reasoning',
+      publishMode: 'none',
+      parentThreadId: undefined,
+    })
+  })
+
   it('spawn_agent returns structured result with prUrl', async () => {
     const { runId } = JSON.parse(await server.handleTool('start_run', { intent: 'test' }))
     const result = JSON.parse(

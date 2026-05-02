@@ -75,6 +75,7 @@ export class RunCoordinator {
     effort?: import('../types/task').Effort
     intentCategory?: import('../types/task').IntentCategory
     constraints?: import('../types/task').SelectionConstraints
+    publishMode?: import('../types/task').PublishMode
   }): Promise<{
     taskId: string
     status: 'success' | 'failure'
@@ -86,6 +87,7 @@ export class RunCoordinator {
   }> {
     const taskId = uuidv4()
     const agentType: AgentName | 'auto' = args.agentType ?? 'auto'
+    const publishMode = args.publishMode ?? 'none'
 
     const spec: import('../types/task').TaskSpec = {
       name: args.name,
@@ -95,6 +97,7 @@ export class RunCoordinator {
       effort: args.effort,
       intentCategory: args.intentCategory,
       constraints: args.constraints,
+      publishMode,
     }
     this._graph.add(taskId, spec, [])
     this._graph.transition(taskId, 'ready')
@@ -118,6 +121,7 @@ export class RunCoordinator {
       effort: args.effort,
       intentCategory: args.intentCategory,
       constraints: args.constraints,
+      publishMode,
       keepSandbox: true,
       bus: this._bus,
       graph: this._graph,
@@ -174,6 +178,7 @@ export class RunCoordinator {
     effort?: import('../types/task').Effort
     intentCategory?: import('../types/task').IntentCategory
     constraints?: import('../types/task').SelectionConstraints
+    publishMode?: import('../types/task').PublishMode
   }): Promise<{ runId: string; finalStatus: 'success' | 'partial' | 'failure' }> {
     this._runId = options.runId ?? uuidv4()
     this._runState = 'running'
@@ -206,6 +211,7 @@ export class RunCoordinator {
       effort: options.effort,
       intentCategory: options.intentCategory,
       constraints: options.constraints,
+      publishMode: options.publishMode ?? ((options.intentCategory ?? 'coding') === 'coding' ? 'pr' : 'none'),
     }
     this._graph.add(rootTaskId, rootSpec, [])
     this._graph.transition(rootTaskId, 'ready')
@@ -320,6 +326,7 @@ export class RunCoordinator {
       effort: task.spec.effort,
       intentCategory: task.spec.intentCategory,
       constraints: task.spec.constraints,
+      publishMode: task.spec.publishMode ?? 'none',
       keepSandbox: true,
       bus: this._bus,
       graph: this._graph
@@ -477,4 +484,3 @@ export class RunCoordinator {
   }
 
 }
-

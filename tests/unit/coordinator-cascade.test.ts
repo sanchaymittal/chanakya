@@ -28,6 +28,15 @@ import * as path from 'path'
 import * as os from 'os'
 import { DEFAULT_CLAUDE_MODEL } from '../../src/agents/defaults'
 
+vi.mock('../../src/runtime/mcp-server', () => ({
+  ChanakayMCPServer: class {
+    async start() {
+      return { url: 'http://127.0.0.1:4321' }
+    }
+    async stop() {}
+  },
+}))
+
 // M.12 regression tests use this as the "current repo" PR URL prefix.
 const CURRENT_REPO_PR_PREFIX = 'https://github.com/sanchaymittal/chanakya/pull/'
 // Foreign-repo URL that appears in test fixtures (the B.6 disaster source).

@@ -5,6 +5,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { RunCoordinator } from '../coordinator/run-coordinator'
 import { createRun } from '../memory/sqlite'
 import type { AgentName } from '../agents/catalog'
+import type { IntentCategory, PublishMode } from '../types/task'
 
 const PR_URL_PATTERN = /^https?:\/\//
 const MAX_CRITERIA_LENGTH = 2000
@@ -78,8 +79,15 @@ export class ChanakayaStdioServer {
   }
 
   private async _spawnAgent(input: Record<string, unknown>): Promise<string> {
-    const { runId, parentThreadId, name, intent, agent: agentType = 'auto', model } = input as {
-      runId: string; parentThreadId?: string; name: string; intent: string; agent?: string; model?: string
+    const { runId, parentThreadId, name, intent, agent: agentType = 'auto', model, intentCategory, publishMode } = input as {
+      runId: string
+      parentThreadId?: string
+      name: string
+      intent: string
+      agent?: string
+      model?: string
+      intentCategory?: IntentCategory
+      publishMode?: PublishMode
     }
 
     if (!runId || typeof runId !== 'string') {
@@ -101,6 +109,8 @@ export class ChanakayaStdioServer {
         intent,
         agentType: agentType as AgentName | 'auto',
         model: model as string | undefined,
+        intentCategory,
+        publishMode,
         parentThreadId,
       })
       return JSON.stringify(result)
@@ -114,11 +124,27 @@ export class ChanakayaStdioServer {
     const { runId, parentThreadId, tasks } = input as {
       runId: string
       parentThreadId?: string
-      tasks: Array<{ name: string; intent: string; agent?: string }>
+      tasks: Array<{
+        name: string
+        intent: string
+        agent?: string
+        model?: string
+        intentCategory?: IntentCategory
+        publishMode?: PublishMode
+      }>
     }
     const results = await Promise.all(
       tasks.map(t =>
-        this._spawnAgent({ runId, parentThreadId, name: t.name, intent: t.intent, agent: t.agent ?? 'auto' })
+        this._spawnAgent({
+          runId,
+          parentThreadId,
+          name: t.name,
+          intent: t.intent,
+          agent: t.agent ?? 'auto',
+          model: t.model,
+          intentCategory: t.intentCategory,
+          publishMode: t.publishMode,
+        })
           .then(r => JSON.parse(r) as SpawnAgentResult)
       )
     )
@@ -214,11 +240,10 @@ export class ChanakayaStdioServer {
 
 const TOOL_DEFINITIONS = [
   { name: 'start_run', description: 'Create a coordination context. Returns runId for all subsequent calls.', inputSchema: { type: 'object', properties: { intent: { type: 'string' }, baseBranch: { type: 'string' } }, required: ['intent'] } },
-  { name: 'spawn_agent', description: 'Spawn one sub-agent. Blocks until complete. Pushes branch and creates PR on success.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, parentThreadId: { type: 'string' }, name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string', enum: ['gemini', 'claude-code', 'antigravity', 'auto'] }, model: { type: 'string', description: 'Optional model override (e.g. gemini-2.5-pro, claude-opus-4-6)' } }, required: ['runId', 'name', 'intent'] } },
-  { name: 'spawn_agents_parallel', description: 'Spawn N agents concurrently. Each creates its own PR.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, parentThreadId: { type: 'string' }, tasks: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string' } }, required: ['name', 'intent'] } } }, required: ['runId', 'tasks'] } },
+  { name: 'spawn_agent', description: 'Spawn one sub-agent. Blocks until complete. Returns summary/diff; set publishMode="pr" to auto-open a PR.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, parentThreadId: { type: 'string' }, name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string', enum: ['gemini', 'claude-code', 'antigravity', 'auto'] }, model: { type: 'string', description: 'Optional model override (e.g. gemini-2.5-pro, claude-opus-4-6)' }, intentCategory: { type: 'string', enum: ['coding', 'reasoning', 'reviewing', 'text', 'image'], description: 'Bench category used for model selection.' }, publishMode: { type: 'string', enum: ['pr', 'none'], description: 'Optional delivery mode. Default: none for host-facing spawn_agent.' } }, required: ['runId', 'name', 'intent'] } },
+  { name: 'spawn_agents_parallel', description: 'Spawn N agents concurrently. Each returns summary/diff; tasks may opt into publishMode="pr".', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, parentThreadId: { type: 'string' }, tasks: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string' }, model: { type: 'string' }, intentCategory: { type: 'string', enum: ['coding', 'reasoning', 'reviewing', 'text', 'image'] }, publishMode: { type: 'string', enum: ['pr', 'none'] } }, required: ['name', 'intent'] } } }, required: ['runId', 'tasks'] } },
   { name: 'spawn_reviewer', description: 'Spawn a reviewer agent for a PR. Returns approval decision and comments.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, parentThreadId: { type: 'string' }, prUrl: { type: 'string' }, criteria: { type: 'string' } }, required: ['runId', 'prUrl'] } },
   { name: 'get_run_status', description: 'Get current status of all tasks in a run.', inputSchema: { type: 'object', properties: { runId: { type: 'string' } }, required: ['runId'] } },
   { name: 'get_thread_events', description: 'Get events for a specific thread.', inputSchema: { type: 'object', properties: { threadId: { type: 'string' } }, required: ['threadId'] } },
 
 ]
-

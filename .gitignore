@@ -14,3 +14,11 @@ GEMINI.md
 .claude/ralph-loop.local.md
 .claude/settings.local.json
 # docs/superpowers/ — removed, specs are committed
+
+# Per-machine plugin skill installs (not project-owned)
+skills/cave*
+skills/compress
+.claude/skills/cave*
+.claude/skills/compress
+skills-lock.json
+.agents/

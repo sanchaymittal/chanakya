@@ -37,12 +37,18 @@ Start a new orchestrated run. Returns a run ID for tracking.
 #### `spawn_agent`
 
 Spawn a single agent for a specific task. Blocks until the agent completes.
+Host-facing `spawn_agent` defaults to `publishMode: "none"`: summary + diff only, no auto-PR.
+Set `publishMode: "pr"` when you explicitly want chanakya to commit/push/open a PR.
 
 ```json
 {
+  "runId": "a1b2c3d4-...",
+  "name": "api-users-validation",
   "intent": "add input validation to POST /api/users",
   "agent": "gemini",
-  "model": "gemini-2.5-flash"
+  "model": "gemini-2.5-flash",
+  "intentCategory": "coding",
+  "publishMode": "pr"
 }
 ```
 
@@ -51,10 +57,17 @@ Returns:
 {
   "taskId": "a1b2c3d4-...",
   "status": "success",
-  "prUrl": "https://github.com/org/repo/pull/42",
   "diff": "diff --git a/src/api/users.ts ...",
   "summary": "Added zod schema validation to POST /api/users",
   "artifacts": []
+}
+```
+
+If `publishMode` is `"pr"` and PR creation succeeds, the result also includes:
+
+```json
+{
+  "prUrl": "https://github.com/org/repo/pull/42"
 }
 ```
 
@@ -64,11 +77,11 @@ Spawn multiple agents in parallel for independent tasks.
 
 ```json
 {
+  "runId": "a1b2c3d4-...",
   "tasks": [
-    { "intent": "add rate limiting to /api/auth" },
-    { "intent": "write unit tests for AuthService" }
-  ],
-  "agent": "gemini"
+    { "name": "auth-rate-limit", "intent": "add rate limiting to /api/auth", "intentCategory": "coding", "publishMode": "pr" },
+    { "name": "incident-research", "intent": "trace the flaky auth integration failure", "intentCategory": "reasoning", "publishMode": "none" }
+  ]
 }
 ```
 

@@ -9,7 +9,7 @@ import { ToolRegistry } from '../runtime/tool-registry'
 import { selectAgent } from '../agents/catalog'
 import type { RunBus } from '../runtime/run-bus'
 import type { TaskGraph } from '../runtime/task-graph'
-import type { Effort, IntentCategory, SelectionConstraints } from '../types/task'
+import type { Effort, IntentCategory, PublishMode, SelectionConstraints } from '../types/task'
 
 /** Regex matching conventional feature branch prefixes (used by detectWorkerBranch / M.13). */
 export const FEATURE_BRANCH_RE = /^(feat|fix|chore|test|docs|refactor|revert|perf|style|build|ci)\//
@@ -90,6 +90,8 @@ export interface DispatchOneTaskInput {
   intentCategory?: IntentCategory
   /** Price ceilings / context-window minimums forwarded to selectModel. */
   constraints?: SelectionConstraints
+  /** Whether chanakya should publish task output as a PR or keep it ephemeral. */
+  publishMode?: PublishMode
   keepSandbox?: boolean
   // Coordination tools (optional)
   bus?: RunBus
@@ -114,6 +116,10 @@ export interface DispatchOneTaskResult {
   _sandbox?: Sandbox
   /** Ordered record of every agent attempt made during this dispatch. */
   decisionChain?: Array<{ agent: string; model: string; reason: string }>
+}
+
+function shouldCreatePr(publishMode: PublishMode | undefined): boolean {
+  return publishMode !== 'none'
 }
 
 const MAX_ATTEMPTS = 3
@@ -154,6 +160,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
   const decisionChain: Array<{ agent: string; model: string; reason: string }> = []
   const excludeAgents: string[] = []
   let lastFailureSummary = ''
+  const createPr = shouldCreatePr(input.publishMode)
 
   // Load user config once; fall back to {} when the file is absent or malformed.
   const chanakyaConfig = await loadChanakyaConfig()
@@ -252,6 +259,25 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
 
     if (isSuccess) {
       if (isImplicit) {
+        const diff = await sandbox.diffSinceBase().catch(() => '')
+        const implicitPrUrl = extractRepoPrUrl(sandbox.root, output.summary)
+
+        if (!createPr) {
+          if (!input.keepSandbox) {
+            await sandbox.remove().catch(() => {})
+          }
+          return {
+            taskId,
+            status: 'success',
+            prUrl: implicitPrUrl,
+            diff,
+            summary: output.summary,
+            artifacts: output.artifacts ?? [],
+            _sandbox: input.keepSandbox ? sandbox : undefined,
+            decisionChain,
+          }
+        }
+
         // M.13 + M.14 — Implicit-complete path: do NOT commitAll.
         // Instead, detect worker's actual branch (M.13) and refuse to commit OOS files (M.14).
         //
@@ -283,7 +309,6 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
 
         // M.13 — detect the worker's actual branch; fall back to sandbox.branch.
         const workerBranch = detectWorkerBranch(sandbox.root) ?? undefined
-        const diff = await sandbox.diffSinceBase().catch(() => '')
 
         let prUrl: string | undefined
         try {
@@ -310,6 +335,22 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
           taskId,
           status: 'success',
           prUrl,
+          diff,
+          summary: output.summary,
+          artifacts: output.artifacts ?? [],
+          _sandbox: input.keepSandbox ? sandbox : undefined,
+          decisionChain,
+        }
+      }
+
+      if (!createPr) {
+        const diff = await sandbox.diffSinceBase().catch(() => '')
+        if (!input.keepSandbox) {
+          await sandbox.remove().catch(() => {})
+        }
+        return {
+          taskId,
+          status: 'success',
           diff,
           summary: output.summary,
           artifacts: output.artifacts ?? [],
@@ -356,7 +397,12 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
     // M.3 — Salvage cascade work before falling back to the next agent.
     // If the failed agent left commits or uncommitted changes, try to recover
     // rather than discarding the work and starting from scratch.
-    const salvageResult = await _trySalvage(sandbox, session, agent.name, taskId, name, intent, input.keepSandbox, input._pushRetryDelayMs)
+    if (!createPr) {
+      session.append('salvage:skipped', { reason: 'publish-disabled', taskId })
+    }
+    const salvageResult = createPr
+      ? await _trySalvage(sandbox, session, agent.name, taskId, name, intent, input.keepSandbox, input._pushRetryDelayMs)
+      : null
     if (salvageResult) {
       decisionChain[decisionChain.length - 1].reason += ` (salvaged)`
       if (!input.keepSandbox) {
