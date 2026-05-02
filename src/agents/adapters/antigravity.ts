@@ -9,6 +9,45 @@ export interface AntigravityAdapterOptions {
   maxTurns?: number
 }
 
+class EventQueue {
+  private _events: AgentEvent[] = []
+  private _waiters: Array<(e: AgentEvent | null) => void> = []
+  private _ended = false
+
+  push(e: AgentEvent): void {
+    if (this._ended) return
+    this._events.push(e)
+    const w = this._waiters.shift()
+    if (w) w(e)
+  }
+
+  end(terminal?: AgentEvent): void {
+    if (this._ended) return
+    this._ended = true
+    if (terminal) this._events.push(terminal)
+    while (this._waiters.length > 0) {
+      const w = this._waiters.shift()!
+      w(this._events.shift() ?? null)
+    }
+  }
+
+  async *drain(): AsyncIterable<AgentEvent> {
+    while (true) {
+      if (this._events.length > 0) {
+        const e = this._events.shift()!
+        yield e
+        if (e.type === 'done' || e.type === 'error') return
+        continue
+      }
+      if (this._ended) return
+      const e = await new Promise<AgentEvent | null>(resolve => this._waiters.push(resolve))
+      if (!e) return
+      yield e
+      if (e.type === 'done' || e.type === 'error') return
+    }
+  }
+}
+
 export class AntigravityAgentAdapter implements AgentAdapter {
   readonly name = 'antigravity' as const
 
