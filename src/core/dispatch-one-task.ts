@@ -6,7 +6,10 @@ import { Sandbox } from '../runtime/sandbox'
 import { Session } from '../runtime/session'
 import { Harness, currentRepoUrlPrefix } from '../runtime/harness'
 import { ToolRegistry } from '../runtime/tool-registry'
+import { ChanakayMCPServer } from '../runtime/mcp-server'
 import { selectAgent } from '../agents/catalog'
+import { getAdapter } from '../agents/adapters'
+import type { AgentAdapter } from '../agents/adapter'
 import type { RunBus } from '../runtime/run-bus'
 import type { TaskGraph } from '../runtime/task-graph'
 import type { Effort, IntentCategory, PublishMode, SelectionConstraints } from '../types/task'
@@ -96,11 +99,17 @@ export interface DispatchOneTaskInput {
   // Coordination tools (optional)
   bus?: RunBus
   graph?: TaskGraph
+  /** Adapter tier — when 'sdk', dispatch through src/agents/adapters/. Default 'cli' (legacy). */
+  adapterTier?: 'cli' | 'sdk'
   /** Test-injection hooks. Production code leaves these undefined. */
   _harness?: { run: Harness['run'] }
   _sandboxFactory?: typeof Sandbox.create
   _selectAgent?: typeof selectAgent
   _sessionFactory?: (runId: string, taskId: string, bus?: RunBus) => Session
+  /** Injection hook for adapter factory — allows tests to mock the adapter. */
+  _adapterFactory?: (name: string, options: Record<string, unknown>) => AgentAdapter
+  /** Injection hook for MCP server — allows tests to mock the server. */
+  _mcpServerFactory?: (toolset: ReturnType<typeof ToolRegistry.assemble>, session: Session) => { start(): Promise<{ url: string }>; stop(): Promise<void> }
   /** M.11 — delay (ms) between push attempts; defaults to 1000. Tests pass 0 for speed. */
   _pushRetryDelayMs?: number
 }
@@ -238,6 +247,117 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
       worktree_root: sandbox.root,
       worktree_branch: sandbox.branch,
     })
+
+    // SDK-tier adapter branch — bypasses CLI harness when adapterTier='sdk'.
+    if (input.adapterTier === 'sdk') {
+      const adapterFactory = input._adapterFactory ?? getAdapter
+      const adapter = adapterFactory(agentType, {
+        port: 4096 + (parseInt(taskId.slice(0, 4), 16) % 1000),
+        password: process.env.OPENCODE_SERVER_PASSWORD,
+      })
+      const mcpServerFactory = input._mcpServerFactory
+      let mcpUrl: string | undefined
+      let mcpServer: { start(): Promise<{ url: string }>; stop(): Promise<void> } | undefined
+
+      if (mcpServerFactory) {
+        mcpServer = mcpServerFactory(toolset, session)
+      } else {
+        mcpServer = new ChanakayMCPServer(toolset, session)
+      }
+      const { url } = await mcpServer.start()
+      mcpUrl = url
+
+      try {
+        const ac = new AbortController()
+        const idleMs = getIdleTimeoutMs()
+        let lastActivity = Date.now()
+        const idleTimer = setInterval(() => {
+          if (Date.now() - lastActivity > idleMs) {
+            ac.abort()
+            adapter.cancel().catch(() => {})
+            clearInterval(idleTimer)
+          }
+        }, 100)
+
+        let summary = ''
+        let hasDone = false
+        let failureMsg: string | undefined
+
+        try {
+          for await (const evt of adapter.start({
+            intent,
+            model: model ?? adapter.supportedModels()[0] ?? '',
+            sandboxRoot: sandbox.root,
+            mcpServerUrl: mcpUrl,
+            signal: ac.signal,
+          })) {
+            lastActivity = Date.now()
+            if (evt.type === 'tool_call') session.append('tool_call', { name: evt.name, args: evt.args })
+            if (evt.type === 'tool_result') session.append('tool_result', { callId: evt.callId, result: evt.result })
+            if (evt.type === 'usage') session.append('usage', { input: evt.inputTokens, output: evt.outputTokens, cached: evt.cachedTokens })
+            if (evt.type === 'done') { summary = evt.summary; hasDone = true }
+            if (evt.type === 'error') {
+              failureMsg = `${evt.kind}: ${evt.message}`
+              break
+            }
+          }
+        } finally {
+          clearInterval(idleTimer)
+        }
+
+        const diff = await sandbox.diffSinceBase().catch(() => '')
+
+        if (hasDone) {
+          if (!createPr) {
+            if (!input.keepSandbox) await sandbox.remove().catch(() => {})
+            return {
+              taskId,
+              status: 'success',
+              diff,
+              summary,
+              artifacts: [],
+              _sandbox: input.keepSandbox ? sandbox : undefined,
+              decisionChain: [...decisionChain, { agent: agentType, model: model ?? '', reason: 'sdk-tier' }],
+            }
+          }
+          // publish-mode=pr path: commit + push + createPR
+          await sandbox.commitAll(`chanakya: ${name} (${taskId.slice(0, 8)})`)
+          const diff2 = await sandbox.diffSinceBase().catch(() => '')
+          let prUrl: string | undefined
+          try {
+            await sandbox.push()
+            prUrl = await sandbox.createPR(
+              `chanakya: ${name}`,
+              `Automated task by chanakya\n\n**Intent:** ${intent}\n\n**Summary:** ${summary}`
+            )
+          } catch (e) {
+            const stderr = (e as { stderr?: Buffer | string })?.stderr
+            const stderrStr = typeof stderr === 'string' ? stderr : stderr?.toString('utf8')
+            prUrl = extractRepoPrUrl(sandbox.root, stderrStr, summary)
+          }
+          if (!input.keepSandbox) await sandbox.remove().catch(() => {})
+          return {
+            taskId,
+            status: 'success',
+            prUrl,
+            diff: diff2,
+            summary,
+            artifacts: [],
+            _sandbox: input.keepSandbox ? sandbox : undefined,
+            decisionChain: [...decisionChain, { agent: agentType, model: model ?? '', reason: 'sdk-tier' }],
+          }
+        }
+
+        // Adapter failed — fall back to CLI for next attempt
+        lastFailureSummary = failureMsg ?? 'adapter yielded no done event'
+        decisionChain[decisionChain.length - 1].reason += ` (sdk-adapter failed: ${lastFailureSummary})`
+        excludeAgents.push(agentType)
+        await sandbox.remove().catch(() => {})
+        continue
+      } finally {
+        await mcpServer.stop().catch(() => {})
+      }
+    }
 
     const agentTimeoutMs = getAgentTimeoutMs()
     const idleTimeoutMs = getIdleTimeoutMs()

@@ -323,3 +323,52 @@ describe('dispatchOneTask — single-attempt happy path', () => {
     expect(remove).toHaveBeenCalled()
   })
 })
+
+describe('dispatchOneTask --adapter-tier=sdk routing', () => {
+  it('routes sdk tier through adapter, not CLI harness', async () => {
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'thought', text: 'planning' }
+      yield { type: 'done', summary: 'opened PR https://github.com/owner/repo/pull/1' }
+    })
+    const mockAdapter = {
+      name: 'opencode',
+      supportedModels: () => ['anthropic/claude-haiku-4-5'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+    const harness = { run: vi.fn() }
+
+    const result = await dispatchOneTask({
+      runId: 'r1',
+      taskId: 't1',
+      name: 'smoke',
+      intent: 'do nothing',
+      agentType: 'opencode',
+      baseBranch: 'main',
+      adapterTier: 'sdk',
+      publishMode: 'none',
+      _adapterFactory: () => mockAdapter,
+      _harness: harness as any,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox',
+        branch: 'feat/smoke',
+        diffSinceBase: async () => '',
+        remove: async () => {},
+        push: async () => {},
+        createPR: async () => 'https://github.com/owner/repo/pull/1',
+        commitAll: async () => {},
+        commitAllowlisted: () => {},
+        hasCommitsBeyondBase: () => true,
+        hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/smoke',
+        remoteBranchUrl: () => null,
+      })) as any,
+    })
+
+    expect(adapterStart).toHaveBeenCalledTimes(1)
+    // harness.run should NOT be called — adapter path handles this
+    expect(harness.run).not.toHaveBeenCalled()
+    expect(result.status).toBe('success')
+  })
+})
