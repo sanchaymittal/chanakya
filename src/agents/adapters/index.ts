@@ -1,12 +1,14 @@
 import type { AgentAdapter } from '../adapter'
 import { OpencodeAgentAdapter, type OpencodeAdapterOptions } from './opencode'
 import { CodexAgentAdapter, type CodexAdapterOptions } from './codex'
+import { AntigravityAgentAdapter, type AntigravityAdapterOptions } from './antigravity'
 
-export type AdapterName = 'opencode' | 'codex'
+export type AdapterName = 'opencode' | 'codex' | 'antigravity'
 
 export type AdapterOptions =
   | ({ name: 'opencode' } & OpencodeAdapterOptions)
   | ({ name: 'codex' } & CodexAdapterOptions)
+  | ({ name: 'antigravity' } & AntigravityAdapterOptions)
 
 export function getAdapter(name: string, options: Record<string, unknown>): AgentAdapter {
   switch (name) {
@@ -23,6 +25,10 @@ export function getAdapter(name: string, options: Record<string, unknown>): Agen
         codexPathOverride: typeof options.codexPathOverride === 'string' ? options.codexPathOverride : undefined,
         sandboxMode: typeof options.sandboxMode === 'string' ? options.sandboxMode as CodexAdapterOptions['sandboxMode'] : 'workspace-write',
         approvalPolicy: typeof options.approvalPolicy === 'string' ? options.approvalPolicy as CodexAdapterOptions['approvalPolicy'] : 'never',
+      })
+    case 'antigravity':
+      return new AntigravityAgentAdapter({
+        maxTurns: typeof options.maxTurns === 'number' ? options.maxTurns : undefined,
       })
     default:
       throw new Error(`unknown adapter: ${name}`)
