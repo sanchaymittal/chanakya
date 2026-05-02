@@ -93,8 +93,8 @@ export function parseClaudeTokens(stdout: string): TokenCounts {
  * Audit ref: F-13 (2026-04-29 code audit)
  */
 let _opencodeWarnedOnce = false
-export function parseOpencodeTokens(_stdout: string): TokenCounts {
-  if (!_opencodeWarnedOnce) {
+export function parseOpencodeTokens(_stdout: string, options?: { silent?: boolean }): TokenCounts {
+  if (!_opencodeWarnedOnce && !options?.silent) {
     _opencodeWarnedOnce = true
     console.warn('[chanakya] opencode token counts unavailable — cost roll-ups for opencode runs will show $0 (F-13)')
   }
