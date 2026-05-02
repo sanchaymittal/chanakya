@@ -61,6 +61,7 @@
     "vitest": "^4.1.4"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.2.126",
     "@anthropic-ai/sdk": "^0.88.0",
     "@arizeai/openinference-semantic-conventions": "^2.2.0",
     "@google/gemini-cli-core": "^0.42.0-nightly.20260502.g4e175527a",

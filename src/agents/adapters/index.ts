@@ -3,14 +3,16 @@ import { OpencodeAgentAdapter, type OpencodeAdapterOptions } from './opencode'
 import { CodexAgentAdapter, type CodexAdapterOptions } from './codex'
 import { AntigravityAgentAdapter, type AntigravityAdapterOptions } from './antigravity'
 import { GeminiAgentAdapter, type GeminiAdapterOptions } from './gemini'
+import { ClaudeAgentAdapter, type ClaudeAdapterOptions } from './claude'
 
-export type AdapterName = 'opencode' | 'codex' | 'antigravity' | 'gemini'
+export type AdapterName = 'opencode' | 'codex' | 'antigravity' | 'gemini' | 'claude-code' // CI-allow-literal
 
 export type AdapterOptions =
   | ({ name: 'opencode' } & OpencodeAdapterOptions)
   | ({ name: 'codex' } & CodexAdapterOptions)
   | ({ name: 'antigravity' } & AntigravityAdapterOptions)
   | ({ name: 'gemini' } & GeminiAdapterOptions)
+  | ({ name: 'claude-code' } & ClaudeAdapterOptions) // CI-allow-literal
 
 export function getAdapter(name: string, options: Record<string, unknown>): AgentAdapter {
   switch (name) {
@@ -33,6 +35,10 @@ export function getAdapter(name: string, options: Record<string, unknown>): Agen
     case 'gemini':
       return new GeminiAgentAdapter({
         targetDir: typeof options.targetDir === 'string' ? options.targetDir : undefined,
+      })
+    case 'claude-code': // CI-allow-literal
+      return new ClaudeAgentAdapter({
+        apiKey: typeof options.apiKey === 'string' ? options.apiKey : undefined,
       })
     default:
       throw new Error(`unknown adapter: ${name}`)
