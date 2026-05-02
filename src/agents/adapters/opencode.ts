@@ -26,6 +26,7 @@ export class OpencodeAgentAdapter implements AgentAdapter {
   private _client: OpencodeClient | null = null
   private _bootPromise: Promise<void> | null = null
   private _sessionId: string | null = null
+  private _currentMcpUrl: string | null = null
 
   constructor(private readonly options: OpencodeAdapterOptions) {}
 
@@ -34,13 +35,33 @@ export class OpencodeAgentAdapter implements AgentAdapter {
   async quota(): Promise<QuotaState> { return { remaining: 'unknown', healthy: true } }
 
   /** Idempotent boot. Subsequent dispatches reuse the server. */
-  private async _boot(): Promise<void> {
-    if (this._server) return
+  private async _boot(mcpServerUrl?: string): Promise<void> {
+    if (this._server) {
+      if (mcpServerUrl && this._currentMcpUrl !== mcpServerUrl) {
+        // URL changed — bounce the server.
+        await this._shutdown()
+      } else {
+        return
+      }
+    }
     if (this._bootPromise) return this._bootPromise
+    this._currentMcpUrl = mcpServerUrl ?? null
     this._bootPromise = (async () => {
+      const config = mcpServerUrl
+        ? {
+            mcp: {
+              chanakya: {
+                type: 'remote' as const,
+                url: mcpServerUrl,
+                enabled: true,
+              },
+            },
+          }
+        : undefined
       this._server = await createOpencodeServer({
         port: this.options.port,
         hostname: this.options.hostname ?? '127.0.0.1',
+        ...(config ? { config } : {}),
       })
       this._client = createOpencodeClient({
         baseUrl: this._server.url,
@@ -61,7 +82,7 @@ export class OpencodeAgentAdapter implements AgentAdapter {
   }
 
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
-    await this._boot()
+    await this._boot(args.mcpServerUrl)
     if (!this._client) throw new Error('client not initialized after boot')
 
     const [providerID, ...rest] = args.model.split('/')

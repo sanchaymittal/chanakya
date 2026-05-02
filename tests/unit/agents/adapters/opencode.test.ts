@@ -95,6 +95,33 @@ describe('OpencodeAgentAdapter.start', () => {
   })
 })
 
+describe('OpencodeAgentAdapter MCP injection', () => {
+  it('passes mcpServerUrl into createOpencodeServer config', async () => {
+    const sdk = await import('@opencode-ai/sdk')
+    vi.clearAllMocks()
+    const a = new OpencodeAgentAdapter({ port: 14096 })
+    const startArgs = {
+      intent: 'x', model: 'anthropic/claude-haiku-4-5', sandboxRoot: '/tmp',
+      mcpServerUrl: 'http://127.0.0.1:55555/mcp',
+    }
+    // Drain just enough of start() to trigger _boot.
+    const it = a.start(startArgs)[Symbol.asyncIterator]()
+    await it.next().catch(() => {})
+    await (a as any)._shutdown()
+
+    expect(sdk.createOpencodeServer).toHaveBeenCalledWith(expect.objectContaining({
+      config: expect.objectContaining({
+        mcp: expect.objectContaining({
+          chanakya: expect.objectContaining({
+            type: 'remote',
+            url: 'http://127.0.0.1:55555/mcp',
+          }),
+        }),
+      }),
+    }))
+  })
+})
+
 describe('OpencodeAgentAdapter event translation', () => {
   it.each([
     [
