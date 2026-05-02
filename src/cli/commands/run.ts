@@ -35,6 +35,8 @@ export async function runCommand(
     baseBranch?: string
     quiet?: boolean
     runId?: string
+    adapterTier?: 'cli' | 'sdk'
+    publishMode?: 'pr' | 'none'
   } = {},
 ): Promise<void> {
   const runId = opts.runId ?? uuidv4()
@@ -132,6 +134,8 @@ export async function runCommand(
       intentCategory: opts.intentCategory,
       constraints: opts.constraints,
       runId,
+      adapterTier: opts.adapterTier,
+      publishMode: opts.publishMode,
     })
     _printResult(result)
   } catch (err) {

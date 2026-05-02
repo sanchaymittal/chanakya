@@ -271,6 +271,26 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
       const { url } = await mcpServer.start()
       mcpUrl = url
 
+      // Resolve effective model BEFORE emitting agent_started so the usage
+      // rollup can attribute cost correctly (otherwise totalCostUSD shows 0).
+      // Use `||` not `??` — coordinator may pass empty string when no
+      // --model was supplied, and the SDK crashes on `undefined.replace`
+      // at init when the model id doesn't resolve.
+      const effectiveModel = model || adapter.supportedModels()[0] || ''
+
+      // Emit agent_started so parseAttempts in run-aggregator.ts:104 can
+      // anchor the attempt window and aggregate token_usage rows. Without
+      // this, `chanakya usage` shows attempts:[] and totalCostUSD:0 for
+      // every SDK-tier dispatch (the SQLite token_usage row is written but
+      // never surfaced to the rollup reader).
+      session.append('agent_started', {
+        agent: agentType,
+        model: effectiveModel,
+        adapterTier: 'sdk',
+        mcpUrl: url,
+        ts: new Date().toISOString(),
+      })
+
       try {
         const ac = new AbortController()
         const idleMs = getIdleTimeoutMs()
@@ -291,7 +311,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         try {
           for await (const evt of adapter.start({
             intent,
-            model: model ?? adapter.supportedModels()[0] ?? '',
+            model: effectiveModel,
             sandboxRoot: sandbox.root,
             mcpServerUrl: mcpUrl,
             signal: ac.signal,

@@ -31,9 +31,9 @@ describe('readBody size cap', () => {
     const srv = new ChanakayMCPServer(toolset, session)
     const { url } = await srv.start()
 
-    // Send a 2 MB body
+    // Send a 2 MB body — `url` already includes the `/mcp` path
     const oversized = 'x'.repeat(2 * 1024 * 1024)
-    const res = await fetch(`${url}/mcp`, {
+    const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: oversized,
@@ -65,7 +65,7 @@ describe('F-10: inline listen(0) — no freePort race window', () => {
     // The returned port must be a valid TCP port and the URL must include it
     expect(port).toBeGreaterThan(0)
     expect(port).toBeLessThanOrEqual(65535)
-    expect(url).toBe(`http://127.0.0.1:${port}`)
+    expect(url).toBe(`http://127.0.0.1:${port}/mcp`)
   })
 
   it('the returned port is the one the server actually listens on', async () => {
@@ -75,7 +75,8 @@ describe('F-10: inline listen(0) — no freePort race window', () => {
     const { port, url } = await srv.start()
 
     // Verify the port is reachable (server is actually listening there)
-    const res = await fetch(`${url}/mcp`, {
+    // `url` already includes `/mcp`.
+    const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/list', params: {}, id: 1 }),

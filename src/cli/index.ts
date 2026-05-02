@@ -62,6 +62,7 @@ program
   .option('--max-output-price <n>', 'Reject models above this $/M output tokens', parseFiniteFloat('--max-output-price'))
   .option('-q, --quiet', 'suppress live event tail (default: off when stdout is TTY)')
   .option('--adapter-tier <tier>', 'Adapter tier: "cli" (current subprocess wrap) or "sdk" (in-process via SDK). Default: cli.', 'cli')
+  .option('--publish-mode <mode>', 'Publish mode: "pr" (default for coding intents — commits + opens PR) or "none" (skip commit/push/PR — useful for validation runs).')
   .action(async (intent: string, opts: {
     skipReview: boolean
     agent?: AgentName | 'auto'
@@ -72,6 +73,7 @@ program
     maxOutputPrice?: number
     quiet?: boolean
     adapterTier?: 'cli' | 'sdk'
+    publishMode?: 'pr' | 'none'
   }) => {
     await preflight()
     if (intent === 'resume') {
@@ -96,6 +98,8 @@ program
       intentCategory: opts.intentCategory,
       constraints,
       quiet: opts.quiet,
+      adapterTier: opts.adapterTier,
+      publishMode: opts.publishMode,
     })
   })
 

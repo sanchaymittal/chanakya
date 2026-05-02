@@ -31,6 +31,8 @@ export class RunCoordinator {
   private _headless: boolean = false
   /** Stored baseBranch for headless mode so spawnTask can create sandboxes */
   private _baseBranch: string = 'main'
+  /** Adapter tier forwarded to dispatchOneTask: 'cli' (default) | 'sdk' (in-process via SDK adapters) */
+  private _adapterTier: 'cli' | 'sdk' = 'cli'
 
   /**
    * Headless initialization for the MCP path.
@@ -125,6 +127,7 @@ export class RunCoordinator {
       keepSandbox: true,
       bus: this._bus,
       graph: this._graph,
+      adapterTier: this._adapterTier,
     })
 
     const prUrl = result.prUrl
@@ -179,11 +182,13 @@ export class RunCoordinator {
     intentCategory?: import('../types/task').IntentCategory
     constraints?: import('../types/task').SelectionConstraints
     publishMode?: import('../types/task').PublishMode
+    adapterTier?: 'cli' | 'sdk'
   }): Promise<{ runId: string; finalStatus: 'success' | 'partial' | 'failure' }> {
     this._runId = options.runId ?? uuidv4()
     this._runState = 'running'
     this._bus = new RunBus(this._runId)
     this._graph = new TaskGraph()
+    this._adapterTier = options.adapterTier ?? 'cli'
 
     if (!options.runId) createRun(this._runId, options.intent)
 
@@ -329,7 +334,8 @@ export class RunCoordinator {
       publishMode: task.spec.publishMode ?? 'none',
       keepSandbox: true,
       bus: this._bus,
-      graph: this._graph
+      graph: this._graph,
+      adapterTier: this._adapterTier,
     })
 
     if (result.status === 'success') {

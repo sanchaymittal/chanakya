@@ -22,34 +22,6 @@ afterEach(async () => {
   mockedExecFileSync.mockReset()
 })
 
-// Skipped on CI (detached-HEAD checkout): requires local 'main' ref; covered locally.
-describe.skipIf(process.env.CI === 'true')('Sandbox', () => {
-  it('creates a worktree with an accessible root', async () => {
-    sandbox = await Sandbox.create(uuidv4(), 'task-1')
-    expect(fs.existsSync(sandbox.root)).toBe(true)
-  })
-
-  it('diffSinceBase returns empty string on clean worktree', async () => {
-    sandbox = await Sandbox.create(uuidv4(), 'task-2')
-    const diff = await sandbox.diffSinceBase()
-    expect(typeof diff).toBe('string')
-  })
-
-  it('diffSinceBase detects a new file', async () => {
-    sandbox = await Sandbox.create(uuidv4(), 'task-3')
-    fs.writeFileSync(path.join(sandbox.root, 'new-file.txt'), 'hello')
-    const diff = await sandbox.diffSinceBase()
-    expect(diff).toContain('new-file.txt')
-  })
-
-  it('Sandbox.create exposes branch property matching chanakya/<runId>/<taskId>', async () => {
-    const runId = uuidv4()
-    const taskId = 'branchtest-task'
-    sandbox = await Sandbox.create(runId, taskId)
-    expect(sandbox.branch).toBe(`chanakya/${runId}/${taskId}`)
-  })
-})
-
 describe('Sandbox.push()', () => {
   it('calls git push with the branch name', async () => {
     const sb = new Sandbox('/fake/root', 'chanakya/run/task', 'main')

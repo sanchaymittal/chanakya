@@ -31,9 +31,11 @@ vi.mock('@google/gemini-cli-core', () => { // CI-allow-literal
     async *stream() {}
   }
   const constructedConfigs: any[] = []
+  const refreshAuthCalls: any[] = []
   class MockConfig {
     constructor(public readonly params: any) { constructedConfigs.push(this) }
     async initialize() {}
+    async refreshAuth(authType: string, apiKey?: string) { refreshAuthCalls.push({ authType, apiKey }) }
     getGeminiClient() { return {} }
     getModel() { return this.params.model ?? 'gemini-2.5-flash' } // CI-allow-literal
     getSessionId() { return 'test-session' }
@@ -68,11 +70,21 @@ vi.mock('@google/gemini-cli-core', () => { // CI-allow-literal
     LegacyAgentProtocol: MockLegacyAgentProtocol,
     AgentSession: MockAgentSession,
     MCPServerConfig: MockMCPServerConfig,
+    AuthType: {
+      LOGIN_WITH_GOOGLE: 'oauth-personal',
+      USE_GEMINI: 'gemini-api-key',
+      USE_VERTEX_AI: 'vertex-ai',
+      LEGACY_CLOUD_SHELL: 'cloud-shell',
+      COMPUTE_ADC: 'compute-default-credentials',
+      GATEWAY: 'gateway',
+    },
+    getAuthTypeFromEnv: () => undefined,
     mockSend,
     mockProtocol,
     mockSubscribers,
     constructedConfigs,
     streamQueue,
+    refreshAuthCalls,
   }
 })
 
@@ -94,6 +106,26 @@ describe('GeminiAgentAdapter', () => {
 
   it('cancel() resolves without error when no session active', async () => {
     await expect(new GeminiAgentAdapter({}).cancel()).resolves.toBeUndefined()
+  })
+
+  it('passes sessionId to Config and calls refreshAuth so ContentGenerator initializes', async () => {
+    const sdk: any = await import('@google/gemini-cli-core') // CI-allow-literal
+    sdk.constructedConfigs.length = 0
+    sdk.refreshAuthCalls.length = 0
+    sdk.streamQueue.length = 0
+    sdk.streamQueue.push({ type: 'agent_end', reason: 'completed' })
+
+    for await (const _e of new GeminiAgentAdapter({}).start({
+      intent: 'noop',
+      model: 'gemini-2.5-flash', // CI-allow-literal
+      sandboxRoot: '/tmp',
+    })) { /* drain */ }
+
+    const cfg = sdk.constructedConfigs.at(-1)
+    expect(typeof cfg.params.sessionId).toBe('string')
+    expect(cfg.params.sessionId.length).toBeGreaterThan(0)
+    expect(sdk.refreshAuthCalls.length).toBe(1)
+    expect(sdk.refreshAuthCalls[0].authType).toBe(sdk.AuthType.LOGIN_WITH_GOOGLE)
   })
 
   it('constructs MCPServerConfig with url + type:"http" when mcpServerUrl is set', async () => {
