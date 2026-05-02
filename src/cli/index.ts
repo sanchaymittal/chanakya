@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { listAgents, AgentName } from '../agents/catalog'
+import { listAgents, AgentName, getDefaultTier } from '../agents/catalog'
 import { Command } from 'commander'
 import { runCommand, resumeCommand } from './commands/run'
 import { threadsCommand } from './commands/threads'
@@ -61,7 +61,7 @@ program
   .option('--max-input-price <n>', 'Reject models above this $/M input tokens', parseFiniteFloat('--max-input-price'))
   .option('--max-output-price <n>', 'Reject models above this $/M output tokens', parseFiniteFloat('--max-output-price'))
   .option('-q, --quiet', 'suppress live event tail (default: off when stdout is TTY)')
-  .option('--adapter-tier <tier>', 'Adapter tier: "cli" (current subprocess wrap) or "sdk" (in-process via SDK). Default: cli.', 'cli')
+  .option('--adapter-tier <tier>', 'Adapter tier: "cli" (subprocess wrap) or "sdk" (in-process via SDK). Default: per-agent via AGENT_CATALOG.defaultTier (gemini/claude-code/opencode/antigravity → sdk; drop-in agents → cli unless overridden in their JSON).')
   .option('--publish-mode <mode>', 'Publish mode: "pr" (default for coding intents — commits + opens PR) or "none" (skip commit/push/PR — useful for validation runs).')
   .action(async (intent: string, opts: {
     skipReview: boolean
@@ -81,10 +81,14 @@ program
       process.exit(1)
     }
     const validAgents = listAgents();
+    // Resolve the effective adapter tier BEFORE the agent-name check so that
+    // SDK-only agents (e.g. 'codex') are accepted under the per-agent default.
+    const resolvedTier: 'cli' | 'sdk' =
+      opts.adapterTier ?? getDefaultTier(opts.agent)
     // SDK tier accepts adapter-only names (e.g. 'codex' has an SDK adapter but
     // no CLI binary, so it is not in AGENT_CATALOG).
     const sdkOnlyAgents = ['codex']
-    const allowed = opts.adapterTier === 'sdk'
+    const allowed = resolvedTier === 'sdk'
       ? [...validAgents, ...sdkOnlyAgents]
       : validAgents
     if (opts.agent && opts.agent !== 'auto' && !allowed.includes(opts.agent as AgentName)) {
@@ -104,7 +108,7 @@ program
       intentCategory: opts.intentCategory,
       constraints,
       quiet: opts.quiet,
-      adapterTier: opts.adapterTier,
+      adapterTier: resolvedTier,
       publishMode: opts.publishMode,
     })
   })

@@ -26,6 +26,15 @@ export interface AgentEntry {
   checkAvailable: string
   checkQuota: string | null  // null = no quota concept (e.g. Claude Code)
   listModels: string
+  /**
+   * Default adapter tier for this agent when `--adapter-tier` is not passed.
+   * P41-r8 sunset Phase 2: agents whose SDK adapter is validated end-to-end
+   * default to `'sdk'` (in-process); legacy CLI subprocess wrap available
+   * via explicit `--adapter-tier=cli`. Agents without an SDK adapter must
+   * stay on `'cli'`. When the field is absent the resolver falls back to
+   * `'cli'` for safety.
+   */
+  defaultTier?: 'cli' | 'sdk'
 }
 
 export const AGENT_CATALOG: AgentEntry[] = [
@@ -41,6 +50,7 @@ export const AGENT_CATALOG: AgentEntry[] = [
     checkAvailable: 'which gemini',
     checkQuota:     'gemini -p "hi" 2>&1 | grep -i quota',
     listModels:     'gemini models list',
+    defaultTier:    'sdk', // PR #324 validated end-to-end (runId ec585fdf-…)
   },
   {
     name: 'claude-code',
@@ -54,6 +64,7 @@ export const AGENT_CATALOG: AgentEntry[] = [
     checkAvailable: 'which claude',
     checkQuota:     null,
     listModels:     'claude models',
+    defaultTier:    'sdk', // PR #326 validated end-to-end (runId 501c627f-…)
   },
   {
     name: 'antigravity',
@@ -70,6 +81,7 @@ export const AGENT_CATALOG: AgentEntry[] = [
     checkAvailable: 'ag chat --help',
     checkQuota:     null,
     listModels:     'ag models',
+    defaultTier:    'sdk', // PR #324 validated end-to-end
   },
   {
     name: 'opencode',
@@ -80,6 +92,7 @@ export const AGENT_CATALOG: AgentEntry[] = [
     checkAvailable: 'which opencode',
     checkQuota:     null,
     listModels:     'opencode models',
+    defaultTier:    'sdk', // PR #324 validated wiring (runId b81579f0-…)
   },
 ]
 
@@ -89,6 +102,18 @@ export function getAgent(name: AgentName): AgentEntry | undefined {
 
 export function getDefaultModel(name: AgentName): string | undefined {
   return getAgent(name)?.defaultModel
+}
+
+/**
+ * Resolve the default adapter tier for an agent. Falls back to `'cli'` when
+ * the agent isn't in the catalog or has no `defaultTier` field set — that
+ * preserves the pre-P41-r8 default. Drop-in agents registered via
+ * `~/.chanakya/agents.d/` therefore stay on the CLI subprocess wrap unless
+ * they explicitly opt in via the JSON.
+ */
+export function getDefaultTier(name: string | undefined): 'cli' | 'sdk' {
+  if (!name || name === 'auto') return 'cli'
+  return AGENT_CATALOG.find((entry) => entry.name === name)?.defaultTier ?? 'cli'
 }
 
 export function listAgents(): AgentName[] {
