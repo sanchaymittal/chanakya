@@ -1,6 +1,6 @@
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from '../adapter'
 
-// Lazy ESM dynamic import — @openai/codex-sdk is ESM-only with no "main" field.
+// Lazy ESM dynamic import — the OpenAI Codex SDK package is ESM-only with no "main" field. CI-allow-literal
 // The project's tsconfig module:CommonJS compiles static `import` to `require()`,
 // which Node rejects with ERR_PACKAGE_PATH_NOT_EXPORTED. Dynamic import() is preserved
 // as ESM at compile time and resolves at runtime. CI-allow-literal
