@@ -469,3 +469,39 @@ describe('dispatchOneTask --adapter-tier=sdk routing', () => {
     expect(adapterCancel).toHaveBeenCalled()
   })
 })
+
+describe('dispatchOneTask — codex sdk-tier routing (T7)', () => {
+  it('routes codex + adapterTier=sdk through CodexAgentAdapter', async () => {
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'message' as const, text: 'planning' }
+      yield { type: 'done' as const, summary: '' }
+    })
+    const mockAdapter = {
+      name: 'codex',
+      supportedModels: () => ['gpt-5'], // CI-allow-literal
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+    const result = await dispatchOneTask({
+      runId: 'r-codex', taskId: 't-codex', name: 'smoke', intent: 'do',
+      agentType: 'codex',
+      baseBranch: 'main',
+      adapterTier: 'sdk',
+      _adapterFactory: (name: string) => {
+        if (name !== 'codex') throw new Error(`expected codex, got ${name}`)
+        return mockAdapter as any
+      },
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox', branch: 'feat/codex-x',
+        diffSinceBase: async () => '', remove: async () => {}, push: async () => {},
+        createPR: async () => 'https://github.com/example/pr/1',
+        commitAll: async () => {}, commitAllowlisted: () => {},
+        hasCommitsBeyondBase: () => false, hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/codex-x', remoteBranchUrl: () => null,
+      })) as any,
+    })
+    expect(adapterStart).toHaveBeenCalled()
+    expect(result.status).toBe('success')
+  })
+})
