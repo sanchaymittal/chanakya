@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { OpencodeAgentAdapter } from '../../../../src/agents/adapters/opencode'
+import { OpencodeAgentAdapter, translateEvent } from '../../../../src/agents/adapters/opencode'
 
 vi.mock('@opencode-ai/sdk', () => ({
   createOpencodeServer: vi.fn(async () => ({
@@ -92,5 +92,21 @@ describe('OpencodeAgentAdapter.start', () => {
     }
     expect(events.some(e => e.type === 'thought' && e.text.includes('planning'))).toBe(true)
     expect(events.some(e => e.type === 'done')).toBe(true)
+  })
+})
+
+describe('OpencodeAgentAdapter event translation', () => {
+  it.each([
+    [
+      { type: 'message.part.updated', properties: { sessionID: 's', part: { type: 'tool', tool: 'read_file', input: { path: 'a.ts' }, callID: 'c1' } } },
+      { type: 'tool_call', name: 'read_file', args: { path: 'a.ts' }, callId: 'c1' },
+    ],
+    [
+      { type: 'message.updated', properties: { sessionID: 's', message: { tokens: { input: 100, output: 50, cached: 10 }, cost: 0.01 } } },
+      { type: 'usage', inputTokens: 100, outputTokens: 50, cachedTokens: 10 },
+    ],
+  ])('translates %j to %j', (input, expected) => {
+    const out = translateEvent(input, 's')
+    expect(out).toEqual(expected)
   })
 })

@@ -117,6 +117,18 @@ export function translateEvent(evt: any, sessionId: string): AgentEvent | null {
       }
       return null
     }
+    case 'message.updated': {
+      const tokens = evt.properties?.message?.tokens
+      if (tokens && typeof tokens.input === 'number') {
+        return {
+          type: 'usage',
+          inputTokens: Number(tokens.input ?? 0),
+          outputTokens: Number(tokens.output ?? 0),
+          cachedTokens: Number(tokens.cached ?? 0),
+        }
+      }
+      return null
+    }
     case 'session.idle': return { type: 'done', summary: '' }
     case 'session.error': return {
       type: 'error',
