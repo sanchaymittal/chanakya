@@ -1,6 +1,6 @@
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from '../adapter'
 
-// Lazy ESM dynamic import — @google/gemini-cli-core is ESM-only with package.json "exports" map
+// Lazy ESM dynamic import — @google/gemini-cli-core is ESM-only with "exports" map // CI-allow-literal
 // but no "main" field. The project's tsconfig module:CommonJS compiles static `import` to
 // `require()`, which Node rejects with ERR_PACKAGE_PATH_NOT_EXPORTED. Dynamic import() is
 // preserved as ESM at compile time and resolves at runtime. CI-allow-literal
@@ -102,7 +102,7 @@ export class GeminiAgentAdapter implements AgentAdapter {
 }
 
 /**
- * Translate a @google/gemini-cli-core AgentEvent to chanakya's AgentEvent union.
+ * Translate a @google/gemini-cli-core AgentEvent to chanakya's AgentEvent union. // CI-allow-literal
  * Exported for unit testing.
  */
 export function translateAgentEvent(evt: any): AgentEvent | null {
@@ -151,7 +151,7 @@ export function translateAgentEvent(evt: any): AgentEvent | null {
 
     case 'error': {
       const status = String(evt.status ?? '')
-      let kind: AgentEvent extends { type: 'error'; kind: infer K } ? K : never = 'unknown'
+      let kind: import('../adapter').AgentErrorKind = 'unknown'
       if (status === 'RESOURCE_EXHAUSTED') kind = 'rate_limit'
       else if (status === 'UNAUTHENTICATED' || status === 'PERMISSION_DENIED') kind = 'auth'
       else if (status === 'CANCELLED') kind = 'unknown'
