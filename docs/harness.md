@@ -42,7 +42,7 @@ the orchestrator, replacing the legacy stdio scrape + JSONL polling.
 | Agent | Adapter | Status |
 |-------|---------|--------|
 | opencode | `OpencodeAgentAdapter` | Phase 1 (P41-r3) |
-| codex | `CodexAgentAdapter` | Phase 1 (next) |
+| codex | `CodexAgentAdapter` | Phase 1 (P41-r5) ✓ |
 | gemini | `GeminiAgentAdapter` | Phase 1 (pending SDK availability) |
 | antigravity | `AntigravityModuleAdapter` | Phase 2 |
 | claude-code | `ClaudeSdkAdapter` | Phase 2 |

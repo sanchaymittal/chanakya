@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { getAdapter } from '../../../../src/agents/adapters'
 import { OpencodeAgentAdapter } from '../../../../src/agents/adapters/opencode'
+import { CodexAgentAdapter } from '../../../../src/agents/adapters/codex'
 
 describe('getAdapter', () => {
   it('constructs OpencodeAgentAdapter when name = "opencode"', () => {
@@ -11,5 +12,11 @@ describe('getAdapter', () => {
 
   it('throws for unknown adapter name', () => {
     expect(() => getAdapter('nope', {})).toThrow(/unknown adapter/i)
+  })
+
+  it('constructs CodexAgentAdapter when name = "codex"', () => {
+    const a = getAdapter('codex', { apiKey: 'sk-test' }) // CI-allow-literal
+    expect(a).toBeInstanceOf(CodexAgentAdapter)
+    expect(a.name).toBe('codex')
   })
 })
