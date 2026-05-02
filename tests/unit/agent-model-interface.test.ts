@@ -1,32 +1,20 @@
 /**
  * F-17 regression: CodingAgent.model is now part of the interface.
  * Verify every production agent class exposes a non-empty model string.
+ *
+ * P41-r9 (Phase 3 sunset): GeminiAgent, AntigravityCliAgent, OpencodeAgent
+ * have been deleted along with their unit tests. The CLI tier survives only
+ * for `claude-code` until Phase 4. Asserting `ClaudeAgent.model` covers the
+ * full remaining interface contract.
  */
 import { describe, it, expect } from 'vitest'
-import { GeminiAgent } from '../../src/agents/gemini-agent'
 import { ClaudeAgent } from '../../src/agents/claude-agent'
-import { AntigravityCliAgent } from '../../src/agents/antigravity-cli-agent'
-import { OpencodeAgent } from '../../src/agents/opencode-agent'
-import type { CodingAgent } from '../../src/agents/index'
 
 describe('CodingAgent.model — interface contract (F-17)', () => {
-  const agents: CodingAgent[] = [
-    new GeminiAgent(),
-    new ClaudeAgent(),
-    new AntigravityCliAgent(),
-    new OpencodeAgent(),
-  ]
-
-  agents.forEach(agent => {
-    it(`${agent.name}: model is a non-empty string`, () => {
-      expect(typeof agent.model).toBe('string')
-      expect(agent.model.length).toBeGreaterThan(0)
-    })
-  })
-
-  it('GeminiAgent uses custom model when provided', () => {
-    const agent = new GeminiAgent('gemini-custom-model') // CI-allow-literal
-    expect(agent.model).toBe('gemini-custom-model') // CI-allow-literal
+  it('ClaudeAgent: model is a non-empty string', () => {
+    const agent = new ClaudeAgent()
+    expect(typeof agent.model).toBe('string')
+    expect(agent.model.length).toBeGreaterThan(0)
   })
 
   it('ClaudeAgent uses custom model when provided', () => {
