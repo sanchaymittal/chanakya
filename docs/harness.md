@@ -31,6 +31,29 @@ Each sub-agent is a `CodingAgent` implementation in `src/agents/`:
 
 Adding a new one: see [`docs/adding-an-agent.md`](./adding-an-agent.md).
 
+## Adapter tier (P41 — opt-in)
+
+When `chanakya run --adapter-tier=sdk` is set, supported agents dispatch through
+in-process adapters in `src/agents/adapters/` instead of subprocess CLI wraps.
+Adapters implement `AgentAdapter` (`src/agents/adapter.ts`) and yield a typed
+`AgentEvent` stream (thoughts, tool calls, tool results, usage, done, error) to
+the orchestrator, replacing the legacy stdio scrape + JSONL polling.
+
+| Agent | Adapter | Status |
+|-------|---------|--------|
+| opencode | `OpencodeAgentAdapter` | Phase 1 (P41-r3) |
+| codex | `CodexAgentAdapter` | Phase 1 (next) |
+| gemini | `GeminiAgentAdapter` | Phase 1 (pending SDK availability) |
+| antigravity | `AntigravityModuleAdapter` | Phase 2 |
+| claude-code | `ClaudeSdkAdapter` | Phase 2 |
+
+`cli` (subprocess wrap) remains the default tier. `sdk` is opt-in while adapters
+are in Phase 1 validation.
+
+See [`docs/architecture.md`](./architecture.md#adapter-tier-p41-opt-in) for the
+`AgentAdapter` interface and the implementation plan at
+[`docs/p41-arch/03-opencode-adapter-plan.md`](./p41-arch/03-opencode-adapter-plan.md).
+
 ## Harness modes
 
 ### CLI-driver

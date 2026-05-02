@@ -245,6 +245,42 @@ For per-agent capabilities and install pointers, see
 [`docs/harness.md`](./harness.md). For adding a new backend, see
 [`docs/adding-an-agent.md`](./adding-an-agent.md).
 
+### Adapter tier (P41, opt-in)
+
+Starting with P41-r3, supported agents can be dispatched through an **in-process
+adapter** instead of the subprocess CLI wrap. Adapters implement `AgentAdapter`
+(`src/agents/adapter.ts`):
+
+```typescript
+interface AgentAdapter {
+  readonly name: string
+  supportedModels(): readonly string[]
+  quota(): Promise<QuotaState>
+  start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent>
+  cancel(): Promise<void>
+}
+```
+
+`AgentEvent` is a discriminated union that surfaces structured telemetry — thoughts,
+tool calls, tool results, usage, done, error — giving the harness full observability
+without stdout scraping.
+
+Pass `--adapter-tier=sdk` on the CLI (or set `adapterTier: 'sdk'` programmatically)
+to route through an adapter instead of the subprocess path. The `cli` tier (subprocess
+wrap) remains the default.
+
+| Agent | Adapter | Status |
+|-------|---------|--------|
+| opencode | `OpencodeAgentAdapter` (`src/agents/adapters/opencode.ts`) | Phase 1 (P41-r3) |
+| codex | `CodexAgentAdapter` | Phase 1 (next) |
+| gemini | `GeminiAgentAdapter` | Phase 1 (pending SDK availability) |
+| antigravity | `AntigravityModuleAdapter` | Phase 2 |
+| claude-code | `ClaudeSdkAdapter` | Phase 2 |
+
+See [`docs/harness.md`](./harness.md#adapter-tier-p41--opt-in) and the
+full implementation plan at
+[`docs/p41-arch/03-opencode-adapter-plan.md`](./p41-arch/03-opencode-adapter-plan.md).
+
 ### Selection cascade
 
 Source: `src/agents/select.ts`, `src/agents/scorers/registry.ts`.

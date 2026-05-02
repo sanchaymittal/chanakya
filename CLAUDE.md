@@ -23,6 +23,10 @@ drop a JSON into `~/.chanakya/agents.d/`.
 
 Default selection order: **Gemini** (free tier) → **Claude** → **Antigravity** → **OpenCode**.
 
+**Adapter tier (P41-r3, opt-in):** pass `--adapter-tier=sdk` to route a supported agent through
+an in-process SDK adapter (`src/agents/adapters/`) instead of the subprocess CLI wrap. OpenCode
+is the first adapter implementation. Default tier is `cli` (subprocess wrap).
+
 ## Quota / Fallback Ladder
 
 Gemini free-tier exhausts silently. Symptoms: `partial/0 completed` in under 10 seconds.

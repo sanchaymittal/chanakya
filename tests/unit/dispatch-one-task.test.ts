@@ -323,3 +323,149 @@ describe('dispatchOneTask — single-attempt happy path', () => {
     expect(remove).toHaveBeenCalled()
   })
 })
+
+describe('dispatchOneTask --adapter-tier=sdk routing', () => {
+  it('routes sdk tier through adapter, not CLI harness', async () => {
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'thought', text: 'planning' }
+      yield { type: 'done', summary: 'opened PR https://github.com/owner/repo/pull/1' }
+    })
+    const mockAdapter = {
+      name: 'opencode',
+      supportedModels: () => ['anthropic/claude-haiku-4-5'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+    const harness = { run: vi.fn() }
+
+    const result = await dispatchOneTask({
+      runId: 'r1',
+      taskId: 't1',
+      name: 'smoke',
+      intent: 'do nothing',
+      agentType: 'opencode',
+      baseBranch: 'main',
+      adapterTier: 'sdk',
+      publishMode: 'none',
+      _adapterFactory: () => mockAdapter,
+      _harness: harness as any,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox',
+        branch: 'feat/smoke',
+        diffSinceBase: async () => '',
+        remove: async () => {},
+        push: async () => {},
+        createPR: async () => 'https://github.com/owner/repo/pull/1',
+        commitAll: async () => {},
+        commitAllowlisted: () => {},
+        hasCommitsBeyondBase: () => true,
+        hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/smoke',
+        remoteBranchUrl: () => null,
+      })) as any,
+    })
+
+    expect(adapterStart).toHaveBeenCalledTimes(1)
+    // harness.run should NOT be called — adapter path handles this
+    expect(harness.run).not.toHaveBeenCalled()
+    expect(result.status).toBe('success')
+  })
+
+  it('passes chanakya MCP server URL into adapter.start', async () => {
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'done', summary: '' }
+    })
+    const mockAdapter = {
+      name: 'opencode',
+      supportedModels: () => ['x/y'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+    const fakeMcpStart = vi.fn(async () => ({ url: 'http://127.0.0.1:54321/mcp' }))
+    const fakeMcpStop = vi.fn(async () => {})
+    const fakeMcpServer = { start: fakeMcpStart, stop: fakeMcpStop }
+
+    await dispatchOneTask({
+      runId: 'r2',
+      taskId: 't2',
+      name: 'smoke',
+      intent: 'x',
+      agentType: 'opencode',
+      baseBranch: 'main',
+      adapterTier: 'sdk',
+      publishMode: 'none',
+      _adapterFactory: () => mockAdapter,
+      _mcpServerFactory: () => fakeMcpServer,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox',
+        branch: 'feat/x',
+        diffSinceBase: async () => '',
+        remove: async () => {},
+        push: async () => {},
+        createPR: async () => '',
+        commitAll: async () => {},
+        commitAllowlisted: () => {},
+        hasCommitsBeyondBase: () => false,
+        hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/x',
+        remoteBranchUrl: () => null,
+      })) as any,
+    })
+
+    expect(fakeMcpStart).toHaveBeenCalled()
+    expect(adapterStart).toHaveBeenCalledWith(expect.objectContaining({
+      mcpServerUrl: 'http://127.0.0.1:54321/mcp',
+    }))
+    // MCP server should be stopped after adapter finishes
+    expect(fakeMcpStop).toHaveBeenCalled()
+  })
+
+  it('cancels the adapter on idle watchdog timeout', async () => {
+    let cancelled = false
+    const adapterCancel = vi.fn(async () => {
+      cancelled = true
+    })
+    const adapterStart = vi.fn(async function* () {
+      // Hang 300ms without yielding — forces 50ms idle watchdog to fire first
+      await new Promise(r => setTimeout(r, 300))
+      if (!cancelled) yield { type: 'done' as const, summary: '' }
+    })
+    const mockAdapter = {
+      name: 'opencode',
+      supportedModels: () => ['x/y'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: adapterCancel,
+    }
+
+    const prevIdle = process.env.CHANAKYA_AGENT_IDLE_TIMEOUT_MS
+    process.env.CHANAKYA_AGENT_IDLE_TIMEOUT_MS = '50'
+    try {
+      await dispatchOneTask({
+        runId: 'r3',
+        taskId: 't3',
+        name: 'cancel',
+        intent: 'x',
+        agentType: 'opencode',
+        baseBranch: 'main',
+        adapterTier: 'sdk',
+        publishMode: 'none',
+        _adapterFactory: () => mockAdapter,
+        _mcpServerFactory: () => ({ start: async () => ({ url: 'http://127.0.0.1:9999/mcp' }), stop: async () => {} }),
+        _sandboxFactory: vi.fn(async () => ({
+          root: '/tmp', branch: 'feat/x', diffSinceBase: async () => '', remove: async () => {},
+          push: async () => {}, createPR: async () => '', commitAll: async () => {},
+          commitAllowlisted: () => {}, hasCommitsBeyondBase: () => false,
+          hasUncommittedChanges: () => false, currentBranch: () => 'feat/x', remoteBranchUrl: () => null,
+        })) as any,
+      })
+    } finally {
+      if (prevIdle === undefined) delete process.env.CHANAKYA_AGENT_IDLE_TIMEOUT_MS
+      else process.env.CHANAKYA_AGENT_IDLE_TIMEOUT_MS = prevIdle
+    }
+
+    expect(adapterCancel).toHaveBeenCalled()
+  })
+})
