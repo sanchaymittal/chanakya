@@ -192,35 +192,39 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
       ? ToolRegistry.assembleWithCoordination(sandbox, session, input.bus, input.graph, runId)
       : ToolRegistry.assemble(sandbox, session)
 
-    // Select agent, respecting excluded agents from prior failed attempts.
-    let agent: Awaited<ReturnType<typeof selectAgent>>
-    try {
-      agent = await _selectAgentFn(agentType, model, {
-        // Bench scorer keys off intent category, not the free-text brief.
-        intent: input.intentCategory ?? 'coding',
-        effort: input.effort ?? 'medium',
-        constraints: input.constraints,
-        config: chanakyaConfig,
-        benchProvider: {
-          name: 'mock',
-          fetchBenches: async () => [],
-          listCategories: async () => [],
-        },
-        excludeAgents: [...excludeAgents],
-      })
-    } catch (err) {
-      // selectAgent threw (e.g. unknown-intent blocker, no agents left) — record failure and stop
-      const msg = err instanceof Error ? err.message : String(err)
-      lastFailureSummary = msg
-      decisionChain.push({ agent: '(unknown)', model: '', reason: `attempt ${attempt}: selectAgent threw: ${msg}` })
-      await sandbox.remove().catch(() => {})
-      break
+    // SDK-tier adapter dispatch does not require a CLI binary, so skip selectAgent's
+    // `agent.available()` probe (which fails on CI/headless when the agent's CLI is absent).
+    // The adapter is instantiated directly from agentType + model in the SDK branch below.
+    let agent: Awaited<ReturnType<typeof selectAgent>> | null = null
+    if (input.adapterTier !== 'sdk') {
+      try {
+        agent = await _selectAgentFn(agentType, model, {
+          // Bench scorer keys off intent category, not the free-text brief.
+          intent: input.intentCategory ?? 'coding',
+          effort: input.effort ?? 'medium',
+          constraints: input.constraints,
+          config: chanakyaConfig,
+          benchProvider: {
+            name: 'mock',
+            fetchBenches: async () => [],
+            listCategories: async () => [],
+          },
+          excludeAgents: [...excludeAgents],
+        })
+      } catch (err) {
+        // selectAgent threw (e.g. unknown-intent blocker, no agents left) — record failure and stop
+        const msg = err instanceof Error ? err.message : String(err)
+        lastFailureSummary = msg
+        decisionChain.push({ agent: '(unknown)', model: '', reason: `attempt ${attempt}: selectAgent threw: ${msg}` })
+        await sandbox.remove().catch(() => {})
+        break
+      }
     }
 
     const decision = {
-      agent: agent.name,
-      model: agent.model,
-      reason: `attempt ${attempt}`,
+      agent: agent?.name ?? agentType,
+      model: agent?.model ?? (model ?? ''),
+      reason: input.adapterTier === 'sdk' ? `attempt ${attempt} (sdk)` : `attempt ${attempt}`,
     }
     decisionChain.push(decision)
     if (input.bus) {
@@ -358,6 +362,9 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         await mcpServer.stop().catch(() => {})
       }
     }
+
+    // SDK branch above already returned/continued; agent must be non-null on the CLI path.
+    if (!agent) throw new Error('Internal: agent unset on CLI dispatch path')
 
     const agentTimeoutMs = getAgentTimeoutMs()
     const idleTimeoutMs = getIdleTimeoutMs()
