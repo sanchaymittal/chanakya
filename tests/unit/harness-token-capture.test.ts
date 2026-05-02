@@ -80,7 +80,7 @@ describe('Harness token capture', () => {
     closeDb()
   })
 
-  it('captures Gemini token usage from adapter (W3.3: no longer stores in SQLite)', async () => {
+  it('captures Gemini token usage and persists to SQLite', async () => {
     const runId = uuidv4()
     const taskId = uuidv4()
     createRun(runId, 'token capture test')
@@ -117,7 +117,10 @@ describe('Harness token capture', () => {
     )
 
     const rows = getRunTokenDetail(runId)
-    // W3.3: should be empty as we no longer persist to SQLite
-    expect(rows).toHaveLength(0)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].input_tokens).toBe(1500)
+    expect(rows[0].output_tokens).toBe(400)
+    expect(rows[0].cached_tokens).toBe(50)
+    expect(rows[0].source).toBe('subagent:gemini')
   })
 })
