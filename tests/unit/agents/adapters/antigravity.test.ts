@@ -26,9 +26,13 @@ vi.mock('@sanchaymittal/antigravity-cli/src/mcp/client', () => ({
   shutdownMcpServers: vi.fn(async () => {}),
 }))
 vi.mock('@sanchaymittal/antigravity-cli/src/models', () => ({
-  MODEL_MAP: { 'antigravity-gemini-3-flash': { value: 'MODEL_PLACEHOLDER_M18' } },
+  MODEL_MAP: {
+    'antigravity-gemini-3-flash': { value: 'MODEL_PLACEHOLDER_M18' }, // CI-allow-literal
+    'antigravity-claude-sonnet-4-6': { value: 'MODEL_PLACEHOLDER_M19' }, // CI-allow-literal
+    'antigravity-gpt-oss-20b': { value: 'MODEL_PLACEHOLDER_M20' }, // CI-allow-literal
+  },
   resolveModel: vi.fn((id: string) => ({ value: 'MODEL_PLACEHOLDER_M18' })),
-  DEFAULT_MODEL_KEY: 'antigravity-gemini-3-flash',
+  DEFAULT_MODEL_KEY: 'antigravity-gemini-3-flash', // CI-allow-literal
 }))
 
 describe('AntigravityAgentAdapter', () => {
@@ -38,7 +42,9 @@ describe('AntigravityAgentAdapter', () => {
 
   it('supportedModels returns multi-family list (gemini + claude + gpt-oss)', () => {
     const ms = new AntigravityAgentAdapter({}).supportedModels()
-    expect(ms.some(m => m.includes('antigravity-gemini-3-flash'))).toBe(true)
+    expect(ms.some(m => m.startsWith('antigravity-gemini-'))).toBe(true) // CI-allow-literal
+    expect(ms.some(m => m.startsWith('antigravity-claude-'))).toBe(true) // CI-allow-literal
+    expect(ms.some(m => m.startsWith('antigravity-gpt-'))).toBe(true) // CI-allow-literal
   })
 })
 

@@ -1,4 +1,11 @@
 // src/agents/adapters/antigravity.ts
+//
+// Why static (not lazy dynamic) imports for the AG SDK package: CI-allow-literal
+// the package is CommonJS, not ESM-only — a static `import` compiles to a
+// `require()` that Node CJS resolves cleanly at module load. The lazy
+// `loadSdk()` pattern in `opencode.ts` and `codex.ts` is specific to ESM-only
+// SDKs whose `package.json "exports"` map breaks `require()` (see
+// `reference_opencode_sdk_esm_tsconfig.md`). AG SDK has no such issue.
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from '../adapter'
 import { MODEL_MAP, resolveModel, DEFAULT_MODEL_KEY } from '@sanchaymittal/antigravity-cli/src/models' // CI-allow-literal
 import { runAgent } from '@sanchaymittal/antigravity-cli/src/agent' // CI-allow-literal
@@ -8,10 +15,10 @@ import { initMcpServers, shutdownMcpServers } from '@sanchaymittal/antigravity-c
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 
-export interface AntigravityAdapterOptions {
-  /** Maximum turns before runAgent gives up. AG library default = 50. */
-  maxTurns?: number
-}
+// Options reserved for future use. `maxTurns` was previously declared but never
+// forwarded to runAgent (AG library default 50), creating dead code per
+// PR #314 review. Removed until there is a real plumb-through.
+export type AntigravityAdapterOptions = Record<string, never>
 
 class EventQueue {
   private _events: AgentEvent[] = []

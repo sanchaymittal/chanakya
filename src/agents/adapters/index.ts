@@ -27,9 +27,7 @@ export function getAdapter(name: string, options: Record<string, unknown>): Agen
         approvalPolicy: typeof options.approvalPolicy === 'string' ? options.approvalPolicy as CodexAdapterOptions['approvalPolicy'] : 'never',
       })
     case 'antigravity':
-      return new AntigravityAgentAdapter({
-        maxTurns: typeof options.maxTurns === 'number' ? options.maxTurns : undefined,
-      })
+      return new AntigravityAgentAdapter({})
     default:
       throw new Error(`unknown adapter: ${name}`)
   }
