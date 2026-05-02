@@ -8,9 +8,10 @@ import type { Sandbox } from './sandbox'
 import type { WorkOutput } from '../types/artifacts'
 import type { ContextPacket } from '../types/task'
 import { ChanakayMCPServer } from './mcp-server'
-import { parseGeminiTokens, parseClaudeTokens, parseOpencodeTokens } from './token-parser'
+import { parseGeminiTokens, parseClaudeTokens, parseOpencodeTokens, extractGeminiTokensFromResult } from './token-parser'
 import { insertTokenUsage } from '../memory/sqlite'
 import { RollingBuffer } from './rolling-buffer'
+import { GeminiStreamJsonParser, translate } from './gemini-stream-json-parser'
 
 // Re-export for back-compat — callers that imported RollingBuffer from harness still work.
 export { RollingBuffer } from './rolling-buffer'
@@ -180,11 +181,39 @@ export class Harness {
     const outBuffer = agent.isOneShot?.()
       ? new RollingBuffer(ONESHOT_STDOUT_MAX_BYTES)
       : new RollingBuffer()
+
+    // Stream-json side-channel: only for gemini. Parses JSONL events from stdout
+    // and routes them into session events so the orchestrator sees tool_call /
+    // tool_result / task_complete in real-time. Other agents are unaffected.
+    const isGemini = agent.name === 'gemini'
+    const streamParser = isGemini
+      ? new GeminiStreamJsonParser(
+          (evt) => {
+            const translated = translate(evt)
+            if (translated) {
+              session.append(translated.type, translated.payload)
+            }
+          },
+          (line, err) => {
+            // Don't fail the run on a single bad line; surface as agent_error.
+            session.append('agent_error', {
+              source: 'stream-json-parse',
+              message: err.message,
+              line: line.slice(0, 200),
+            })
+          },
+        )
+      : null
+
     proc.stdout?.on('data', (chunk: Buffer) => {
       outBuffer.push(chunk)
+      streamParser?.feed(chunk)
     })
 
     const { reason, exit_code, signal } = await this._waitForSignal(session, proc, timeoutMs, idleTimeoutMs)
+
+    // Flush any residual partial line the parser may have buffered.
+    streamParser?.end()
 
     // Flush and close the stderr log stream.
     await new Promise<void>((resolve) => {
@@ -192,7 +221,8 @@ export class Harness {
     })
 
     // Capture and store token usage (best-effort — never throws)
-    // Gemini: reads ~/.gemini/tmp/<runId>/chats/*.json and sums msg.tokens (async file read).
+    // Gemini: prefers stream-json RESULT.stats from task_complete event (P41-r4); falls
+    //   back to ~/.gemini/tmp/<runId>/chats/*.json (msg.tokens sum) if absent.
     // Claude: parses --output-format stream-json result event from stdout.
     // Opencode: gap — --format json event stream does not expose token counts (see parseOpencodeTokens).
     // Antigravity: intentional — ag does not expose tokens via any CLI surface.
@@ -200,7 +230,17 @@ export class Harness {
       const stdout = outBuffer.concat().toString('utf8')
       let tokens: { input_tokens: number; output_tokens: number; cached_tokens: number }
       if (agent.name === 'gemini') {
-        tokens = await parseGeminiTokens(session.runId)
+        // Prefer stream-json stats from the task_complete event when present.
+        // Use spread to avoid mutating the session's event array with in-place reverse.
+        const completeEvt = [...session.events()]
+          .reverse()
+          .find((e: any) => e.type === 'task_complete' && e.payload?.source === 'stream-json')
+        if (completeEvt) {
+          const fromResult = extractGeminiTokensFromResult(completeEvt.payload as any)
+          tokens = fromResult ?? await parseGeminiTokens(session.runId)
+        } else {
+          tokens = await parseGeminiTokens(session.runId)
+        }
       } else if (agent.name === 'antigravity') {
         // intentional: ag does not expose tokens
         tokens = { input_tokens: 0, output_tokens: 0, cached_tokens: 0 }
@@ -399,6 +439,22 @@ export class Harness {
     stdout: string,
     agentName: string
   ): Promise<WorkOutput | null> {
+    // Stream-json path: if the agent already emitted a task_complete event via the parser, treat as success.
+    // Use spread to avoid mutating the session's event array with in-place reverse (mirrors token-extraction
+    // pattern at harness.ts:234-236).
+    const streamComplete = [...session.events()].reverse()
+      .find((e: any) => e.type === 'task_complete' && e.payload?.source === 'stream-json')
+    if (streamComplete) {
+      const diff = await sandbox.diffSinceBase().catch(() => '')
+      session.append('run_complete', { status: 'success', exit_code: null, signal: null, ts: new Date().toISOString() })
+      return {
+        status: 'success',
+        diff,
+        summary: '[stream-json complete]',
+        artifacts: [],
+      }
+    }
+
     // M.12 — Scope the regex to the CURRENT repository only.
     const prefixFn = this._repoUrlPrefixFn ?? currentRepoUrlPrefix
     const repoPrefix = prefixFn(sandbox.root)

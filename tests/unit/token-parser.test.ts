@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest'
-import { parseGeminiTokens, parseClaudeTokens, parseOpencodeTokens } from '../../src/runtime/token-parser'
+import { parseGeminiTokens, parseClaudeTokens, parseOpencodeTokens, extractGeminiTokensFromResult } from '../../src/runtime/token-parser'
 
 // Mock the gemini-adapter so we don't read real filesystem
 vi.mock('../../src/adapters/gemini-adapter', () => ({
@@ -152,5 +152,21 @@ describe('parseClaudeTokens', () => {
     expect(result.input_tokens).toBe(999)
     expect(result.output_tokens).toBe(888)
     expect(result.cached_tokens).toBe(10)
+  })
+})
+
+describe('extractGeminiTokensFromResult', () => {
+  it('reads stats from RESULT payload', () => {
+    const tokens = extractGeminiTokensFromResult({ status: 'success', stats: { inputTokens: 100, outputTokens: 50, cachedTokens: 10 } })
+    expect(tokens).toEqual({ input_tokens: 100, output_tokens: 50, cached_tokens: 10 })
+  })
+
+  it('returns null when stats absent', () => {
+    expect(extractGeminiTokensFromResult({ status: 'success' })).toBeNull()
+  })
+
+  it('treats missing fields as zero', () => {
+    expect(extractGeminiTokensFromResult({ status: 'success', stats: { inputTokens: 5 } }))
+      .toEqual({ input_tokens: 5, output_tokens: 0, cached_tokens: 0 })
   })
 })

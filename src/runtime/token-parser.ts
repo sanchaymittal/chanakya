@@ -1,4 +1,5 @@
 import { readGeminiRunTokens } from '../adapters/gemini-adapter'
+import type { GeminiResultEvent } from './gemini-stream-json-parser.types'
 
 export interface TokenCounts {
   input_tokens: number
@@ -98,4 +99,22 @@ export function parseOpencodeTokens(_stdout: string): TokenCounts {
     console.warn('[chanakya] opencode token counts unavailable — cost roll-ups for opencode runs will show $0 (F-13)')
   }
   return { ...ZERO }
+}
+
+/**
+ * Extract Gemini token counts from the terminal RESULT event emitted by
+ * `--output-format stream-json`. Returns null when `stats` is absent so that
+ * Task 7's fallback logic can distinguish "no stats in stream" from "zero tokens".
+ *
+ * Pure — no I/O.  Number() coercion tolerates stringified fields.
+ */
+export function extractGeminiTokensFromResult(
+  payload: Pick<GeminiResultEvent, 'status' | 'stats'>
+): TokenCounts | null {
+  if (!payload.stats) return null
+  return {
+    input_tokens: Number(payload.stats.inputTokens ?? 0),
+    output_tokens: Number(payload.stats.outputTokens ?? 0),
+    cached_tokens: Number(payload.stats.cachedTokens ?? 0),
+  }
 }

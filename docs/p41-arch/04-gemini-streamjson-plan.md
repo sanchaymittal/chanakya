@@ -201,11 +201,25 @@ describe('GeminiStreamJsonParser.feed', () => {
 
   it('ignores blank lines and lines that fail to parse', () => {
     const events: any[] = []
-    const errors: any[] = []
-    const p = new GeminiStreamJsonParser(e => events.push(e), err => errors.push(err))
+    // GeminiParseErrorListener signature: (line: string, err: Error) => void.
+    // Use 2-arg form so the test verifies both args, not just length.
+    const errors: Array<{ line: string; err: Error }> = []
+    const p = new GeminiStreamJsonParser(
+      e => events.push(e),
+      (line, err) => errors.push({ line, err })
+    )
     p.feed(Buffer.from('\n{"type":"INIT","sessionId":"a"}\nnot-json\n{"type":"RESULT","status":"success"}\n'))
     expect(events).toHaveLength(2)
     expect(errors).toHaveLength(1)
+    expect(typeof errors[0]!.line).toBe('string')
+    expect(errors[0]!.err).toBeInstanceOf(Error)
+  })
+
+  it('handles CRLF line endings from Windows-style stdout', () => {
+    const events: any[] = []
+    const p = new GeminiStreamJsonParser(e => events.push(e))
+    p.feed(Buffer.from('{"type":"INIT","sessionId":"abc"}\r\n{"type":"RESULT","status":"success"}\r\n'))
+    expect(events).toHaveLength(2)
   })
 
   it('flushes residual buffered line on `end()`', () => {
@@ -348,19 +362,20 @@ export function translate(
 ): { type: string; payload: Record<string, unknown> } | null {
   switch (evt.type) {
     case 'INIT':
-      return {
-        type: 'agent_started',
-        payload: { agent: 'gemini', sessionId: evt.sessionId, source: 'stream-json' },
-      }
+      // Harness already emits agent_started at run start (harness.ts:153). Returning a
+      // second one here would duplicate the event in the session log.
+      return null
     case 'MESSAGE':
       return {
         type: 'message',
         payload: { role: evt.role, content: evt.content },
       }
     case 'TOOL_USE':
+      // Field names match existing session.append('tool_call', ...) convention used by
+      // mcp-server.ts and subagent-mcp-stdio.ts (`tool` for name, `input` for args).
       return {
         type: 'tool_call',
-        payload: { name: evt.toolName, tool_id: evt.toolId, args: evt.parameters, source: 'stream-json' },
+        payload: { tool: evt.toolName, tool_id: evt.toolId, input: evt.parameters, source: 'stream-json' },
       }
     case 'TOOL_RESULT':
       return {
@@ -410,30 +425,39 @@ git commit -m "feat(p41-r4): translate Gemini stream-json events to chanakya ses
 ### Task 4: Add `--output-format stream-json` to gemini argv
 
 **Files:**
-- Modify: `src/agents/gemini.ts`
+- Modify: `src/agents/gemini-agent.ts` (NOTE: file is `gemini-agent.ts`, not `gemini.ts` as some docs may say)
 
 - [ ] **Step 1: Read current argv construction**
 
 ```bash
-grep -n 'spawn\|argv\|--output\|--prompt\|-p ' src/agents/gemini.ts | head -20
+grep -n 'spawn\|argv\|--output\|--prompt\|-p ' src/agents/gemini-agent.ts | head -20
 ```
 
 Locate the argv array passed to `spawn(...)` or `child_process.spawn(...)`.
 
 - [ ] **Step 2: Write the failing test**
 
-If `src/agents/gemini.ts` already has unit tests, add to them. If not, create a thin one:
+If `src/agents/gemini-agent.ts` already has unit tests, add to them. If not, create a thin one at `tests/unit/gemini-argv.test.ts` (codebase convention is flat `tests/unit/` for agent tests, NOT `tests/unit/agents/`):
 
 ```ts
-// tests/unit/agents/gemini-argv.test.ts
+// tests/unit/gemini-argv.test.ts
 import { describe, it, expect, vi } from 'vitest'
 
-const spawnMock = vi.fn(() => ({
-  stdout: { on: vi.fn() }, stderr: { on: vi.fn() }, on: vi.fn(),
+// Use vi.hoisted so the mock factory below can reference spawnMock without TDZ errors
+// (vitest hoists vi.mock calls above imports).
+const { spawnMock } = vi.hoisted(() => ({
+  spawnMock: vi.fn(() => ({
+    stdout: { on: vi.fn() }, stderr: { on: vi.fn() }, on: vi.fn(),
+  })),
 }))
-vi.mock('node:child_process', () => ({ spawn: spawnMock }))
 
-import { GeminiAgent } from '../../../src/agents/gemini'
+// Mock target is 'child_process' (the source file imports without 'node:' prefix).
+vi.mock('child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('child_process')>()),
+  spawn: spawnMock,
+}))
+
+import { GeminiAgent } from '../../src/agents/gemini-agent'
 
 describe('GeminiAgent.start argv', () => {
   it('includes --output-format stream-json', async () => {
@@ -820,10 +844,14 @@ In `Harness._detectImplicitComplete` in `src/runtime/harness.ts`, add at the top
 
 ```ts
 // Stream-json path: if the agent already emitted a task_complete event via the parser, treat as success.
-const streamComplete = session.events().reverse()
+// Use spread to avoid mutating the session's event array (mirrors the pattern at harness.ts:234).
+const streamComplete = [...session.events()].reverse()
   .find((e: any) => e.type === 'task_complete' && e.payload?.source === 'stream-json')
 if (streamComplete) {
   const diff = await sandbox.diffSinceBase().catch(() => '')
+  // Emit run_complete so downstream consumers (chanakya status, usage telemetry, postmortems)
+  // see complete event stream — matches PR-URL fallback path lower in the same method.
+  session.append('run_complete', { status: 'success', exit_code: null, signal: null, ts: new Date().toISOString() })
   return {
     status: 'success',
     diff,
@@ -835,7 +863,10 @@ if (streamComplete) {
 // ... existing PR URL regex path remains as fallback for non-stream-json modes
 ```
 
-Note: `session.markComplete()` should also be called so `session.isComplete()` returns true and the wait-for-signal poll loop exits. Verify by re-reading existing code — if `session.append('task_complete', ...)` already triggers `markComplete`, no additional call needed.
+Note: `session.markComplete()` is NOT called on this path. `markComplete()` internally calls
+`session.append('task_complete', ...)` which would emit a duplicate `task_complete` event since
+the parser already wrote one (with `source: 'stream-json'`). The PR-URL fallback path at the
+bottom of the same method also does not call `markComplete` — convention preserved.
 
 - [ ] **Step 4: Run to verify pass**
 

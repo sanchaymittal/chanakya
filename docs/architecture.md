@@ -216,7 +216,7 @@ Per-agent parsers in `harness.ts:124`:
 
 | Agent | Parser | Source |
 |-------|--------|--------|
-| gemini | `parseGeminiTokens` | `~/.gemini/tmp/<runId>/chats/*.json` |
+| gemini | `extractGeminiTokensFromResult` (primary, P41-r4) → `parseGeminiTokens` (fallback) | `RESULT.stats` from stream-json events; falls back to `~/.gemini/tmp/<runId>/chats/*.json` |
 | claude | `parseClaudeTokens` | stdout `result` event |
 | opencode | `parseOpencodeTokens` | stub — returns zeros (audit F-13) |
 | antigravity | none | intentional, ag does not expose tokens |
