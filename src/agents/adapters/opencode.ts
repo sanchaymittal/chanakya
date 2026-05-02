@@ -1,11 +1,22 @@
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from '../adapter'
-// @ts-ignore TS2307 — tsconfig moduleResolution:node10 cannot resolve package.json "exports"
-// fields; the SDK ships no "main". Runtime (vitest, node) resolves via the "." export. Remove
-// when tsconfig upgrades to bundler/node16.
-import { createOpencodeServer, createOpencodeClient } from '@opencode-ai/sdk' // CI-allow-literal
 
-type OpencodeServer = Awaited<ReturnType<typeof createOpencodeServer>>
-type OpencodeClient = ReturnType<typeof createOpencodeClient>
+// Lazy ESM dynamic import — the OpenCode SDK is ESM-only with package.json "exports" map but
+// no "main" field. The project's tsconfig moduleResolution:node10 + module:CommonJS compiles
+// static `import` to `require()`, which Node's CJS resolver rejects with ERR_PACKAGE_PATH_NOT_EXPORTED.
+// Dynamic import() is preserved as ESM at compile time and resolves at runtime. CI-allow-literal
+// @ts-ignore TS2307 — moduleResolution:node10 cannot resolve "exports"; remove on tsconfig upgrade
+type OpencodeSdk = typeof import('@opencode-ai/sdk') // CI-allow-literal
+let _sdkPromise: Promise<OpencodeSdk> | null = null
+function loadSdk(): Promise<OpencodeSdk> {
+  if (!_sdkPromise) {
+    // @ts-ignore TS2307 — see note above; remove when tsconfig upgrades to bundler/node16
+    _sdkPromise = import('@opencode-ai/sdk') // CI-allow-literal
+  }
+  return _sdkPromise
+}
+
+type OpencodeServer = Awaited<ReturnType<OpencodeSdk['createOpencodeServer']>>
+type OpencodeClient = ReturnType<OpencodeSdk['createOpencodeClient']>
 
 export interface OpencodeAdapterOptions {
   port: number
@@ -63,12 +74,13 @@ export class OpencodeAgentAdapter implements AgentAdapter {
             },
           }
         : undefined
-      this._server = await createOpencodeServer({
+      const sdk = await loadSdk()
+      this._server = await sdk.createOpencodeServer({
         port: this.options.port,
         hostname: this.options.hostname ?? '127.0.0.1',
         ...(config ? { config } : {}),
       })
-      this._client = createOpencodeClient({
+      this._client = sdk.createOpencodeClient({
         baseUrl: this._server.url,
         ...(this.options.password
           ? { headers: { authorization: `Basic ${Buffer.from(`opencode:${this.options.password}`).toString('base64')}` } }
