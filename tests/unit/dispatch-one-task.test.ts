@@ -421,4 +421,51 @@ describe('dispatchOneTask --adapter-tier=sdk routing', () => {
     // MCP server should be stopped after adapter finishes
     expect(fakeMcpStop).toHaveBeenCalled()
   })
+
+  it('cancels the adapter on idle watchdog timeout', async () => {
+    let cancelled = false
+    const adapterCancel = vi.fn(async () => {
+      cancelled = true
+    })
+    const adapterStart = vi.fn(async function* () {
+      // Hang 300ms without yielding — forces 50ms idle watchdog to fire first
+      await new Promise(r => setTimeout(r, 300))
+      if (!cancelled) yield { type: 'done' as const, summary: '' }
+    })
+    const mockAdapter = {
+      name: 'opencode',
+      supportedModels: () => ['x/y'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: adapterCancel,
+    }
+
+    const prevIdle = process.env.CHANAKYA_AGENT_IDLE_TIMEOUT_MS
+    process.env.CHANAKYA_AGENT_IDLE_TIMEOUT_MS = '50'
+    try {
+      await dispatchOneTask({
+        runId: 'r3',
+        taskId: 't3',
+        name: 'cancel',
+        intent: 'x',
+        agentType: 'opencode',
+        baseBranch: 'main',
+        adapterTier: 'sdk',
+        publishMode: 'none',
+        _adapterFactory: () => mockAdapter,
+        _mcpServerFactory: () => ({ start: async () => ({ url: 'http://127.0.0.1:9999/mcp' }), stop: async () => {} }),
+        _sandboxFactory: vi.fn(async () => ({
+          root: '/tmp', branch: 'feat/x', diffSinceBase: async () => '', remove: async () => {},
+          push: async () => {}, createPR: async () => '', commitAll: async () => {},
+          commitAllowlisted: () => {}, hasCommitsBeyondBase: () => false,
+          hasUncommittedChanges: () => false, currentBranch: () => 'feat/x', remoteBranchUrl: () => null,
+        })) as any,
+      })
+    } finally {
+      if (prevIdle === undefined) delete process.env.CHANAKYA_AGENT_IDLE_TIMEOUT_MS
+      else process.env.CHANAKYA_AGENT_IDLE_TIMEOUT_MS = prevIdle
+    }
+
+    expect(adapterCancel).toHaveBeenCalled()
+  })
 })
