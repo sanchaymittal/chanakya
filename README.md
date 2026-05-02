@@ -66,14 +66,14 @@ chanakya run-parallel \
 
 Chanakya is symmetric: any supported coding agent can drive Chanakya as harness, and any supported coding agent can be dispatched as a sub-agent. Same engine, two doors — pick by *who is calling whom*.
 
-| Agent        | Harness mode                  | Sub-agent mode | Install ref                                                 |
-|--------------|-------------------------------|----------------|-------------------------------------------------------------|
-| Claude Code  | host-MCP via stdio            | yes            | [`.claude-plugin/INSTALL.md`](./.claude-plugin/INSTALL.md)  |
-| Gemini CLI   | host-MCP via stdio            | yes (default)  | [`GEMINI.md`](./GEMINI.md)                                  |
-| OpenCode     | host-MCP via stdio            | yes            | [`.opencode/INSTALL.md`](./.opencode/INSTALL.md)            |
-| Antigravity  | host-MCP via stdio            | yes            | [`.ag/INSTALL.md`](./.ag/INSTALL.md)                        |
-| Codex        | host-MCP via stdio            | not yet wired  | [`.codex/INSTALL.md`](./.codex/INSTALL.md)                  |
-| chanakya CLI | CLI-driver (the orchestrator) | n/a            | [Quick demo above](#quick-demo)                             |
+| Agent        | Harness mode                  | Sub-agent mode | Adapter tier            | Install ref                                                 |
+|--------------|-------------------------------|----------------|-------------------------|-------------------------------------------------------------|
+| Claude Code  | host-MCP via stdio            | yes            | Phase 2 (planned)       | [`.claude-plugin/INSTALL.md`](./.claude-plugin/INSTALL.md)  |
+| Gemini CLI   | host-MCP via stdio            | yes (default)  | Phase 1 (pending SDK)   | [`GEMINI.md`](./GEMINI.md)                                  |
+| OpenCode     | host-MCP via stdio            | yes            | **`sdk` (P41-r3)**      | [`.opencode/INSTALL.md`](./.opencode/INSTALL.md)            |
+| Antigravity  | host-MCP via stdio            | yes            | Phase 2 (planned)       | [`.ag/INSTALL.md`](./.ag/INSTALL.md)                        |
+| Codex        | host-MCP via stdio            | not yet wired  | Phase 1 (next)          | [`.codex/INSTALL.md`](./.codex/INSTALL.md)                  |
+| chanakya CLI | CLI-driver (the orchestrator) | n/a            | n/a                     | [Quick demo above](#quick-demo)                             |
 
 **CLI-driver mode** — `chanakya run "intent"`. Chanakya itself is the harness; a sub-agent is auto-selected and runs in a worktree. Use this from a terminal, CI, or a script.
 
