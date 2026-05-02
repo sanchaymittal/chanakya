@@ -1,16 +1,29 @@
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from '../adapter'
 
-// Lazy ESM dynamic import — the OpenAI Codex SDK package is ESM-only with no "main" field. CI-allow-literal
-// The project's tsconfig module:CommonJS compiles static `import` to `require()`,
-// which Node rejects with ERR_PACKAGE_PATH_NOT_EXPORTED. Dynamic import() is preserved
-// as ESM at compile time and resolves at runtime. CI-allow-literal
+// Lazy ESM dynamic import — @openai/codex-sdk is ESM-only with an "exports" // CI-allow-literal
+// map that defines only the "import" condition. Under tsconfig module:CommonJS,
+// TS compiles `import('@openai/codex-sdk')` to // CI-allow-literal
+//   `Promise.resolve().then(() => __importStar(require('@openai/codex-sdk')))` // CI-allow-literal
+// which is still CJS `require()` and Node throws ERR_PACKAGE_PATH_NOT_EXPORTED.
+// The fix is to evade the compiler with a `Function`-constructed dynamic
+// import: the body is a string, so TS leaves `import()` intact as native ESM.
+// CI-allow-literal
+// Under vitest the Function-trick bypasses the module mocker and Node's
+// vm-context throws ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING; route through the
+// tsc-compiled `require()` path (intercepted by `vi.mock(...)`) instead.
+// Production stays on the Function trick.
+const _dynamicImport = new Function('m', 'return import(m)') as <T>(m: string) => Promise<T>
 // @ts-ignore TS2307 — moduleResolution:node10 cannot resolve ESM "exports"; remove on tsconfig upgrade
 type CodexSdk = typeof import('@openai/codex-sdk') // CI-allow-literal
 let _sdkPromise: Promise<CodexSdk> | null = null
 function loadSdk(): Promise<CodexSdk> {
   if (!_sdkPromise) {
-    // @ts-ignore TS2307 — see note above; remove when tsconfig upgrades to bundler/node16
-    _sdkPromise = import('@openai/codex-sdk') // CI-allow-literal
+    if (typeof process !== 'undefined' && process.env.VITEST) {
+      // @ts-ignore TS2307 — see note above
+      _sdkPromise = import('@openai/codex-sdk') as Promise<CodexSdk> // CI-allow-literal
+    } else {
+      _sdkPromise = _dynamicImport<CodexSdk>('@openai/codex-sdk') // CI-allow-literal
+    }
   }
   return _sdkPromise
 }
@@ -31,6 +44,7 @@ export interface CodexAdapterOptions {
 // CI-allow-literal — adapter must invoke Codex SDK with model strings;
 // registry-driven catalog cannot abstract the SDK call shape.
 const DEFAULT_SUPPORTED_MODELS = [
+  'gpt-5.4', // CI-allow-literal — works on ChatGPT-tier auth (confirmed 2026-05-02)
   'gpt-5', // CI-allow-literal
   'gpt-4.1', // CI-allow-literal
   'gpt-4o', // CI-allow-literal

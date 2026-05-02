@@ -1,16 +1,31 @@
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from '../adapter'
 
-// Lazy ESM dynamic import — the OpenCode SDK is ESM-only with package.json "exports" map but
-// no "main" field. The project's tsconfig moduleResolution:node10 + module:CommonJS compiles
-// static `import` to `require()`, which Node's CJS resolver rejects with ERR_PACKAGE_PATH_NOT_EXPORTED.
-// Dynamic import() is preserved as ESM at compile time and resolves at runtime. CI-allow-literal
+// Lazy ESM dynamic import — @opencode-ai/sdk is ESM-only with an "exports" map // CI-allow-literal
+// that defines only the "import" condition. Under tsconfig module:CommonJS, TS
+// compiles `import('@opencode-ai/sdk')` to // CI-allow-literal
+//   `Promise.resolve().then(() => __importStar(require('@opencode-ai/sdk')))` // CI-allow-literal
+// which is still CJS `require()` and Node throws ERR_PACKAGE_PATH_NOT_EXPORTED.
+// The fix is to evade the compiler with a `Function`-constructed dynamic
+// import — body is a string so TS leaves `import()` intact as native ESM.
+// CI-allow-literal
+//
+// Under vitest, however, the Function-trick bypasses vitest's module mocker
+// and Node's vm-context throws `ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING`. So
+// we detect vitest and route through the tsc-compiled `require()` path —
+// which IS intercepted by vitest's `vi.mock(...)`. Production stays on the
+// Function trick.
+const _dynamicImport = new Function('m', 'return import(m)') as <T>(m: string) => Promise<T>
 // @ts-ignore TS2307 — moduleResolution:node10 cannot resolve "exports"; remove on tsconfig upgrade
 type OpencodeSdk = typeof import('@opencode-ai/sdk') // CI-allow-literal
 let _sdkPromise: Promise<OpencodeSdk> | null = null
 function loadSdk(): Promise<OpencodeSdk> {
   if (!_sdkPromise) {
-    // @ts-ignore TS2307 — see note above; remove when tsconfig upgrades to bundler/node16
-    _sdkPromise = import('@opencode-ai/sdk') // CI-allow-literal
+    if (typeof process !== 'undefined' && process.env.VITEST) {
+      // @ts-ignore TS2307 — see note above
+      _sdkPromise = import('@opencode-ai/sdk') as Promise<OpencodeSdk> // CI-allow-literal
+    } else {
+      _sdkPromise = _dynamicImport<OpencodeSdk>('@opencode-ai/sdk') // CI-allow-literal
+    }
   }
   return _sdkPromise
 }
@@ -108,16 +123,30 @@ export class OpencodeAgentAdapter implements AgentAdapter {
       throw new Error(`Invalid model id ${args.model} — expected <provider>/<model>`)
     }
 
-    // Create session
-    const session = await (this._client as any).session.create({})
-    this._sessionId = session.id
+    // Create session. SDK 1.14+ wraps the response in `{ data, request, response }`
+    // so the session ID is at `result.data.id`, not `result.id`.
+    const sessionResult = await (this._client as any).session.create({})
+    const sessionId = sessionResult?.data?.id ?? sessionResult?.id
+    if (!sessionId) throw new Error('session.create() did not return a session id')
+    this._sessionId = sessionId
 
-    // Open the event stream BEFORE issuing the prompt to avoid missing early events.
-    const eventStream = (this._client as any).events()
+    // Open the event stream and immediately prime the async iterator to force
+    // the underlying SSE HTTP GET to connect BEFORE the prompt fires.
+    // Without priming, `createSseClient` returns a lazy generator whose `fetch()`
+    // only runs on the first `next()` call — which is too late when `promptAsync`
+    // resolves quickly and the server emits `session.idle` in the gap.
+    const { stream: eventStream } = await (this._client as any).event.subscribe()
+    const _it = (eventStream as AsyncIterable<any>)[Symbol.asyncIterator]()
+    // Kick off SSE GET now, before the prompt fires. Attach a no-op handler
+    // so the floating promise can't trigger an unhandled rejection if the
+    // SSE fetch errors before we await it. We re-throw on the awaited path
+    // below, which is wrapped in try/catch.
+    const _firstEvtPromise = _it.next()
+    _firstEvtPromise.catch(() => { /* awaited below; rejection surfaced there */ })
 
-    // Fire prompt asynchronously
+    // Fire prompt asynchronously — SSE is already connected
     await (this._client as any).session.promptAsync({
-      path: { id: session.id },
+      path: { id: sessionId },
       body: {
         model: { providerID, modelID },
         agent: 'build',
@@ -125,11 +154,29 @@ export class OpencodeAgentAdapter implements AgentAdapter {
       },
     })
 
-    for await (const evt of eventStream) {
-      const out = translateEvent(evt, session.id)
-      if (!out) continue
-      yield out
-      if (out.type === 'done' || out.type === 'error') return
+    // Yield first event (from primed iterator), then drain the rest. If the
+    // SSE GET rejected during the prompt window, surface it as an `error`
+    // event instead of throwing out of the generator.
+    let cur: IteratorResult<any>
+    try {
+      cur = await _firstEvtPromise
+    } catch (err) {
+      yield {
+        type: 'error',
+        kind: 'unknown',
+        message: err instanceof Error ? err.message : String(err),
+        retryable: true,
+      }
+      return
+    }
+    while (!cur.done) {
+      const evt = cur.value
+      const out = translateEvent(evt, sessionId)
+      if (out) {
+        yield out
+        if (out.type === 'done' || out.type === 'error') return
+      }
+      cur = await _it.next()
     }
   }
 
@@ -171,7 +218,12 @@ export function translateEvent(evt: any, sessionId: string): AgentEvent | null {
     case 'session.error': return {
       type: 'error',
       kind: 'unknown',
-      message: String(evt.properties?.error?.message ?? 'unknown error'),
+      // SDK error shape: { name, data: { message } } — fall back to top-level .message
+      message: String(
+        evt.properties?.error?.data?.message ??
+        evt.properties?.error?.message ??
+        'unknown error'
+      ),
       retryable: false,
     }
     default: return null

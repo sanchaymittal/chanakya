@@ -65,7 +65,17 @@ export class GeminiAgentAdapter implements AgentAdapter {
       )
     }
 
+    // sessionId is required: Config.promptId proxies to _sessionId, and
+    // ChatRecordingService.initialize → sanitizeFilenamePart(undefined)
+    // crashes during GeminiClient.startChat without it.
+    const sessionId =
+      (args as { sessionId?: string }).sessionId ??
+      (typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `chanakya-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`)
+
     const config = new sdk.Config({
+      sessionId,
       targetDir: args.sandboxRoot,
       model: args.model,
       mcpEnabled: args.mcpServerUrl != null,
@@ -77,6 +87,17 @@ export class GeminiAgentAdapter implements AgentAdapter {
     } as any)
 
     await config.initialize()
+
+    // Config.initialize() does NOT bind an auth method or create the
+    // ContentGenerator. Without this, GeminiClient.generateContent throws
+    // "Content generator not initialized". Resolve auth from env (honoring
+    // GOOGLE_GENAI_USE_GCA / GEMINI_API_KEY / GOOGLE_GENAI_USE_VERTEXAI) and
+    // fall back to LOGIN_WITH_GOOGLE so the adapter works on Pro OAuth out
+    // of the box. API key, if present, is forwarded as the second arg.
+    type AuthTypeStr = (typeof sdk.AuthType)[keyof typeof sdk.AuthType]
+    const detected = (sdk as { getAuthTypeFromEnv?: () => AuthTypeStr | undefined }).getAuthTypeFromEnv?.()
+    const authType: AuthTypeStr = detected ?? sdk.AuthType.LOGIN_WITH_GOOGLE
+    await config.refreshAuth(authType, process.env.GEMINI_API_KEY)
 
     const protocol = new sdk.LegacyAgentProtocol({ config })
     const session = new sdk.AgentSession(protocol)

@@ -95,7 +95,15 @@ export class ChanakayMCPServer {
       }
 
       await transport.handleRequest(req, res, parsedBody)
-    } else if ((req.method === 'GET' || req.method === 'DELETE') && url === '/mcp') {
+    } else if (req.method === 'GET' && url === '/mcp') {
+      // Per MCP spec: GET /mcp opens an SSE stream for server→client notifications.
+      // Chanakya is request/response only — no server-pushed notifications — so
+      // we return 405. Per @modelcontextprotocol/sdk client (streamableHttp.js:101-103),
+      // 405 is the documented "no SSE here, carry on" signal; any other code
+      // (incl. 404) throws StreamableHTTPError and breaks dispatch.
+      res.writeHead(405)
+      res.end('Method Not Allowed: SSE stream not supported')
+    } else if (req.method === 'DELETE' && url === '/mcp') {
       const transport = sessionId ? this._transports.get(sessionId) : undefined
       if (!transport) {
         res.writeHead(404)
@@ -103,7 +111,7 @@ export class ChanakayMCPServer {
         return
       }
       await transport.handleRequest(req, res, undefined)
-      if (req.method === 'DELETE' && sessionId) this._transports.delete(sessionId)
+      if (sessionId) this._transports.delete(sessionId)
     } else {
       res.writeHead(404)
       res.end('Not found')
@@ -116,7 +124,9 @@ export class ChanakayMCPServer {
       this._httpServer.once('error', reject)
     })
     const { port } = this._httpServer.address() as AddressInfo
-    return { port, url: `http://127.0.0.1:${port}` }
+    // Include the `/mcp` path so SDK clients (Gemini SDK adapter et al.) POST
+    // to the actual handler — POSTs to `/` return 404 (see _handleRequest).
+    return { port, url: `http://127.0.0.1:${port}/mcp` }
   }
 
   async stop(): Promise<void> {

@@ -27,20 +27,17 @@ declare module '@sanchaymittal/antigravity-cli/src/agent' { // CI-allow-literal
 }
 
 declare module '@sanchaymittal/antigravity-cli/src/sidecar/discovery' { // CI-allow-literal
-  export function discoverSidecar(opts?: { force?: boolean }): Promise<{
-    port: number
-    csrfToken: string
-    certPath: string | null
-    timestamp: number
-  }>
-  export const SIDECAR_BINARY_NAMES: readonly string[]
+  /** ctx is a mutable cache bag: { sidecarInfo, sidecarInfoTimestamp, SIDECAR_CACHE_TTL }. Returns null when sidecar not found. */
+  export function discoverSidecar(ctx: Record<string, unknown>): Promise<Record<string, unknown> | null>
+  export const SIDECAR_BINARY_NAMES: Record<string, readonly string[]>
 }
 
 declare module '@sanchaymittal/antigravity-cli/src/sidecar/usage' { // CI-allow-literal
-  export function snapshotUsage(): Promise<Record<string, unknown>>
-  export function diffUsage(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown>
+  /** snapshotUsage is synchronous — returns a plain object, NOT a Promise. */
+  export function snapshotUsage(): Record<string, unknown>
+  export function diffUsage(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown> | null
   export function persistRunUsage(diff: Record<string, unknown>): Promise<void>
-  export function loadHistory(): Promise<Array<Record<string, unknown>>>
+  export function loadHistory(): Array<Record<string, unknown>>
 }
 
 declare module '@sanchaymittal/antigravity-cli/src/mcp/client' { // CI-allow-literal
