@@ -3,11 +3,11 @@
  * score (agent, model) tuples without ambiguity.
  *
  * Format: `<adapter-name>:<provider>/<model>` for tier-A / tier-B; `<adapter-name>:<model>` for legacy.
- *   Examples:
- *     opencode:anthropic/claude-sonnet-4-5
- *     codex:gpt-5
- *     gemini:gemini-3.1-pro-preview
- *     antigravity:antigravity-claude-sonnet-4-6
+ *   Examples (CI-allow-literal — illustrative only):
+ *     opencode:anthropic/claude-sonnet-4-5  (CI-allow-literal)
+ *     codex:gpt-5                            (CI-allow-literal)
+ *     gemini:gemini-3.1-pro-preview          (CI-allow-literal)
+ *     antigravity:antigravity-claude-sonnet-4-6 (CI-allow-literal)
  */
 export type ModelId = string
 
