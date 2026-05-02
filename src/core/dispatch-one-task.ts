@@ -286,6 +286,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         let summary = ''
         let hasDone = false
         let failureMsg: string | undefined
+        const usage = { input: 0, output: 0, cached: 0 }
 
         try {
           for await (const evt of adapter.start({
@@ -298,7 +299,12 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
             lastActivity = Date.now()
             if (evt.type === 'tool_call') session.append('tool_call', { name: evt.name, args: evt.args })
             if (evt.type === 'tool_result') session.append('tool_result', { callId: evt.callId, result: evt.result })
-            if (evt.type === 'usage') session.append('usage', { input: evt.inputTokens, output: evt.outputTokens, cached: evt.cachedTokens })
+            if (evt.type === 'usage') {
+              session.append('usage', { input: evt.inputTokens, output: evt.outputTokens, cached: evt.cachedTokens })
+              usage.input += evt.inputTokens
+              usage.output += evt.outputTokens
+              usage.cached += evt.cachedTokens
+            }
             if (evt.type === 'done') { summary = evt.summary; hasDone = true }
             if (evt.type === 'error') {
               failureMsg = `${evt.kind}: ${evt.message}`
@@ -307,6 +313,15 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
           }
         } finally {
           clearInterval(idleTimer)
+          // Track B: Persist accumulated tokens to SQLite on terminal done/error
+          if (usage.input > 0 || usage.output > 0) {
+            const { insertTokenUsage } = await import('../memory/sqlite')
+            insertTokenUsage(runId, taskId, `sdk:${agentType}`, {
+              input_tokens: usage.input,
+              output_tokens: usage.output,
+              cached_tokens: usage.cached,
+            })
+          }
         }
 
         const diff = await sandbox.diffSinceBase().catch(() => '')
