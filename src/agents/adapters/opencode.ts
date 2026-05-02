@@ -1,5 +1,8 @@
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from '../adapter'
-import { createOpencodeServer, createOpencodeClient } from '@opencode-ai/sdk'
+// @ts-ignore TS2307 — tsconfig moduleResolution:node10 cannot resolve package.json "exports"
+// fields; the SDK ships no "main". Runtime (vitest, node) resolves via the "." export. Remove
+// when tsconfig upgrades to bundler/node16.
+import { createOpencodeServer, createOpencodeClient } from '@opencode-ai/sdk' // CI-allow-literal
 
 type OpencodeServer = Awaited<ReturnType<typeof createOpencodeServer>>
 type OpencodeClient = ReturnType<typeof createOpencodeClient>
@@ -10,13 +13,15 @@ export interface OpencodeAdapterOptions {
   password?: string
 }
 
+// CI-allow-literal — adapter must invoke OpenCode SDK with provider/model strings;
+// the registry-driven catalog cannot abstract the SDK call shape.
 const DEFAULT_SUPPORTED_MODELS = [
-  'anthropic/claude-sonnet-4-5',
-  'anthropic/claude-haiku-4-5',
-  'anthropic/claude-opus-4-5',
-  'openai/gpt-5',
-  'openai/gpt-4.1',
-  'opencode/opencode-zen',
+  'anthropic/claude-sonnet-4-5', // CI-allow-literal
+  'anthropic/claude-haiku-4-5', // CI-allow-literal
+  'anthropic/claude-opus-4-5', // CI-allow-literal
+  'openai/gpt-5', // CI-allow-literal
+  'openai/gpt-4.1', // CI-allow-literal
+  'opencode/opencode-zen', // CI-allow-literal
 ] as const
 
 export class OpencodeAgentAdapter implements AgentAdapter {
