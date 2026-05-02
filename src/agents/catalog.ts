@@ -1,5 +1,4 @@
 import type { CodingAgent } from './index'
-import { ClaudeAgent } from './claude-agent'
 import { selectModel } from './select'
 import type { BenchProvider } from '../bench/types'
 
@@ -117,21 +116,17 @@ export function listAgents(): AgentName[] {
   return AGENT_CATALOG.map((entry) => entry.name)
 }
 
-function _makeAgent(name: AgentName, model?: string): CodingAgent {
-  switch (name) {
-    case 'claude-code':
-      return new ClaudeAgent(model)
-    case 'gemini':
-    case 'antigravity':
-    case 'opencode':
-      // P41-r9 sunset Phase 3: CLI subprocess wrap removed for SDK-validated
-      // agents. Operators wanting CLI fallback must run an older chanakya
-      // version. SDK adapter is the only execution path.
-      throw new Error(
-        `CLI tier removed for "${name}" — use the SDK adapter (default since P41-r8). ` +
-        `If you need the legacy CLI subprocess wrap, pin chanakya@<P41-r9.`
-      )
-  }
+function _makeAgent(_name: AgentName, _model?: string): CodingAgent {
+  // P41-r10 sunset Phase 4: CLI subprocess wrap removed for ALL agents — every
+  // catalog entry now has an SDK adapter and `defaultTier:'sdk'`. The selectAgent
+  // → _makeAgent path remains in the source for backward-compatibility test
+  // hooks, but reaching it at runtime is a programming error: callers must
+  // route through the SDK branch in `src/core/dispatch-one-task.ts`. Operators
+  // who need the legacy CLI subprocess wrap should pin chanakya@<P41-r10.
+  throw new Error(
+    `CLI tier fully removed in P41-r10 (Phase 4 sunset). All agents now use the ` +
+    `SDK adapter exclusively. Pin chanakya@<P41-r10 for the legacy CLI subprocess wrap.`
+  )
 }
 
 export async function selectAgent(
