@@ -61,6 +61,7 @@ program
   .option('--max-input-price <n>', 'Reject models above this $/M input tokens', parseFiniteFloat('--max-input-price'))
   .option('--max-output-price <n>', 'Reject models above this $/M output tokens', parseFiniteFloat('--max-output-price'))
   .option('-q, --quiet', 'suppress live event tail (default: off when stdout is TTY)')
+  .option('--adapter-tier <tier>', 'Adapter tier: "cli" (current subprocess wrap) or "sdk" (in-process via SDK). Default: cli.', 'cli')
   .action(async (intent: string, opts: {
     skipReview: boolean
     agent?: AgentName | 'auto'
@@ -70,6 +71,7 @@ program
     maxInputPrice?: number
     maxOutputPrice?: number
     quiet?: boolean
+    adapterTier?: 'cli' | 'sdk'
   }) => {
     await preflight()
     if (intent === 'resume') {
