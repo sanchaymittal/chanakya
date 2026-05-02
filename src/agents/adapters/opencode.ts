@@ -137,7 +137,12 @@ export class OpencodeAgentAdapter implements AgentAdapter {
     // resolves quickly and the server emits `session.idle` in the gap.
     const { stream: eventStream } = await (this._client as any).event.subscribe()
     const _it = (eventStream as AsyncIterable<any>)[Symbol.asyncIterator]()
-    const _firstEvtPromise = _it.next()  // kick off SSE GET now, before prompt
+    // Kick off SSE GET now, before the prompt fires. Attach a no-op handler
+    // so the floating promise can't trigger an unhandled rejection if the
+    // SSE fetch errors before we await it. We re-throw on the awaited path
+    // below, which is wrapped in try/catch.
+    const _firstEvtPromise = _it.next()
+    _firstEvtPromise.catch(() => { /* awaited below; rejection surfaced there */ })
 
     // Fire prompt asynchronously — SSE is already connected
     await (this._client as any).session.promptAsync({
@@ -149,8 +154,21 @@ export class OpencodeAgentAdapter implements AgentAdapter {
       },
     })
 
-    // Yield first event (from primed iterator), then drain the rest
-    let cur = await _firstEvtPromise
+    // Yield first event (from primed iterator), then drain the rest. If the
+    // SSE GET rejected during the prompt window, surface it as an `error`
+    // event instead of throwing out of the generator.
+    let cur: IteratorResult<any>
+    try {
+      cur = await _firstEvtPromise
+    } catch (err) {
+      yield {
+        type: 'error',
+        kind: 'unknown',
+        message: err instanceof Error ? err.message : String(err),
+        retryable: true,
+      }
+      return
+    }
     while (!cur.done) {
       const evt = cur.value
       const out = translateEvent(evt, sessionId)

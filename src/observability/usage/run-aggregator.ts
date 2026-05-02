@@ -67,11 +67,16 @@ const TERMINAL_TYPES = new Set([
   'task:failed',
   'salvage:skipped',
   'run_complete',
+  // SDK-tier adapter errors close the attempt before the next retry.
+  // Without this, attempts that hit `agent_error` and fall through to a
+  // retry close as `outcome:'unknown'` instead of `'task_failed'`.
+  'agent_error',
 ])
 
 function classifyOutcome(type: string): AgentOutcome {
   if (type === 'task_complete') return 'task_complete'
   if (type === 'task_failed' || type === 'task:failed') return 'task_failed'
+  if (type === 'agent_error') return 'task_failed'
   if (type === 'salvage:skipped') return 'salvage_skipped'
   return 'unknown'
 }
