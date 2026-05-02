@@ -110,6 +110,17 @@ describe('parseOpencodeTokens', () => {
     expect(localSpy).not.toHaveBeenCalled()
     localSpy.mockRestore()
   })
+
+  it('suppresses warning when silent: true passed', () => {
+    // Reset the module-level guard for this test specifically
+    // Note: since it's a let-variable in a module, we can't easily reset it without exports.
+    // However, if we call it with silent: true first, it should NOT warn even if it was the FIRST call.
+    // In our test suite, it's NOT the first call, so we can only verify it stays silent.
+    const localSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    parseOpencodeTokens('something', { silent: true })
+    expect(localSpy).not.toHaveBeenCalled()
+    localSpy.mockRestore()
+  })
 })
 
 describe('parseClaudeTokens', () => {

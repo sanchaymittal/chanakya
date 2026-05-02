@@ -10,7 +10,7 @@ describe('makeReportTokens tool', () => {
     closeDb()
   })
 
-  it('makeReportTokens is a no-op for SQLite (W3.3: DERIVE-ON-READ)', async () => {
+  it('makeReportTokens persists tokens to SQLite', async () => {
     createRun(runId, 'test run')
     const tool = makeReportTokens(runId)
 
@@ -22,11 +22,14 @@ describe('makeReportTokens tool', () => {
     expect(JSON.parse(result)).toEqual({ ok: true })
 
     const rows = getRunTokenDetail(runId)
-    // W3.3: should be empty as we no longer persist to SQLite
-    expect(rows).toHaveLength(0)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].input_tokens).toBe(5000)
+    expect(rows[0].output_tokens).toBe(1200)
+    expect(rows[0].cached_tokens).toBe(300)
+    expect(rows[0].source).toBe('harness')
   })
 
-  it('does not insert rows even when multiple calls (W3.3: DERIVE-ON-READ)', async () => {
+  it('inserts multiple rows when called multiple times', async () => {
     const runId2 = uuidv4()
     createRun(runId2, 'test run 2')
     const tool = makeReportTokens(runId2)
@@ -35,8 +38,14 @@ describe('makeReportTokens tool', () => {
       { input_tokens: 100, output_tokens: 50 },
       { sandboxRoot: '/tmp', session: {} as never }
     )
+    await tool(
+      { input_tokens: 200, output_tokens: 100 },
+      { sandboxRoot: '/tmp', session: {} as never }
+    )
 
     const rows = getRunTokenDetail(runId2)
-    expect(rows).toHaveLength(0)
+    expect(rows).toHaveLength(2)
+    expect(rows[0].input_tokens).toBe(100)
+    expect(rows[1].input_tokens).toBe(200)
   })
 })
