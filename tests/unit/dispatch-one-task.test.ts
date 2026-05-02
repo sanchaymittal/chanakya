@@ -371,4 +371,54 @@ describe('dispatchOneTask --adapter-tier=sdk routing', () => {
     expect(harness.run).not.toHaveBeenCalled()
     expect(result.status).toBe('success')
   })
+
+  it('passes chanakya MCP server URL into adapter.start', async () => {
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'done', summary: '' }
+    })
+    const mockAdapter = {
+      name: 'opencode',
+      supportedModels: () => ['x/y'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+    const fakeMcpStart = vi.fn(async () => ({ url: 'http://127.0.0.1:54321/mcp' }))
+    const fakeMcpStop = vi.fn(async () => {})
+    const fakeMcpServer = { start: fakeMcpStart, stop: fakeMcpStop }
+
+    await dispatchOneTask({
+      runId: 'r2',
+      taskId: 't2',
+      name: 'smoke',
+      intent: 'x',
+      agentType: 'opencode',
+      baseBranch: 'main',
+      adapterTier: 'sdk',
+      publishMode: 'none',
+      _adapterFactory: () => mockAdapter,
+      _mcpServerFactory: () => fakeMcpServer,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox',
+        branch: 'feat/x',
+        diffSinceBase: async () => '',
+        remove: async () => {},
+        push: async () => {},
+        createPR: async () => '',
+        commitAll: async () => {},
+        commitAllowlisted: () => {},
+        hasCommitsBeyondBase: () => false,
+        hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/x',
+        remoteBranchUrl: () => null,
+      })) as any,
+    })
+
+    expect(fakeMcpStart).toHaveBeenCalled()
+    expect(adapterStart).toHaveBeenCalledWith(expect.objectContaining({
+      mcpServerUrl: 'http://127.0.0.1:54321/mcp',
+    }))
+    // MCP server should be stopped after adapter finishes
+    expect(fakeMcpStop).toHaveBeenCalled()
+  })
 })
