@@ -20,9 +20,15 @@ class EventQueue {
 
   push(e: AgentEvent): void {
     if (this._ended) return
-    this._events.push(e)
     const w = this._waiters.shift()
-    if (w) w(e)
+    if (w) {
+      // Hand directly to waiter; do NOT also buffer in _events. If we did both, drain()
+      // would yield the event once via the resolved waiter and again on the next loop
+      // iteration that finds it in _events — duplicate-yield bug flagged in PR #314 review.
+      w(e)
+    } else {
+      this._events.push(e)
+    }
   }
 
   end(terminal?: AgentEvent): void {
@@ -70,6 +76,9 @@ export class AntigravityAgentAdapter implements AgentAdapter {
 
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
     this._cancelled = false
+    // Honor caller-supplied AbortSignal for interface parity with Codex / OpenCode adapters.
+    // The chanakya idle watchdog aborts via signal, not via adapter.cancel().
+    args.signal?.addEventListener('abort', () => { this._cancelled = true })
     await this._writeMcpConfig(args.sandboxRoot, args.mcpServerUrl)
 
     let mcpData: { tools: any[]; clients: Map<string, unknown> } | null = null
