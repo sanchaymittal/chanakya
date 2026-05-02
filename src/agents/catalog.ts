@@ -1,8 +1,5 @@
 import type { CodingAgent } from './index'
-import { GeminiAgent } from './gemini-agent'
 import { ClaudeAgent } from './claude-agent'
-import { AntigravityCliAgent } from './antigravity-cli-agent'
-import { OpencodeAgent } from './opencode-agent'
 import { selectModel } from './select'
 import type { BenchProvider } from '../bench/types'
 
@@ -122,10 +119,18 @@ export function listAgents(): AgentName[] {
 
 function _makeAgent(name: AgentName, model?: string): CodingAgent {
   switch (name) {
-    case 'gemini': return new GeminiAgent(model)
-    case 'claude-code': return new ClaudeAgent(model)
-    case 'antigravity': return new AntigravityCliAgent(model)
-    case 'opencode': return new OpencodeAgent(model)
+    case 'claude-code':
+      return new ClaudeAgent(model)
+    case 'gemini':
+    case 'antigravity':
+    case 'opencode':
+      // P41-r9 sunset Phase 3: CLI subprocess wrap removed for SDK-validated
+      // agents. Operators wanting CLI fallback must run an older chanakya
+      // version. SDK adapter is the only execution path.
+      throw new Error(
+        `CLI tier removed for "${name}" — use the SDK adapter (default since P41-r8). ` +
+        `If you need the legacy CLI subprocess wrap, pin chanakya@<P41-r9.`
+      )
   }
 }
 
