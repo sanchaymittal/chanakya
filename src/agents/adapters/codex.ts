@@ -8,13 +8,22 @@ import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from
 // The fix is to evade the compiler with a `Function`-constructed dynamic
 // import: the body is a string, so TS leaves `import()` intact as native ESM.
 // CI-allow-literal
+// Under vitest the Function-trick bypasses the module mocker and Node's
+// vm-context throws ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING; route through the
+// tsc-compiled `require()` path (intercepted by `vi.mock(...)`) instead.
+// Production stays on the Function trick.
 const _dynamicImport = new Function('m', 'return import(m)') as <T>(m: string) => Promise<T>
 // @ts-ignore TS2307 — moduleResolution:node10 cannot resolve ESM "exports"; remove on tsconfig upgrade
 type CodexSdk = typeof import('@openai/codex-sdk') // CI-allow-literal
 let _sdkPromise: Promise<CodexSdk> | null = null
 function loadSdk(): Promise<CodexSdk> {
   if (!_sdkPromise) {
-    _sdkPromise = _dynamicImport<CodexSdk>('@openai/codex-sdk') // CI-allow-literal
+    if (typeof process !== 'undefined' && process.env.VITEST) {
+      // @ts-ignore TS2307 — see note above
+      _sdkPromise = import('@openai/codex-sdk') as Promise<CodexSdk> // CI-allow-literal
+    } else {
+      _sdkPromise = _dynamicImport<CodexSdk>('@openai/codex-sdk') // CI-allow-literal
+    }
   }
   return _sdkPromise
 }

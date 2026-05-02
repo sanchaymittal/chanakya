@@ -6,15 +6,26 @@ import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from
 //   `Promise.resolve().then(() => __importStar(require('@opencode-ai/sdk')))` // CI-allow-literal
 // which is still CJS `require()` and Node throws ERR_PACKAGE_PATH_NOT_EXPORTED.
 // The fix is to evade the compiler with a `Function`-constructed dynamic
-// import: the body is a string, so TS leaves `import()` intact as native ESM.
+// import — body is a string so TS leaves `import()` intact as native ESM.
 // CI-allow-literal
+//
+// Under vitest, however, the Function-trick bypasses vitest's module mocker
+// and Node's vm-context throws `ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING`. So
+// we detect vitest and route through the tsc-compiled `require()` path —
+// which IS intercepted by vitest's `vi.mock(...)`. Production stays on the
+// Function trick.
 const _dynamicImport = new Function('m', 'return import(m)') as <T>(m: string) => Promise<T>
 // @ts-ignore TS2307 — moduleResolution:node10 cannot resolve "exports"; remove on tsconfig upgrade
 type OpencodeSdk = typeof import('@opencode-ai/sdk') // CI-allow-literal
 let _sdkPromise: Promise<OpencodeSdk> | null = null
 function loadSdk(): Promise<OpencodeSdk> {
   if (!_sdkPromise) {
-    _sdkPromise = _dynamicImport<OpencodeSdk>('@opencode-ai/sdk') // CI-allow-literal
+    if (typeof process !== 'undefined' && process.env.VITEST) {
+      // @ts-ignore TS2307 — see note above
+      _sdkPromise = import('@opencode-ai/sdk') as Promise<OpencodeSdk> // CI-allow-literal
+    } else {
+      _sdkPromise = _dynamicImport<OpencodeSdk>('@opencode-ai/sdk') // CI-allow-literal
+    }
   }
   return _sdkPromise
 }
