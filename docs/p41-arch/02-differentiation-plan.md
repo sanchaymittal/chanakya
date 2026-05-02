@@ -53,9 +53,10 @@ Each closure is in the plan below. Closing all six puts chanakya at parity with 
 **Deliverables:**
 1. `src/agents/adapter.ts` — `AgentAdapter` interface + `AgentEvent` schema + `QuotaState` + `ModelId`. Spec doc at `docs/p41-arch/01-agent-adapter-interface.md` (forthcoming).
 2. `src/agents/adapters/claude-sdk.ts` — implements `AgentAdapter` via `@anthropic-ai/claude-agent-sdk`. Drop-in for current `claude-code.ts` CLI wrap, behind `--adapter-tier=sdk` flag.
-3. `src/agents/adapters/antigravity-module.ts` — implements `AgentAdapter` via `require('@sanchaymittal/antigravity-cli/src/agent')` + sidecar usage exports. Drop-in for current `antigravity.ts` CLI wrap.
+3. `src/agents/adapters/index.ts` — registry for `AgentAdapter` implementations.
 4. `src/core/dispatch-one-task.ts` — branch on adapter tier; SDK tier path skips sandbox-snapshot-replay, uses adapter's native tool surface.
 5. `publishMode='none'` becomes default. PR opt-in via `--publish=pr` or `--mode=pr`. Branch: `feat/p41-r2-publish-mode-default-none`. Ships independently of (1)-(4).
+6. `src/agents/adapters/antigravity.ts` — Tier B-minus adapter via `@sanchaymittal/antigravity-cli` for the user's existing AG quota. Multi-model gateway (gemini-3-flash, gemini-3.1-pro-high/low, claude-sonnet-4-6, claude-opus-4-6-thinking, gpt-oss-120b — 1 quota / 6 models). Phase 4 candidate: vendored ConnectRPC client for true streaming.
 
 **Validation gate:** spike measures success rate, time-to-first-PR, structured event count for the same 10 dispatches under both old (CLI wrap) and new (SDK adapter) paths. Decision to roll out tier A as default is gated on the spike.
 
@@ -117,7 +118,7 @@ Measurement: each dispatch emits `AgentEvent` stream → SQLite `events` + JSONL
 
 ## 5. Non-goals
 
-- **Aider integration** — out of scope per user direction. Aider's mechanics (reflection loop, ChatSummary, cleaned-history transfer) are architectural inspirations applied across our adapters, not an Aider adapter.
+- **Aider integration** — out of scope per user direction. Aider's mechanics (reflection loop, ChatSummary, cleaned-history transfer) are architectural inspirations applied across our adapters, not an Aider integration.
 - **Replace LLM-provider abstraction with LiteLLM/Vercel SDK** — wrong layer. We abstract coding agents (each of which abstracts its own LLM). Adding LiteLLM under our agents would duplicate what they already do.
 - **Public hosted version** — chanakya remains the user's local dispatcher. Hosting is a separate product question.
 - **Replace Claude Code as a UI** — chanakya is a dispatcher, not a UI. Users keep their preferred coding agent as the harness; chanakya is invoked as MCP from inside it.
@@ -151,7 +152,7 @@ For users in (1)-(6), chanakya is materially better. For users with one subscrip
 2. **CLI surface for DAG dispatch.** Today CLI registers a single root task; multi-task DAG is only available via MCP `spawn_agents_parallel` or in-agent `register_task`. Should `chanakya run` accept multi-intent DAG specs (YAML / JSON)? Phase 3 candidate.
 3. **What does "best for task" mean operationally?** Bench scores are sparse and noisy. Phase 3 quota arbitrage routing depends on this. Consider: explicit user-facing intent classes (`refactor`, `review`, `debug`, `explain`, `test`, `arch`) each with a manual bench mapping until ZeroEval data improves.
 4. **AG.app teardown risk.** AG is a young product owned by Google. If AG.app is sunsetted, the AG adapter dies. Acceptable risk — chanakya gracefully degrades to other adapters via scorer's `availability` filter.
-5. **Codex CLI vs Codex SDK feature parity.** Spike will reveal. If SDK lags CLI, we have to either keep CLI wrap for Codex or accept reduced features.
+5. **`runAgent` API surface** — does the exported `runAgent` accept the params chanakya needs (intent, model, sandbox, MCP url, tool whitelist)? Audit before P41 Phase 1 deliverable (3) lands. See `docs/p41-arch/02-differentiation-plan.md` Phase 1.
 
 ## 9. First commit boundary
 
