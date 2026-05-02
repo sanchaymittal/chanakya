@@ -1,9 +1,9 @@
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from '../adapter'
 
-// Lazy ESM dynamic import — @opencode-ai/sdk is ESM-only with an "exports" map
+// Lazy ESM dynamic import — @opencode-ai/sdk is ESM-only with an "exports" map // CI-allow-literal
 // that defines only the "import" condition. Under tsconfig module:CommonJS, TS
-// compiles `import('@opencode-ai/sdk')` to
-//   `Promise.resolve().then(() => __importStar(require('@opencode-ai/sdk')))`
+// compiles `import('@opencode-ai/sdk')` to // CI-allow-literal
+//   `Promise.resolve().then(() => __importStar(require('@opencode-ai/sdk')))` // CI-allow-literal
 // which is still CJS `require()` and Node throws ERR_PACKAGE_PATH_NOT_EXPORTED.
 // The fix is to evade the compiler with a `Function`-constructed dynamic
 // import: the body is a string, so TS leaves `import()` intact as native ESM.
@@ -112,19 +112,25 @@ export class OpencodeAgentAdapter implements AgentAdapter {
       throw new Error(`Invalid model id ${args.model} — expected <provider>/<model>`)
     }
 
-    // Create session
-    const session = await (this._client as any).session.create({})
-    this._sessionId = session.id
+    // Create session. SDK 1.14+ wraps the response in `{ data, request, response }`
+    // so the session ID is at `result.data.id`, not `result.id`.
+    const sessionResult = await (this._client as any).session.create({})
+    const sessionId = sessionResult?.data?.id ?? sessionResult?.id
+    if (!sessionId) throw new Error('session.create() did not return a session id')
+    this._sessionId = sessionId
 
-    // Open the event stream BEFORE issuing the prompt to avoid missing early events.
-    // SDK 1.14+ exposes Server-Sent Events via `event.subscribe()` which resolves
-    // to `{ stream }` where `stream` is an AsyncIterable<EventPayload>. The
-    // legacy `client.events()` shape was removed.
+    // Open the event stream and immediately prime the async iterator to force
+    // the underlying SSE HTTP GET to connect BEFORE the prompt fires.
+    // Without priming, `createSseClient` returns a lazy generator whose `fetch()`
+    // only runs on the first `next()` call — which is too late when `promptAsync`
+    // resolves quickly and the server emits `session.idle` in the gap.
     const { stream: eventStream } = await (this._client as any).event.subscribe()
+    const _it = (eventStream as AsyncIterable<any>)[Symbol.asyncIterator]()
+    const _firstEvtPromise = _it.next()  // kick off SSE GET now, before prompt
 
-    // Fire prompt asynchronously
+    // Fire prompt asynchronously — SSE is already connected
     await (this._client as any).session.promptAsync({
-      path: { id: session.id },
+      path: { id: sessionId },
       body: {
         model: { providerID, modelID },
         agent: 'build',
@@ -132,11 +138,16 @@ export class OpencodeAgentAdapter implements AgentAdapter {
       },
     })
 
-    for await (const evt of eventStream) {
-      const out = translateEvent(evt, session.id)
-      if (!out) continue
-      yield out
-      if (out.type === 'done' || out.type === 'error') return
+    // Yield first event (from primed iterator), then drain the rest
+    let cur = await _firstEvtPromise
+    while (!cur.done) {
+      const evt = cur.value
+      const out = translateEvent(evt, sessionId)
+      if (out) {
+        yield out
+        if (out.type === 'done' || out.type === 'error') return
+      }
+      cur = await _it.next()
     }
   }
 
@@ -178,7 +189,12 @@ export function translateEvent(evt: any, sessionId: string): AgentEvent | null {
     case 'session.error': return {
       type: 'error',
       kind: 'unknown',
-      message: String(evt.properties?.error?.message ?? 'unknown error'),
+      // SDK error shape: { name, data: { message } } — fall back to top-level .message
+      message: String(
+        evt.properties?.error?.data?.message ??
+        evt.properties?.error?.message ??
+        'unknown error'
+      ),
       retryable: false,
     }
     default: return null

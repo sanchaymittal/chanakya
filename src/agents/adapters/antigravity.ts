@@ -92,10 +92,12 @@ export class AntigravityAgentAdapter implements AgentAdapter {
     let usageBefore: Record<string, unknown> | null = null
 
     try {
-      const sidecarInfo = await discoverSidecar()
-      usageBefore = await snapshotUsage().catch(() => null)
-
-      const ctx: any = { sidecarInfo, sidecarInfoTimestamp: Date.now(), SIDECAR_CACHE_TTL: 60_000 }
+      // discoverSidecar(ctx) reads ctx.sidecarInfo for cache-hit check on entry;
+      // create the ctx shell first (sidecarInfo=undefined → cache miss → fresh probe).
+      const ctx: any = { sidecarInfo: undefined, sidecarInfoTimestamp: 0, SIDECAR_CACHE_TTL: 60_000 }
+      const sidecarInfo = await discoverSidecar(ctx)
+      // snapshotUsage() is synchronous (returns a plain object, not a Promise).
+      try { usageBefore = snapshotUsage() } catch { usageBefore = null }
       mcpData = await initMcpServers({ cwd: args.sandboxRoot })
 
       const modelKey = args.model || DEFAULT_MODEL_KEY
@@ -154,7 +156,7 @@ export class AntigravityAgentAdapter implements AgentAdapter {
       // Usage diff after run
       if (usageBefore) {
         try {
-          const usageAfter = await snapshotUsage()
+          const usageAfter = snapshotUsage()
           const dd = diffUsage(usageBefore, usageAfter) as Record<string, unknown>
           // Note: AG usage tokens could be surfaced here if we had a way to emit events after drain.
           // For now, we follow the plan and let it settle.

@@ -58,30 +58,39 @@ describe('OpencodeAgentAdapter lifecycle', () => {
 describe('OpencodeAgentAdapter.start', () => {
   it('creates a session and emits a thought event', async () => {
     const sessionId = 'sess-123'
-    const sdk = await import('@opencode-ai/sdk')
-    ;(sdk.createOpencodeClient as any).mockReturnValue({
+    // SDK 1.14+ wraps session.create response in { data: { id } }
+    // and exposes events via event.subscribe() → { stream: AsyncIterable }
+    const eventsToYield = [
+      {
+        type: 'message.part.updated',
+        properties: {
+          sessionID: sessionId,
+          messageID: 'msg-1',
+          part: { type: 'reasoning', text: 'planning the change' },
+        },
+      },
+      {
+        type: 'session.idle',
+        properties: { sessionID: sessionId },
+      },
+    ]
+    const mockClient = {
       session: {
-        create: vi.fn(async () => ({ id: sessionId })),
+        create: vi.fn(async () => ({ data: { id: sessionId } })),
         promptAsync: vi.fn(async () => ({})),
       },
-      // Stub event source as an async iterable of one OpenCode event
-      events: vi.fn(async function* () {
-        yield {
-          type: 'message.part.updated',
-          properties: {
-            sessionID: sessionId,
-            messageID: 'msg-1',
-            part: { type: 'reasoning', text: 'planning the change' },
-          },
-        }
-        yield {
-          type: 'session.idle',
-          properties: { sessionID: sessionId },
-        }
-      }),
-    })
-
+      event: {
+        subscribe: vi.fn(async () => ({
+          stream: (async function* () { yield* eventsToYield })(),
+        })),
+      },
+    }
+    // Bypass _boot() by injecting the mock client and a fake server directly.
+    // This avoids the `new Function('m', 'return import(m)')` path which vitest
+    // VM sandbox rejects with "A dynamic import callback was not specified."
     const a = new OpencodeAgentAdapter({ port: 14096 })
+    ;(a as any)._client = mockClient
+    ;(a as any)._server = { url: 'http://127.0.0.1:14096', close: vi.fn(async () => {}) }
     const events: any[] = []
     for await (const e of a.start({
       intent: 'add hello.ts',

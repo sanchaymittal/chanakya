@@ -328,6 +328,15 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
             if (evt.type === 'done') { summary = evt.summary; hasDone = true }
             if (evt.type === 'error') {
               failureMsg = `${evt.kind}: ${evt.message}`
+              // Surface the adapter error to the events JSONL so operators
+              // can see WHY a run failed without resorting to direct SDK
+              // probes. Without this, a silent `state:failed` is the only
+              // signal — opaque and undebuggable.
+              session.append('agent_error', {
+                kind: evt.kind,
+                message: evt.message,
+                retryable: evt.retryable,
+              })
               break
             }
           }

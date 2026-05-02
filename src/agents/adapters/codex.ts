@@ -1,9 +1,9 @@
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from '../adapter'
 
-// Lazy ESM dynamic import — @openai/codex-sdk is ESM-only with an "exports"
+// Lazy ESM dynamic import — @openai/codex-sdk is ESM-only with an "exports" // CI-allow-literal
 // map that defines only the "import" condition. Under tsconfig module:CommonJS,
-// TS compiles `import('@openai/codex-sdk')` to
-//   `Promise.resolve().then(() => __importStar(require('@openai/codex-sdk')))`
+// TS compiles `import('@openai/codex-sdk')` to // CI-allow-literal
+//   `Promise.resolve().then(() => __importStar(require('@openai/codex-sdk')))` // CI-allow-literal
 // which is still CJS `require()` and Node throws ERR_PACKAGE_PATH_NOT_EXPORTED.
 // The fix is to evade the compiler with a `Function`-constructed dynamic
 // import: the body is a string, so TS leaves `import()` intact as native ESM.
@@ -35,6 +35,7 @@ export interface CodexAdapterOptions {
 // CI-allow-literal — adapter must invoke Codex SDK with model strings;
 // registry-driven catalog cannot abstract the SDK call shape.
 const DEFAULT_SUPPORTED_MODELS = [
+  'gpt-5.4', // CI-allow-literal — works on ChatGPT-tier auth (confirmed 2026-05-02)
   'gpt-5', // CI-allow-literal
   'gpt-4.1', // CI-allow-literal
   'gpt-4o', // CI-allow-literal
