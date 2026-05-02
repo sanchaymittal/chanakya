@@ -1,16 +1,20 @@
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from '../adapter'
 
-// Lazy ESM dynamic import — the OpenAI Codex SDK package is ESM-only with no "main" field. CI-allow-literal
-// The project's tsconfig module:CommonJS compiles static `import` to `require()`,
-// which Node rejects with ERR_PACKAGE_PATH_NOT_EXPORTED. Dynamic import() is preserved
-// as ESM at compile time and resolves at runtime. CI-allow-literal
+// Lazy ESM dynamic import — @openai/codex-sdk is ESM-only with an "exports"
+// map that defines only the "import" condition. Under tsconfig module:CommonJS,
+// TS compiles `import('@openai/codex-sdk')` to
+//   `Promise.resolve().then(() => __importStar(require('@openai/codex-sdk')))`
+// which is still CJS `require()` and Node throws ERR_PACKAGE_PATH_NOT_EXPORTED.
+// The fix is to evade the compiler with a `Function`-constructed dynamic
+// import: the body is a string, so TS leaves `import()` intact as native ESM.
+// CI-allow-literal
+const _dynamicImport = new Function('m', 'return import(m)') as <T>(m: string) => Promise<T>
 // @ts-ignore TS2307 — moduleResolution:node10 cannot resolve ESM "exports"; remove on tsconfig upgrade
 type CodexSdk = typeof import('@openai/codex-sdk') // CI-allow-literal
 let _sdkPromise: Promise<CodexSdk> | null = null
 function loadSdk(): Promise<CodexSdk> {
   if (!_sdkPromise) {
-    // @ts-ignore TS2307 — see note above; remove when tsconfig upgrades to bundler/node16
-    _sdkPromise = import('@openai/codex-sdk') // CI-allow-literal
+    _sdkPromise = _dynamicImport<CodexSdk>('@openai/codex-sdk') // CI-allow-literal
   }
   return _sdkPromise
 }

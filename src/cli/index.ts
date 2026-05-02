@@ -81,8 +81,14 @@ program
       process.exit(1)
     }
     const validAgents = listAgents();
-    if (opts.agent && opts.agent !== 'auto' && !validAgents.includes(opts.agent as AgentName)) {
-      console.error(`Error: Invalid agent type "${opts.agent}". Must be one of: ${[...validAgents, 'auto'].join(', ')}`);
+    // SDK tier accepts adapter-only names (e.g. 'codex' has an SDK adapter but
+    // no CLI binary, so it is not in AGENT_CATALOG).
+    const sdkOnlyAgents = ['codex']
+    const allowed = opts.adapterTier === 'sdk'
+      ? [...validAgents, ...sdkOnlyAgents]
+      : validAgents
+    if (opts.agent && opts.agent !== 'auto' && !allowed.includes(opts.agent as AgentName)) {
+      console.error(`Error: Invalid agent type "${opts.agent}". Must be one of: ${[...allowed, 'auto'].join(', ')}`);
       process.exit(1);
     }
     const agent = opts.agent as AgentName | 'auto' | undefined

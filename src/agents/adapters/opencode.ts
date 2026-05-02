@@ -1,16 +1,20 @@
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent, QuotaState } from '../adapter'
 
-// Lazy ESM dynamic import — the OpenCode SDK is ESM-only with package.json "exports" map but
-// no "main" field. The project's tsconfig moduleResolution:node10 + module:CommonJS compiles
-// static `import` to `require()`, which Node's CJS resolver rejects with ERR_PACKAGE_PATH_NOT_EXPORTED.
-// Dynamic import() is preserved as ESM at compile time and resolves at runtime. CI-allow-literal
+// Lazy ESM dynamic import — @opencode-ai/sdk is ESM-only with an "exports" map
+// that defines only the "import" condition. Under tsconfig module:CommonJS, TS
+// compiles `import('@opencode-ai/sdk')` to
+//   `Promise.resolve().then(() => __importStar(require('@opencode-ai/sdk')))`
+// which is still CJS `require()` and Node throws ERR_PACKAGE_PATH_NOT_EXPORTED.
+// The fix is to evade the compiler with a `Function`-constructed dynamic
+// import: the body is a string, so TS leaves `import()` intact as native ESM.
+// CI-allow-literal
+const _dynamicImport = new Function('m', 'return import(m)') as <T>(m: string) => Promise<T>
 // @ts-ignore TS2307 — moduleResolution:node10 cannot resolve "exports"; remove on tsconfig upgrade
 type OpencodeSdk = typeof import('@opencode-ai/sdk') // CI-allow-literal
 let _sdkPromise: Promise<OpencodeSdk> | null = null
 function loadSdk(): Promise<OpencodeSdk> {
   if (!_sdkPromise) {
-    // @ts-ignore TS2307 — see note above; remove when tsconfig upgrades to bundler/node16
-    _sdkPromise = import('@opencode-ai/sdk') // CI-allow-literal
+    _sdkPromise = _dynamicImport<OpencodeSdk>('@opencode-ai/sdk') // CI-allow-literal
   }
   return _sdkPromise
 }
@@ -113,7 +117,10 @@ export class OpencodeAgentAdapter implements AgentAdapter {
     this._sessionId = session.id
 
     // Open the event stream BEFORE issuing the prompt to avoid missing early events.
-    const eventStream = (this._client as any).events()
+    // SDK 1.14+ exposes Server-Sent Events via `event.subscribe()` which resolves
+    // to `{ stream }` where `stream` is an AsyncIterable<EventPayload>. The
+    // legacy `client.events()` shape was removed.
+    const { stream: eventStream } = await (this._client as any).event.subscribe()
 
     // Fire prompt asynchronously
     await (this._client as any).session.promptAsync({
