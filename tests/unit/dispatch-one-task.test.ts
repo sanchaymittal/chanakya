@@ -452,6 +452,43 @@ describe('dispatchOneTask — decisionChain agentType attribution', () => {
     expect(last.model).toBe('gemini-3-pro')
     expect(last.reason).toBe('sdk-tier')
   })
+
+  it('records resolved agent.name in trailing decisionChain entry on publishMode=pr success', async () => {
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'done' as const, summary: 'feature implemented' }
+    })
+    const mockAdapter = {
+      name: 'gemini',
+      supportedModels: () => ['gemini-3-pro'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+
+    const result = await dispatchOneTask({
+      runId: 'r-attr-pr', taskId: 't-attr-pr', name: 'attr-pr-smoke', intent: 'x',
+      agentType: 'auto',
+      baseBranch: 'main',
+      publishMode: 'pr',
+      _selectAgent: vi.fn().mockResolvedValue({ name: 'gemini', model: 'gemini-3-pro' }) as any,
+      _adapterFactory: () => mockAdapter as any,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox', branch: 'feat/x',
+        diffSinceBase: async () => '+content',
+        remove: async () => {}, push: async () => {},
+        createPR: async () => 'https://github.com/sanchaymittal/chanakya/pull/12',
+        commitAll: async () => {},
+        hasCommitsBeyondBase: () => true, hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/x', remoteBranchUrl: () => null,
+      })) as any,
+    })
+
+    expect(result.status).toBe('success')
+    const last = result.decisionChain![result.decisionChain!.length - 1]
+    expect(last.agent).toBe('gemini')
+    expect(last.agent).not.toBe('auto')
+    expect(last.reason).toBe('sdk-tier')
+  })
 })
 
 describe('extractRepoPrUrl', () => {
