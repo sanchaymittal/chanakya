@@ -6,6 +6,7 @@ import { RunCoordinator } from '../coordinator/run-coordinator'
 import { createRun } from '../memory/sqlite'
 import type { AgentName } from '../agents/catalog'
 import type { IntentCategory, PublishMode } from '../types/task'
+import { version as pkgVersion } from '../../package.json'
 
 const PR_URL_PATTERN = /^https?:\/\//
 const MAX_CRITERIA_LENGTH = 2000
@@ -38,7 +39,7 @@ export class ChanakayaStdioServer {
 
   async serve(): Promise<void> {
     const server = new Server(
-      { name: 'chanakya', version: '1.0.0' },
+      { name: 'chanakya', version: pkgVersion },
       { capabilities: { tools: {} } }
     )
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOL_DEFINITIONS }))

@@ -1,4 +1,4 @@
-import { readGeminiRunTokens } from '../adapters/gemini-adapter'
+import { readGeminiRunTokens } from '../observability/usage/parsers/gemini'
 import type { GeminiResultEvent } from './gemini-stream-json-parser.types'
 
 export interface TokenCounts {

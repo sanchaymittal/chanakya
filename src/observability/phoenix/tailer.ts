@@ -14,8 +14,8 @@ import path from 'path'
 import type { ChanakayaEvent, TokenCounts } from './eventToSpan'
 import { buildRunSpan } from './eventToSpan'
 import { exportSpanTree, flushProvider } from './exporter'
-import { readGeminiRunTokens } from '../../adapters/gemini-adapter'
-import { listClaudeSessions } from '../../adapters/claude-adapter'
+import { readGeminiRunTokens } from '../usage/parsers/gemini'
+import { listClaudeSessions } from '../usage/parsers/claude'
 
 const DEFAULT_EVENTS_DIR = path.resolve('.chanakya/events')
 

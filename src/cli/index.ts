@@ -22,6 +22,7 @@ import { registerAnalysis } from './commands/analysis'
 import { preflight } from './preflight'
 import { parseEnum } from './parse-enum'
 import type { Effort, IntentCategory } from '../types/task'
+import { version as pkgVersion } from '../../package.json'
 
 const VALID_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly Effort[]
 const VALID_CATEGORIES = ['coding', 'reasoning', 'reviewing', 'text', 'image'] as const satisfies readonly IntentCategory[]
@@ -42,7 +43,7 @@ const program = new Command()
 program
   .name('chanakya')
   .description('Managed agent orchestration framework')
-  .version('1.0.0')
+  .version(pkgVersion)
 
 registerBench(program)
 registerSelect(program)

@@ -13,6 +13,7 @@
  */
 import path from 'path'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { version as pkgVersion } from '../../package.json'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Session } from './session'
@@ -83,7 +84,7 @@ async function main(): Promise<void> {
   const toolset = ToolRegistry.assemble(sandbox, session)
 
   const server = new Server(
-    { name: 'chanakya-subagent', version: '1.0.0' },
+    { name: 'chanakya-subagent', version: pkgVersion },
     { capabilities: { tools: {} } }
   )
 
