@@ -57,12 +57,12 @@ function resolveUserHome(): string {
   return process.env.CHANAKYA_USER_HOME ?? os.homedir()
 }
 
-function resolveChanakayHome(): string {
+function resolveChanakyaHome(): string {
   return process.env.CHANAKYA_HOME ?? path.join(resolveUserHome(), '.chanakya')
 }
 
 async function readOverridePaths(): Promise<string[]> {
-  const overridePath = path.join(resolveChanakayHome(), 'subagent-paths.json')
+  const overridePath = path.join(resolveChanakyaHome(), 'subagent-paths.json')
   try {
     const raw = await fs.readFile(overridePath, 'utf-8')
     const parsed = JSON.parse(raw) as { paths?: unknown }

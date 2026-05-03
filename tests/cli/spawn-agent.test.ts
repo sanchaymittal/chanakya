@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import chalk from 'chalk'
 
 vi.mock('../../src/core/dispatch-one-task', () => ({
   dispatchOneTask: vi.fn(),
@@ -143,7 +144,7 @@ describe('spawnAgentCommand — system prompt resolution', () => {
 })
 
 describe('spawnAgentCommand — --json output', () => {
-  it('--json: stdout single parseable JSON line containing runId, status, summary', async () => {
+  it('--json: stdout single parseable JSON line with all spec-required fields', async () => {
     const { spawnAgentCommand } = await import('../../src/cli/commands/spawn-agent')
     await spawnAgentCommand('coder', 'intent', { json: true })
 
@@ -157,12 +158,21 @@ describe('spawnAgentCommand — --json output', () => {
     expect(typeof parsed.runId).toBe('string')
     expect(parsed.status).toBe('success')
     expect(parsed.summary).toBe('task completed')
+    // Spec-required passthrough fields — guard against silent drops
+    expect(parsed.model).toBe('claude-sonnet-4-6')
+    expect(parsed.agent).toBe('claude-code')
+    expect(parsed.prUrl).toBe('https://github.com/owner/repo/pull/1')
+    expect(parsed.decisionChain).toEqual([
+      { agent: 'claude-code', model: 'claude-sonnet-4-6', reason: 'sdk-tier' },
+    ])
   })
 })
 
 describe('spawnAgentCommand — reviewing colorizer', () => {
-  it('BLOCKER/NIT/FINDING prefixes appear in output when type=reviewing on TTY', async () => {
+  it('BLOCKER/NIT/FINDING prefixes (incl. colon) wrapped in ANSI escapes when type=reviewing on TTY', async () => {
     Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    const origLevel = chalk.level
+    chalk.level = 1 // force ANSI in test (vitest non-TTY auto-disables otherwise)
 
     mockDispatch.mockResolvedValue({
       ...DEFAULT_RESULT,
@@ -173,11 +183,19 @@ describe('spawnAgentCommand — reviewing colorizer', () => {
     await spawnAgentCommand('reviewer', 'review PR', { type: 'reviewing' })
 
     const allOutput = consoleSpy.mock.calls.flat().join('\n')
-    // Strip ANSI escape codes
     const stripped = allOutput.replace(/\x1b\[[0-9;]*m/g, '')
-    expect(stripped).toContain('BLOCKER')
-    expect(stripped).toContain('NIT')
-    expect(stripped).toContain('FINDING')
+    expect(stripped).toContain('BLOCKER:')
+    expect(stripped).toContain('NIT:')
+    expect(stripped).toContain('FINDING:')
+
+    // Anti-tautological: assert the colon is INSIDE the ANSI-wrapped prefix
+    // (catches off-by-one slice that leaves the colon uncolored)
+    const ansi = '\\x1b\\[[0-9;]*m'
+    expect(allOutput).toMatch(new RegExp(`${ansi}BLOCKER:${ansi}`))
+    expect(allOutput).toMatch(new RegExp(`${ansi}NIT:${ansi}`))
+    expect(allOutput).toMatch(new RegExp(`${ansi}FINDING:${ansi}`))
+
+    chalk.level = origLevel
   })
 })
 

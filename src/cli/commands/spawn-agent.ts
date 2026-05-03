@@ -76,11 +76,11 @@ export async function spawnAgentCommand(
     if (process.stdout.isTTY && intentCategory === 'reviewing' && result.summary) {
       for (const line of result.summary.split('\n')) {
         if (line.startsWith('BLOCKER:')) {
-          console.log(chalk.red.bold('BLOCKER') + line.slice('BLOCKER'.length))
+          console.log(chalk.red.bold('BLOCKER:') + line.slice('BLOCKER:'.length))
         } else if (line.startsWith('NIT:')) {
-          console.log(chalk.yellow('NIT') + line.slice('NIT'.length))
+          console.log(chalk.yellow('NIT:') + line.slice('NIT:'.length))
         } else if (line.startsWith('FINDING:')) {
-          console.log(chalk.cyan('FINDING') + line.slice('FINDING'.length))
+          console.log(chalk.cyan('FINDING:') + line.slice('FINDING:'.length))
         } else if (line) {
           console.log(line)
         }
