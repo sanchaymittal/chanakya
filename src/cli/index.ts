@@ -19,9 +19,10 @@ import { registerSelect } from './commands/select'
 import { registerDecisions } from './commands/decisions'
 import { registerCache } from './commands/cache'
 import { registerAnalysis } from './commands/analysis'
+import { spawnAgentCommand } from './commands/spawn-agent'
 import { preflight } from './preflight'
 import { parseEnum } from './parse-enum'
-import type { Effort, IntentCategory } from '../types/task'
+import type { Effort, IntentCategory, PublishMode } from '../types/task'
 import { version as pkgVersion } from '../../package.json'
 
 const VALID_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly Effort[]
@@ -213,6 +214,34 @@ program
   .option('--json', 'Output as JSON (for harness use)', false)
   .action(async (opts: { intent?: string; effort?: string; json: boolean }) => {
     await listModelsCommand(opts)
+  })
+
+program
+  .command('spawn-agent <name> <prompt>')
+  .description('Spawn a named sub-agent with a prompt (optionally loaded from a template)')
+  .option('--system <text>', 'Raw system prompt — skips template lookup')
+  .option('--model <name>', 'Exact model ID override (no aliases in v1)')
+  .option('--agent <name>', 'Backend agent (default: claude-code)')
+  .option('--type <category>', 'Intent category: coding|reasoning|reviewing|text|image (default: coding)', parseEnum(VALID_CATEGORIES, '--type'))
+  .option('--publish-mode <mode>', 'Publish mode: pr|none (default: pr; reviewing → none)', parseEnum(['pr', 'none'] as const satisfies readonly PublishMode[], '--publish-mode'))
+  .option('--json', 'Machine-readable JSON output', false)
+  .action(async (name: string, prompt: string, opts: {
+    system?: string
+    model?: string
+    agent?: string
+    type?: IntentCategory
+    publishMode?: PublishMode
+    json: boolean
+  }) => {
+    await preflight()
+    await spawnAgentCommand(name, prompt, {
+      system: opts.system,
+      model: opts.model,
+      agent: opts.agent,
+      type: opts.type,
+      publishMode: opts.publishMode,
+      json: opts.json,
+    })
   })
 
 program.parseAsync(process.argv).catch((err: Error) => {
