@@ -57,6 +57,94 @@ Each intent gets an independent run ID, sandbox, and token record.
 
 ---
 
+## `chanakya spawn-agent <name> <prompt>`
+
+Single-agent dispatch with optional system-prompt resolution from a multi-source template loader. Thin wrapper over `dispatchOneTask` — initializes its own run row and emits Claude-Code-style hierarchical streaming output (`⏺` parent / `⎿` child / `… +N tool uses` collapse).
+
+```bash
+# Trivial dispatch — no template, raw prompt
+chanakya spawn-agent test "echo hello world" --agent claude-code --publish-mode none
+
+# Use a project-local subagent template (.claude/agents/coder.md frontmatter + body)
+chanakya spawn-agent coder "implement pagination on /api/posts"
+
+# Inline system prompt — skips template lookup
+chanakya spawn-agent free "print hello" --system "You are a terse echo bot."
+
+# Reviewer style — colored BLOCKER/NIT/FINDING prefixes when output is a TTY
+chanakya spawn-agent reviewer "review PR https://github.com/...  / 99" --type reviewing
+
+# Machine-readable output (suppresses streaming, prints one JSON line)
+chanakya spawn-agent test "intent" --json
+```
+
+**Options:**
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--system <text>` | string | (none) | Raw system prompt — skips template lookup |
+| `--model <name>` | string | (auto) | Exact model ID override (no aliases in v1) |
+| `--agent <name>` | string | `claude-code` | Backend: `claude-code`, `gemini`, `antigravity`, `opencode` |
+| `--type <category>` | enum | `coding` | Intent category — `coding`/`reasoning`/`reviewing`/`text`/`image` |
+| `--publish-mode <mode>` | enum | `pr` | `pr` opens a PR; `none` skips commit/push (validation runs). Auto-flips to `none` for `--type reviewing`. |
+| `--json` | bool | false | Machine-readable output (suppresses streaming) |
+
+### Template discovery
+
+Template files are markdown with YAML frontmatter:
+
+```markdown
+---
+name: coder
+description: Implement features end-to-end
+model: claude-sonnet-4-6
+tools: Bash, Edit, Read
+---
+You are an expert software engineer. Follow TDD discipline.
+```
+
+Default search order:
+
+1. `./.claude/agents/<name>.md` (project, cwd-relative)
+2. `~/.claude/agents/<name>.md` (user)
+
+Override via `~/.chanakya/subagent-paths.json`:
+
+```json
+{ "paths": ["./prompts/{name}.md", "/etc/chanakya/agents/{name}.md"] }
+```
+
+`{name}` is interpolated. Override paths prepend the defaults; missing/malformed JSON falls back silently to defaults.
+
+If no template is found, the prompt is dispatched as the raw intent (no system prompt prepended).
+
+### Streaming output (TTY only)
+
+```
+⏺ claude-code(echo hello world) claude-sonnet-4-6
+  ⎿  Bash(echo hello world)
+     Running…
+  ⎿  task_complete({summary:"done"})
+     Running…
+(success in 2.4s)
+```
+
+ASCII fallback (`>` and `--`) when stdout is non-TTY OR `LANG`/`LC_ALL` lack UTF-8. Streaming is suppressed when `--json` is set or when stdout is piped — piped consumers (CI, file redirects, MCP stdio) get clean final-summary output only.
+
+### Multi-agent compatibility
+
+Tested against the chanakya echo-task brief (`"Print exactly the text: hello world. Then call task_complete with summary done."` `--publish-mode none`):
+
+| Backend | Status | Notes |
+|---------|--------|-------|
+| `claude-code` | ✅ green | Reference implementation; `task_complete` invoked, summary returned |
+| `antigravity` (`ag`) | ✅ green | Exits via idle/max-turns watchdog (does not call `task_complete` on free-form briefs — see project memory `feedback_antigravity_no_task_complete_on_complex_brief`) |
+| `opencode` | ✅ green | SDK adapter path; `task_complete` invoked |
+| `gemini` | ⚠️ subject to free-tier quota | Silent quota exhaustion surfaces as `partial/0 in <10s` — pivot to a different backend (see `feedback_gemini_quota`) |
+| `codex` | ❌ not yet supported | Codex is registered in the `chanakya run` SDK-tier whitelist but not yet wired into `spawn-agent`'s agent validation — tracked separately |
+
+---
+
 ## `chanakya status [run-id]`
 
 Without a run ID: list all runs with truncated intent, state, and date.
