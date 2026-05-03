@@ -62,7 +62,7 @@ export async function shutdownProvider(): Promise<void> {
  */
 export function exportSpanTree(root: SpanData): void {
   const provider = getProvider()
-  const tracer = provider.getTracer('chanakya-observability', '1.0.0')
+  const tracer = provider.getTracer('chanakya-observability', pkgVersion)
 
   exportSpanNode(tracer, root, undefined)
 }
