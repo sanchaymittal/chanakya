@@ -1,8 +1,13 @@
 import { v4 as uuidv4 } from 'uuid'
+import fs from 'node:fs'
+import path from 'node:path'
+import chokidar from 'chokidar'
 import chalk from 'chalk'
 import { dispatchOneTask } from '../../core/dispatch-one-task'
 import { loadSubagentTemplate } from '../../runtime/subagent-template-loader'
+import { SpawnAgentStreamFormatter } from '../formatters/spawn-agent-stream-formatter'
 import type { IntentCategory, PublishMode } from '../../types/task'
+import type { MemEvent } from '../../memory/mempalace'
 
 export async function spawnAgentCommand(
   name: string,
@@ -45,6 +50,79 @@ export async function spawnAgentCommand(
     ? `<<SYSTEM>>\n${systemText}\n<<END>>\n\n${prompt}`
     : prompt
 
+  // Stream watcher — active when TTY and not --json (matches run.ts gate semantics).
+  // Piped consumers (CI, redirect to file, MCP stdio) get clean output without stream pollution.
+  const enableStream = process.stdout.isTTY && !opts.json
+
+  let watcher: ReturnType<typeof chokidar.watch> | undefined
+  const formatter = new SpawnAgentStreamFormatter({
+    agentName: agentType,
+    intent: prompt,
+    model,
+  })
+
+  if (enableStream) {
+    const eventsDir = path.resolve('.chanakya/events')
+    const file = path.join(eventsDir, `${runId}.jsonl`)
+    fs.mkdirSync(eventsDir, { recursive: true })
+
+    let offset = 0
+
+    watcher = chokidar.watch(file, {
+      persistent: true,
+      awaitWriteFinish: {
+        stabilityThreshold: 100,
+        pollInterval: 100,
+      },
+    })
+
+    watcher.on('add', () => {
+      if (fs.existsSync(file)) {
+        const stat = fs.statSync(file)
+        if (stat.size > offset) {
+          const buf = Buffer.alloc(stat.size - offset)
+          const fd = fs.openSync(file, 'r')
+          fs.readSync(fd, buf, 0, buf.length, offset)
+          fs.closeSync(fd)
+          offset = stat.size
+          _processChunk(buf.toString('utf8'))
+        }
+      }
+    })
+
+    watcher.on('change', () => {
+      if (!fs.existsSync(file)) return
+      const stat = fs.statSync(file)
+      if (stat.size <= offset) return
+      const buf = Buffer.alloc(stat.size - offset)
+      const fd = fs.openSync(file, 'r')
+      fs.readSync(fd, buf, 0, buf.length, offset)
+      fs.closeSync(fd)
+      offset = stat.size
+      _processChunk(buf.toString('utf8'))
+    })
+
+    function _processChunk(chunk: string): void {
+      const newLines = chunk.split('\n').filter(Boolean)
+      const newEvents: MemEvent[] = newLines.map(l => {
+        try { return JSON.parse(l) as MemEvent } catch { return null }
+      }).filter((e): e is MemEvent => e !== null)
+
+      for (const e of newEvents) {
+        const out = formatter.ingest(e)
+        if (out) process.stdout.write(out + '\n')
+      }
+    }
+
+    process.once('SIGINT', () => {
+      if (watcher) {
+        watcher.close().then(() => process.exit(0)).catch(() => process.exit(0))
+      } else {
+        process.exit(0)
+      }
+    })
+  }
+
   try {
     const result = await dispatchOneTask({
       runId,
@@ -57,6 +135,12 @@ export async function spawnAgentCommand(
       intentCategory,
       publishMode,
     })
+
+    // Emit collapse summary after dispatch settles
+    if (enableStream) {
+      const collapse = formatter.finalize()
+      if (collapse) process.stdout.write(collapse + '\n')
+    }
 
     if (opts.json) {
       const lastDecision = result.decisionChain?.[result.decisionChain.length - 1]
@@ -101,5 +185,11 @@ export async function spawnAgentCommand(
   } catch (err) {
     console.error(chalk.red('✗ spawn-agent failed:'), err instanceof Error ? err.message : String(err))
     process.exitCode = 1
+  } finally {
+    if (watcher) {
+      // Grace period to flush any pending events before closing
+      await new Promise<void>(r => setTimeout(r, 200))
+      await new Promise<void>(r => watcher!.close().then(r).catch(r))
+    }
   }
 }
