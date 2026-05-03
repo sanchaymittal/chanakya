@@ -123,7 +123,7 @@ describe('dispatchOneTask SDK routing', () => {
         _sandboxFactory: vi.fn(async () => ({
           root: '/tmp', branch: 'feat/x', diffSinceBase: async () => '', remove: async () => {},
           push: async () => {}, createPR: async () => '', commitAll: async () => {},
-          commitAllowlisted: () => {}, hasCommitsBeyondBase: () => false,
+          hasCommitsBeyondBase: () => false,
           hasUncommittedChanges: () => false, currentBranch: () => 'feat/x', remoteBranchUrl: () => null,
         })) as any,
       })
@@ -265,9 +265,15 @@ describe('dispatchOneTask — publishMode=pr happy path (production default)', (
     expect(commitAll).toHaveBeenCalled()
     expect(push).toHaveBeenCalled()
     expect(createPR).toHaveBeenCalled()
+    // Lock the production sequence: commitAll → push → createPR
+    const commitOrder = commitAll.mock.invocationCallOrder[0]
+    const pushOrder = push.mock.invocationCallOrder[0]
+    const prOrder = createPR.mock.invocationCallOrder[0]
+    expect(commitOrder).toBeLessThan(pushOrder)
+    expect(pushOrder).toBeLessThan(prOrder)
   })
 
-  it('still returns success when createPR throws (extractRepoPrUrl recovery)', async () => {
+  it('does not throw when createPR errors (smoke; extractRepoPrUrl recovery requires real git remote)', async () => {
     const adapterStart = vi.fn(async function* () {
       yield { type: 'done' as const, summary: 'work done' }
     })
@@ -310,7 +316,7 @@ describe('dispatchOneTask — publishMode=pr happy path (production default)', (
   })
 })
 
-describe('dispatchOneTask — task:decision JSONL routing (C1)', () => {
+describe('dispatchOneTask — task:decision JSONL path (C1; bus.emitTask path not covered)', () => {
   it('appends task:decision event to session with attempt, agent, model, worktree fields', async () => {
     const appendSpy = vi.fn()
     const sessionFactory = vi.fn().mockReturnValue({
