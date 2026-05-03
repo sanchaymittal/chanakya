@@ -7,12 +7,24 @@ vi.mock('../../src/core/dispatch-one-task', () => ({
 vi.mock('../../src/runtime/subagent-template-loader', () => ({
   loadSubagentTemplate: vi.fn(),
 }))
+vi.mock('../../src/memory/sqlite', () => ({
+  createRun: vi.fn(),
+  getRun: vi.fn(),
+}))
+vi.mock('../../src/memory/mempalace', () => ({
+  emit: vi.fn(),
+}))
 
 import { dispatchOneTask } from '../../src/core/dispatch-one-task'
 import { loadSubagentTemplate } from '../../src/runtime/subagent-template-loader'
+import { createRun, getRun } from '../../src/memory/sqlite'
+import { emit } from '../../src/memory/mempalace'
 
 const mockDispatch = vi.mocked(dispatchOneTask)
 const mockLoader = vi.mocked(loadSubagentTemplate)
+const mockCreateRun = vi.mocked(createRun)
+const mockGetRun = vi.mocked(getRun)
+const mockEmit = vi.mocked(emit)
 
 // Default dispatch result
 const DEFAULT_RESULT = {
@@ -33,6 +45,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockDispatch.mockResolvedValue(DEFAULT_RESULT)
   mockLoader.mockResolvedValue(null)
+  mockGetRun.mockReturnValue(undefined)  // run row absent → spawn-agent must create it
   consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
   consoleErrSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
   origIsTTY = (process.stdout as any).isTTY
@@ -196,6 +209,62 @@ describe('spawnAgentCommand — reviewing colorizer', () => {
     expect(allOutput).toMatch(new RegExp(`${ansi}FINDING:${ansi}`))
 
     chalk.level = origLevel
+  })
+})
+
+describe('spawnAgentCommand — run row initialization (FK fix)', () => {
+  it('calls createRun BEFORE dispatchOneTask when run row absent', async () => {
+    mockGetRun.mockReturnValue(undefined)
+
+    const { spawnAgentCommand } = await import('../../src/cli/commands/spawn-agent')
+    await spawnAgentCommand('coder', 'intent', {})
+
+    // createRun must be called
+    expect(mockCreateRun).toHaveBeenCalledOnce()
+    const createCall = mockCreateRun.mock.calls[0]
+    expect(typeof createCall[0]).toBe('string')  // runId
+    expect(createCall[1]).toBe('intent')          // intent
+    expect(createCall[2]).toBe('main')            // baseBranch
+
+    // emit run:created must be called
+    expect(mockEmit).toHaveBeenCalledWith(
+      expect.any(String),
+      'run:created',
+      expect.objectContaining({ intent: 'intent' }),
+    )
+
+    // Ordering: createRun before dispatchOneTask (catches "fix not applied" regression)
+    const createOrder = mockCreateRun.mock.invocationCallOrder[0]
+    const dispatchOrder = mockDispatch.mock.invocationCallOrder[0]
+    expect(createOrder).toBeLessThan(dispatchOrder)
+  })
+
+  it('skips createRun when run row already exists (idempotent)', async () => {
+    mockGetRun.mockReturnValue({
+      id: 'preexisting',
+      state: 'queued',
+      intent: 'old',
+      base_branch: 'main',
+      created_at: '2024-01-01T00:00:00.000Z',
+      updated_at: '2024-01-01T00:00:00.000Z',
+    } as any)
+
+    const { spawnAgentCommand } = await import('../../src/cli/commands/spawn-agent')
+    await spawnAgentCommand('coder', 'intent', {})
+
+    expect(mockCreateRun).not.toHaveBeenCalled()
+    expect(mockEmit).not.toHaveBeenCalled()
+  })
+
+  it('passes the same runId to createRun and dispatchOneTask', async () => {
+    mockGetRun.mockReturnValue(undefined)
+
+    const { spawnAgentCommand } = await import('../../src/cli/commands/spawn-agent')
+    await spawnAgentCommand('coder', 'intent', {})
+
+    const createRunId = mockCreateRun.mock.calls[0][0]
+    const dispatchRunId = mockDispatch.mock.calls[0][0].runId
+    expect(createRunId).toBe(dispatchRunId)
   })
 })
 
