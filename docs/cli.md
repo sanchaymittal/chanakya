@@ -191,7 +191,7 @@ Manage the ZeroEval benchmark cache used by the `bench` scorer in the decision t
 |-------------------------|--------------------------------------------------------|
 | `bench show <model>`    | Print cached scores for one model.                     |
 | `bench categories`      | List benchmark categories used for routing.            |
-| `bench clear`           | Drop the cache.                                        |
+| `bench clear`           | Drop the cache (re-populates from ZeroEval on next scorer run).|
 
 ---
 
