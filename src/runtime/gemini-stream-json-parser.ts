@@ -76,7 +76,7 @@ export function translate(
 ): { type: string; payload: Record<string, unknown> } | null {
   switch (evt.type) {
     case 'INIT':
-      // Harness already emits `agent_started` at run start (harness.ts:153) with full bootstrap
+      // dispatch-one-task already emits `agent_started` before adapter.start with full bootstrap
       // metadata. Surfacing INIT as a second `agent_started` would duplicate the event in the
       // session log and confuse downstream consumers (chanakya status, span builders).
       // Drop it — the gemini sessionId carries no value chanakya needs.

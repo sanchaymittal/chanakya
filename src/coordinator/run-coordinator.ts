@@ -30,7 +30,6 @@ export class RunCoordinator {
   private _headless: boolean = false
   /** Stored baseBranch for headless mode so spawnTask can create sandboxes */
   private _baseBranch: string = 'main'
-  /** Adapter tier forwarded to dispatchOneTask: 'cli' (default) | 'sdk' (in-process via SDK adapters) */
 
   /**
    * Headless initialization for the MCP path.

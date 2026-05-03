@@ -58,30 +58,7 @@ export class Sandbox {
   }
 
   /**
-   * M.27 — Push branch only if every file changed since baseBranch is in the allowlist.
-   * Throws before pushing if any out-of-scope file is detected.
-   * Empty allowlist → any changed file triggers a throw.
-   * TODO M.27.1: wire harness to extract "Files in scope" from brief and pass here.
-   */
-  async pushWithAllowlist(branch: string, allowlist: string[]): Promise<string> {
-    const diffOutput = execFileSync(
-      'git', ['diff', '--name-only', `${this.baseBranch}..HEAD`],
-      { cwd: this.root, encoding: 'utf8', stdio: 'pipe' }
-    ).trim()
-    const changedFiles = diffOutput ? diffOutput.split('\n').filter(Boolean) : []
-    const oos = changedFiles.filter(
-      f => !allowlist.some(allow => f === allow || f.startsWith(allow + '/'))
-    )
-    if (oos.length > 0) {
-      throw new Error(`pushWithAllowlist: out-of-scope files: ${oos.join(', ')}`)
-    }
-    execFileSync('git', ['push', 'origin', branch], { cwd: this.root, stdio: 'pipe' })
-    return branch
-  }
-
-  /**
    * Create a GitHub PR. The `branch` parameter defaults to the sandbox's own branch.
-   * Pass an explicit branch when the worker checked out a feature branch (M.13).
    */
   async createPR(title: string, body: string, branch?: string): Promise<string> {
     const headBranch = branch ?? this.branch
@@ -98,34 +75,7 @@ export class Sandbox {
   }
 
   /**
-   * M.14 — Commit only allowlisted paths. Throws if any dirty file falls outside the allowlist.
-   * Use this from implicit-complete salvage paths to prevent committing out-of-scope files.
-   *
-   * When `paths` is empty the allowlist is empty → any dirty file triggers a throw.
-   * In that case the caller should emit task_failed instead of committing.
-   */
-  commitAllowlisted(paths: string[], message: string): void {
-    const status = execFileSync(
-      'git', ['status', '--porcelain'],
-      { cwd: this.root, encoding: 'utf8', stdio: 'pipe' }
-    )
-    const dirty = status.split('\n').filter(Boolean).map(l => l.slice(3).trim())
-    const oos = dirty.filter(p => !paths.some(allow => p === allow || p.startsWith(allow + '/')))
-    if (oos.length > 0) {
-      throw new Error(`commitAllowlisted: out-of-scope dirty files: ${oos.join(', ')}`)
-    }
-    if (dirty.length === 0) {
-      // Nothing to commit — this is fine, no-op.
-      return
-    }
-    execFileSync('git', ['add', ...paths], { cwd: this.root, stdio: 'pipe' })
-    execFileSync('git', ['commit', '-m', message], { cwd: this.root, stdio: 'pipe' })
-  }
-
-  /**
    * Returns true if the sandbox branch has commits beyond the base branch.
-   * Used by the salvage/implicit-complete path to detect when an agent pushed
-   * real work without calling task_complete().
    */
   hasCommitsBeyondBase(): boolean {
     try {
