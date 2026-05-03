@@ -14,29 +14,11 @@ import type { RunBus } from '../runtime/run-bus'
 import type { TaskGraph } from '../runtime/task-graph'
 import type { Effort, IntentCategory, PublishMode, SelectionConstraints } from '../types/task'
 
-/** Regex matching conventional feature branch prefixes (used by detectWorkerBranch / M.13). */
-export const FEATURE_BRANCH_RE = /^(feat|fix|chore|test|docs|refactor|revert|perf|style|build|ci)\//
-
 /**
- * M.22 — Broader conventional-branch regex used by _trySalvage.
- * Matches any conventional-commit prefix so we know the worker created a real feature branch.
- * The UUID auto-branch (chanakya/<uuid>/<uuid>) and any non-conventional branch are refused.
- */
-const SALVAGE_BRANCH_RE = /^(feat|fix|chore|test|docs|refactor|revert|perf|style|build|ci)\//
-
-/**
- * M.22 — Regex matching the chanakya UUID auto-branch created by Sandbox.create().
- * Format: chanakya/<runId>/<taskId> (UUIDs are lowercase hex + hyphens).
- */
-const CHANAKYA_UUID_BRANCH_RE = /^chanakya\/[0-9a-f-]+\/[0-9a-f-]+$/
-
-/**
- * M.19 — Recover an existing PR URL from createPR-fail signals.
- *
+ * Recover an existing PR URL from createPR-fail signals.
  * When `gh pr create` errors with "a pull request for branch X already exists" the
- * existing PR URL is in stderr. The worker summary may also contain the URL when the
- * harness emitted implicit-complete earlier. Scope the regex to THIS repo so foreign
- * URLs in test fixtures or worker logs don't leak through.
+ * existing PR URL is in stderr. Scope the regex to THIS repo so foreign URLs in
+ * test fixtures or worker logs don't leak through.
  */
 function extractRepoPrUrl(sandboxRoot: string, ...sources: Array<string | undefined | null>): string | undefined {
   const prefix = currentRepoUrlPrefix(sandboxRoot)
@@ -49,23 +31,6 @@ function extractRepoPrUrl(sandboxRoot: string, ...sources: Array<string | undefi
     if (m) return m[0]
   }
   return undefined
-}
-
-/**
- * M.13 — Detect the actual branch the worker is using in the sandbox worktree.
- * If the worker created a conventional feature branch, returns it.
- * Otherwise returns null (worker stayed on the chanakya UUID branch).
- */
-function detectWorkerBranch(sandboxRoot: string): string | null {
-  try {
-    const branch = execFileSync('git', ['branch', '--show-current'], {
-      cwd: sandboxRoot,
-      encoding: 'utf8',
-    }).trim()
-    return FEATURE_BRANCH_RE.test(branch) ? branch : null
-  } catch {
-    return null
-  }
 }
 
 /** Load ~/.chanakya/config.json, silently returning {} on missing / malformed file. */
@@ -130,20 +95,7 @@ function shouldCreatePr(publishMode: PublishMode | undefined): boolean {
 const MAX_ATTEMPTS = 3
 
 /**
- * M.2 — Per-attempt wall-clock timeout in ms.
- * Defaults to 600_000 (10 min) but is overridable via CHANAKYA_AGENT_TIMEOUT_MS env var.
- */
-function getAgentTimeoutMs(): number {
-  const raw = process.env.CHANAKYA_AGENT_TIMEOUT_MS
-  if (raw) {
-    const parsed = parseInt(raw, 10)
-    if (isFinite(parsed) && parsed > 0) return parsed
-  }
-  return 600_000
-}
-
-/**
- * M.2 — Per-attempt idle watchdog threshold in ms.
+ * Per-attempt idle watchdog threshold in ms.
  * Defaults to 120_000 (2 min) but is overridable via CHANAKYA_AGENT_IDLE_TIMEOUT_MS env var.
  */
 function getIdleTimeoutMs(): number {
@@ -187,32 +139,29 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
       ? ToolRegistry.assembleWithCoordination(sandbox, session, input.bus, input.graph, runId)
       : ToolRegistry.assemble(sandbox, session)
 
-    // SDK-tier adapter dispatch does not require a CLI binary, so skip selectAgent's
-    // `agent.available()` probe (which fails on CI/headless when the agent's CLI is absent).
-    // The adapter is instantiated directly from agentType + model in the SDK branch below.
     let agent: Awaited<ReturnType<typeof selectAgent>> | null = null
-      try {
-        agent = await _selectAgentFn(agentType, model, {
-          // Bench scorer keys off intent category, not the free-text brief.
-          intent: input.intentCategory ?? 'coding',
-          effort: input.effort ?? 'medium',
-          constraints: input.constraints,
-          config: chanakyaConfig,
-          benchProvider: {
-            name: 'mock',
-            fetchBenches: async () => [],
-            listCategories: async () => [],
-          },
-          excludeAgents: [...excludeAgents],
-        })
-      } catch (err) {
-        // selectAgent threw (e.g. unknown-intent blocker, no agents left) — record failure and stop
-        const msg = err instanceof Error ? err.message : String(err)
-        lastFailureSummary = msg
-        decisionChain.push({ agent: '(unknown)', model: '', reason: `attempt ${attempt}: selectAgent threw: ${msg}` })
-        await sandbox.remove().catch(() => {})
-        break
-      }
+    try {
+      agent = await _selectAgentFn(agentType, model, {
+        // Bench scorer keys off intent category, not the free-text brief.
+        intent: input.intentCategory ?? 'coding',
+        effort: input.effort ?? 'medium',
+        constraints: input.constraints,
+        config: chanakyaConfig,
+        benchProvider: {
+          name: 'mock',
+          fetchBenches: async () => [],
+          listCategories: async () => [],
+        },
+        excludeAgents: [...excludeAgents],
+      })
+    } catch (err) {
+      // selectAgent threw (e.g. unknown-intent blocker, no agents left) — record failure and stop
+      const msg = err instanceof Error ? err.message : String(err)
+      lastFailureSummary = msg
+      decisionChain.push({ agent: '(unknown)', model: '', reason: `attempt ${attempt}: selectAgent threw: ${msg}` })
+      await sandbox.remove().catch(() => {})
+      break
+    }
 
     const decision = {
       agent: agent?.name ?? agentType,
@@ -387,10 +336,10 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
           }
         }
 
-        // Adapter failed — fall back to CLI for next attempt
+        // Adapter failed — fall back to next agent on next attempt
         lastFailureSummary = failureMsg ?? 'adapter yielded no done event'
         decisionChain[decisionChain.length - 1].reason += ` (sdk-adapter failed: ${lastFailureSummary})`
-        excludeAgents.push(agentType)
+        excludeAgents.push(agent.name)
         await sandbox.remove().catch(() => {})
         continue
       } finally {
