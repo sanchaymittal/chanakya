@@ -20,7 +20,13 @@ function truncateIntent(s: string): string {
 }
 
 function truncateArgs(input: unknown): string {
-  const s = JSON.stringify(input) ?? ''
+  let s: string
+  try {
+    s = JSON.stringify(input) ?? ''
+  } catch {
+    // Circular refs / non-serializable from buggy agents must not crash the watcher
+    s = '[unserializable]'
+  }
   if (s.length <= 60) return s
   return s.slice(0, 60) + '…'
 }

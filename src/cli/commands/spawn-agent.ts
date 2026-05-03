@@ -50,8 +50,9 @@ export async function spawnAgentCommand(
     ? `<<SYSTEM>>\n${systemText}\n<<END>>\n\n${prompt}`
     : prompt
 
-  // Stream watcher — active when TTY and not --json
-  const enableStream = !opts.json
+  // Stream watcher — active when TTY and not --json (matches run.ts gate semantics).
+  // Piped consumers (CI, redirect to file, MCP stdio) get clean output without stream pollution.
+  const enableStream = process.stdout.isTTY && !opts.json
 
   let watcher: ReturnType<typeof chokidar.watch> | undefined
   const formatter = new SpawnAgentStreamFormatter({

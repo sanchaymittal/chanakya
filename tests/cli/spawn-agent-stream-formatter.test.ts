@@ -79,6 +79,46 @@ describe('SpawnAgentStreamFormatter — tool_call', () => {
     expect(plain).toContain('Bash')
     expect(plain).toContain('Running')
   })
+
+  // BLOCKER fix from PR #337 review: tool_call arriving WITHOUT prior agent_started
+  // must prepend the header. Pre-fix impl would render the tool line with no header.
+  it('prepends parent header when tool_call fires before agent_started', () => {
+    const fmt = new SpawnAgentStreamFormatter({
+      agentName: 'claude-code',
+      intent: 'implement feature X',
+      model: 'claude-sonnet-4-6',
+      noGlyphs: false,
+    })
+    // No agent_started ingested first — straight to tool_call
+    const out = fmt.ingest(makeEvent('tool_call', { tool: 'Bash', callId: 'c1', input: { command: 'ls' } }))
+    const plain = stripAnsi(out)
+    // Header line must appear FIRST, then the tool line
+    const headerIdx = plain.indexOf('⏺')
+    const toolIdx = plain.indexOf('⎿')
+    expect(headerIdx).toBeGreaterThanOrEqual(0)
+    expect(toolIdx).toBeGreaterThan(headerIdx)
+    // Header content present
+    expect(plain).toContain('claude-code')
+    expect(plain).toContain('implement feature X')
+    expect(plain).toContain('claude-sonnet-4-6')
+    // Tool content present
+    expect(plain).toContain('Bash')
+  })
+
+  // Defensive: circular / non-serializable tool input must not crash the formatter
+  it('handles non-serializable tool_call input without throwing', () => {
+    const fmt = new SpawnAgentStreamFormatter({
+      agentName: 'claude-code',
+      intent: 'test',
+      noGlyphs: false,
+    })
+    fmt.ingest(makeEvent('agent_started', { agent: 'claude-code', model: 'm1' }))
+    const circular: Record<string, unknown> = {}
+    circular.self = circular
+    expect(() => {
+      fmt.ingest(makeEvent('tool_call', { tool: 'Bug', callId: 'c1', input: circular }))
+    }).not.toThrow()
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -146,7 +186,8 @@ describe('SpawnAgentStreamFormatter — task_complete', () => {
     const out = fmt.ingest(makeEvent('task_complete', { taskId: 'spawn', summary: 'done' }, completeTs))
     const plain = stripAnsi(out)
     expect(plain).toContain('success')
-    expect(plain).toContain('5')
+    // Pin exact format: catches regressions where elapsed becomes '?', '5000', or '5.0' without unit
+    expect(plain).toContain('5.0s')
   })
 })
 
