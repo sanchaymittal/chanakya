@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { listClaudeSessions } from '../../src/adapters/claude-adapter';
+import { listClaudeSessions } from '../../src/observability/usage/parsers/claude';
 import fs from 'fs/promises';
 import * as readline from 'readline';
 import { EventEmitter } from 'events';

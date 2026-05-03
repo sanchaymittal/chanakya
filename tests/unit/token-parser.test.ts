@@ -2,11 +2,11 @@ import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vites
 import { parseGeminiTokens, parseClaudeTokens, parseOpencodeTokens, extractGeminiTokensFromResult } from '../../src/runtime/token-parser'
 
 // Mock the gemini-adapter so we don't read real filesystem
-vi.mock('../../src/adapters/gemini-adapter', () => ({
+vi.mock('../../src/observability/usage/parsers/gemini', () => ({
   readGeminiRunTokens: vi.fn(),
 }))
 
-import { readGeminiRunTokens } from '../../src/adapters/gemini-adapter'
+import { readGeminiRunTokens } from '../../src/observability/usage/parsers/gemini'
 
 beforeEach(() => {
   vi.resetAllMocks()

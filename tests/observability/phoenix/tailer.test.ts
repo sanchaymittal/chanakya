@@ -11,11 +11,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 // Mock the adapters BEFORE importing tailer (vi.mock is hoisted)
 // ---------------------------------------------------------------------------
 
-vi.mock('../../../src/adapters/gemini-adapter', () => ({
+vi.mock('../../../src/observability/usage/parsers/gemini', () => ({
   readGeminiRunTokens: vi.fn(),
 }))
 
-vi.mock('../../../src/adapters/claude-adapter', () => ({
+vi.mock('../../../src/observability/usage/parsers/claude', () => ({
   listClaudeSessions: vi.fn(),
 }))
 
@@ -31,8 +31,8 @@ vi.mock('../../../src/observability/phoenix/exporter', () => ({
 // Now import after mocks are registered
 // ---------------------------------------------------------------------------
 
-import { readGeminiRunTokens } from '../../../src/adapters/gemini-adapter'
-import { listClaudeSessions } from '../../../src/adapters/claude-adapter'
+import { readGeminiRunTokens } from '../../../src/observability/usage/parsers/gemini'
+import { listClaudeSessions } from '../../../src/observability/usage/parsers/claude'
 import { exportSpanTree } from '../../../src/observability/phoenix/exporter'
 import { LRUSet } from '../../../src/observability/phoenix/tailer'
 

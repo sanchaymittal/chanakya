@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { listAllGeminiRuns, readGeminiRunTokens } from '../../src/adapters/gemini-adapter';
+import { listAllGeminiRuns, readGeminiRunTokens } from '../../src/observability/usage/parsers/gemini';
 import fs from 'fs/promises';
 import os from 'os';
 
