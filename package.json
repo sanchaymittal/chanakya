@@ -1,6 +1,6 @@
 {
   "name": "@sanchaymittal/chanakya",
-  "version": "0.6.0",
+  "version": "0.1.0",
   "description": "Multi-model agent orchestration — right model, right task, right cost.",
   "main": "dist/cli/index.js",
   "files": [
