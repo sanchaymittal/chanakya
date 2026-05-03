@@ -44,7 +44,6 @@ describe('SDK Token Accumulation (Track B)', () => {
       intent: 'accumulate tokens',
       agentType: 'opencode',
       baseBranch: 'main',
-      adapterTier: 'sdk',
       _adapterFactory: mockAdapterFactory,
       _mcpServerFactory: mockMcpServerFactory,
       // Mock Sandbox to avoid real git calls

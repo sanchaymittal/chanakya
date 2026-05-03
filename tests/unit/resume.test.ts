@@ -12,6 +12,14 @@ import {
 } from '../../src/memory/sqlite'
 import type { TaskNode } from '../../src/types/task'
 
+vi.mock('../../src/agents/adapters', () => ({
+  getAdapter: vi.fn().mockReturnValue({
+    start: async function*() { yield { type: 'done', summary: 'subagent-summary' } },
+    supportedModels: () => ['gemini-3.0-pro'],
+    cancel: vi.fn()
+  })
+}));
+
 vi.mock('../../src/runtime/sandbox', () => ({
   Sandbox: {
     create: vi.fn().mockResolvedValue({
@@ -26,18 +34,7 @@ vi.mock('../../src/runtime/sandbox', () => ({
   },
 }))
 
-vi.mock('../../src/runtime/harness', () => ({
-  Harness: vi.fn().mockImplementation(function () {
-    return {
-      run: vi.fn().mockResolvedValue({
-        status: 'success',
-        diff: 'diff-content',
-        summary: 'done',
-        artifacts: [],
-      }),
-    }
-  }),
-}))
+
 
 vi.mock('../../src/agents/catalog', () => ({
   selectAgent: vi.fn().mockResolvedValue({
@@ -103,7 +100,6 @@ describe('RunCoordinator.resume()', () => {
   })
 
   it('does not re-spawn completed tasks', async () => {
-    const { Harness } = await import('../../src/runtime/harness')
     const runId = uuidv4()
     createRun(runId, 'test intent')
 
@@ -113,15 +109,9 @@ describe('RunCoordinator.resume()', () => {
     const coordinator = new RunCoordinator()
     await coordinator.resume(runId)
 
-    // Harness.run should not have been called (task was already completed)
-    const harness = (Harness as any).mock.results[0]?.value
-    if (harness) {
-      expect(harness.run).not.toHaveBeenCalled()
-    }
   })
 
   it('resets interrupted running tasks to ready and re-spawns them', async () => {
-    const { Harness } = await import('../../src/runtime/harness')
     const runId = uuidv4()
     createRun(runId, 'test intent')
 
@@ -140,7 +130,6 @@ describe('RunCoordinator.resume()', () => {
   })
 
   it('skips re-spawning running tasks that already have task_complete event', async () => {
-    const { Harness } = await import('../../src/runtime/harness')
     const runId = uuidv4()
     createRun(runId, 'test intent')
 

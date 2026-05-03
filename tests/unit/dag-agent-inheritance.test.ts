@@ -12,6 +12,14 @@ import { RunCoordinator } from '../../src/coordinator/run-coordinator'
 import { createRun, closeDb, insertDagTask, updateDagTaskStatus } from '../../src/memory/sqlite'
 import type { TaskNode } from '../../src/types/task'
 
+vi.mock('../../src/agents/adapters', () => ({
+  getAdapter: vi.fn().mockReturnValue({
+    start: async function*() { yield { type: 'done', summary: 'subagent-summary' } },
+    supportedModels: () => ['gemini-3.0-pro'],
+    cancel: vi.fn()
+  })
+}));
+
 // ---------------------------------------------------------------------------
 // Mocks
 // ---------------------------------------------------------------------------
@@ -30,18 +38,7 @@ vi.mock('../../src/runtime/sandbox', () => ({
   },
 }))
 
-vi.mock('../../src/runtime/harness', () => ({
-  Harness: vi.fn().mockImplementation(function () {
-    return {
-      run: vi.fn().mockResolvedValue({
-        status: 'success',
-        diff: '',
-        summary: 'done',
-        artifacts: [],
-      }),
-    }
-  }),
-}))
+
 
 vi.mock('../../src/agents/catalog', () => ({
   selectAgent: vi.fn().mockResolvedValue({

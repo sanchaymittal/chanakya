@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { RollingBuffer } from '../../src/runtime/harness'
+import { RollingBuffer } from '../../src/runtime/rolling-buffer'
 
 describe('RollingBuffer', () => {
   it('retains all data when under cap', () => {

@@ -35,7 +35,6 @@ export async function runCommand(
     baseBranch?: string
     quiet?: boolean
     runId?: string
-    adapterTier?: 'cli' | 'sdk'
     publishMode?: 'pr' | 'none'
   } = {},
 ): Promise<void> {
@@ -134,7 +133,6 @@ export async function runCommand(
       intentCategory: opts.intentCategory,
       constraints: opts.constraints,
       runId,
-      adapterTier: opts.adapterTier,
       publishMode: opts.publishMode,
     })
     _printResult(result)

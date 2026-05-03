@@ -3,7 +3,7 @@ import {
   AGENT_CATALOG,
   getAgent,
   getDefaultModel,
-  getDefaultTier,
+  
   listAgents,
 } from '../../src/agents/catalog'
 import type { AgentName } from '../../src/agents/catalog'
@@ -144,26 +144,3 @@ describe('listAgents', () => {
   })
 })
 
-describe('getDefaultTier (P41-r8)', () => {
-  it('returns "sdk" for every catalog entry whose SDK adapter is validated', () => {
-    expect(getDefaultTier('gemini')).toBe('sdk')
-    expect(getDefaultTier('claude-code')).toBe('sdk')
-    expect(getDefaultTier('antigravity')).toBe('sdk')
-    expect(getDefaultTier('opencode')).toBe('sdk')
-  })
-
-  it('returns "cli" for unknown / drop-in agents (safe default)', () => {
-    expect(getDefaultTier('unknown-drop-in')).toBe('cli')
-    expect(getDefaultTier(undefined)).toBe('cli')
-  })
-
-  it('returns "cli" for the auto sentinel (router decides per task)', () => {
-    expect(getDefaultTier('auto')).toBe('cli')
-  })
-
-  it('every catalog entry declares a defaultTier', () => {
-    for (const entry of AGENT_CATALOG) {
-      expect(entry.defaultTier).toBeDefined()
-    }
-  })
-})

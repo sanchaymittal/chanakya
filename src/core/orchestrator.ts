@@ -18,7 +18,6 @@ export interface OrchestratorOptions {
   intentCategory?: IntentCategory
   constraints?: SelectionConstraints
   runId?: string
-  adapterTier?: 'cli' | 'sdk'
   publishMode?: 'pr' | 'none'
 }
 
@@ -61,7 +60,6 @@ export async function run(intent: string, opts: OrchestratorOptions = {}): Promi
       effort: opts.effort,
       intentCategory: opts.intentCategory,
       constraints: opts.constraints,
-      adapterTier: opts.adapterTier,
       publishMode: opts.publishMode,
     })
 
