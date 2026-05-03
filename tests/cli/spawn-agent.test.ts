@@ -10,6 +10,7 @@ vi.mock('../../src/runtime/subagent-template-loader', () => ({
 vi.mock('../../src/memory/sqlite', () => ({
   createRun: vi.fn(),
   getRun: vi.fn(),
+  updateRunState: vi.fn(),
 }))
 vi.mock('../../src/memory/mempalace', () => ({
   emit: vi.fn(),
@@ -17,13 +18,14 @@ vi.mock('../../src/memory/mempalace', () => ({
 
 import { dispatchOneTask } from '../../src/core/dispatch-one-task'
 import { loadSubagentTemplate } from '../../src/runtime/subagent-template-loader'
-import { createRun, getRun } from '../../src/memory/sqlite'
+import { createRun, getRun, updateRunState } from '../../src/memory/sqlite'
 import { emit } from '../../src/memory/mempalace'
 
 const mockDispatch = vi.mocked(dispatchOneTask)
 const mockLoader = vi.mocked(loadSubagentTemplate)
 const mockCreateRun = vi.mocked(createRun)
 const mockGetRun = vi.mocked(getRun)
+const mockUpdateRunState = vi.mocked(updateRunState)
 const mockEmit = vi.mocked(emit)
 
 // Default dispatch result
@@ -265,6 +267,47 @@ describe('spawnAgentCommand — run row initialization (FK fix)', () => {
     const createRunId = mockCreateRun.mock.calls[0][0]
     const dispatchRunId = mockDispatch.mock.calls[0][0].runId
     expect(createRunId).toBe(dispatchRunId)
+  })
+
+  it('transitions runs.state queued → executing → completed on success', async () => {
+    mockGetRun.mockReturnValue(undefined)
+    mockDispatch.mockResolvedValue({ ...DEFAULT_RESULT, status: 'success' })
+
+    const { spawnAgentCommand } = await import('../../src/cli/commands/spawn-agent')
+    await spawnAgentCommand('coder', 'intent', {})
+
+    expect(mockUpdateRunState).toHaveBeenCalledTimes(2)
+    expect(mockUpdateRunState.mock.calls[0][1]).toBe('executing')
+    expect(mockUpdateRunState.mock.calls[1][1]).toBe('completed')
+
+    // Ordering: executing before dispatch, completed after
+    const execOrder = mockUpdateRunState.mock.invocationCallOrder[0]
+    const dispatchOrder = mockDispatch.mock.invocationCallOrder[0]
+    const completeOrder = mockUpdateRunState.mock.invocationCallOrder[1]
+    expect(execOrder).toBeLessThan(dispatchOrder)
+    expect(dispatchOrder).toBeLessThan(completeOrder)
+  })
+
+  it('transitions runs.state to failed when dispatchOneTask returns failure', async () => {
+    mockGetRun.mockReturnValue(undefined)
+    mockDispatch.mockResolvedValue({ ...DEFAULT_RESULT, status: 'failure' })
+
+    const { spawnAgentCommand } = await import('../../src/cli/commands/spawn-agent')
+    await spawnAgentCommand('coder', 'intent', {})
+
+    expect(mockUpdateRunState.mock.calls[1][1]).toBe('failed')
+  })
+
+  it('transitions runs.state to failed when dispatchOneTask throws', async () => {
+    mockGetRun.mockReturnValue(undefined)
+    mockDispatch.mockRejectedValue(new Error('boom'))
+
+    const { spawnAgentCommand } = await import('../../src/cli/commands/spawn-agent')
+    await spawnAgentCommand('coder', 'intent', {})
+
+    // executing + failed (not completed)
+    expect(mockUpdateRunState).toHaveBeenCalledTimes(2)
+    expect(mockUpdateRunState.mock.calls[1][1]).toBe('failed')
   })
 })
 

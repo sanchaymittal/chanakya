@@ -6,7 +6,7 @@ import chalk from 'chalk'
 import { dispatchOneTask } from '../../core/dispatch-one-task'
 import { loadSubagentTemplate } from '../../runtime/subagent-template-loader'
 import { SpawnAgentStreamFormatter } from '../formatters/spawn-agent-stream-formatter'
-import { createRun, getRun } from '../../memory/sqlite'
+import { createRun, getRun, updateRunState } from '../../memory/sqlite'
 import { emit } from '../../memory/mempalace'
 import type { IntentCategory, PublishMode } from '../../types/task'
 import type { MemEvent } from '../../memory/mempalace'
@@ -138,6 +138,10 @@ export async function spawnAgentCommand(
     })
   }
 
+  // Mirror orchestrator state-machine transitions so `chanakya status <runId>`
+  // shows accurate state instead of leaving the row at 'queued' forever.
+  updateRunState(runId, 'executing')
+
   try {
     const result = await dispatchOneTask({
       runId,
@@ -150,6 +154,9 @@ export async function spawnAgentCommand(
       intentCategory,
       publishMode,
     })
+
+    // Transition to terminal state for `chanakya status` parity with orchestrator.run().
+    updateRunState(runId, result.status === 'success' ? 'completed' : 'failed')
 
     // Emit collapse summary after dispatch settles
     if (enableStream) {
@@ -198,6 +205,7 @@ export async function spawnAgentCommand(
     }
     console.log()
   } catch (err) {
+    updateRunState(runId, 'failed')
     console.error(chalk.red('✗ spawn-agent failed:'), err instanceof Error ? err.message : String(err))
     process.exitCode = 1
   } finally {
