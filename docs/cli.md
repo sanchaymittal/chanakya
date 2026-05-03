@@ -57,6 +57,89 @@ Each intent gets an independent run ID, sandbox, and token record.
 
 ---
 
+## `chanakya spawn-agent <name> <prompt>`
+
+Single-agent dispatch with optional system-prompt resolution from a multi-source template loader. Thin wrapper over `dispatchOneTask` — initializes its own run row and emits Claude-Code-style hierarchical streaming output (`⏺` parent / `⎿` child / `… +N tool uses` collapse).
+
+```bash
+# Trivial dispatch — no template, raw prompt
+chanakya spawn-agent test "echo hello world" --agent claude-code --publish-mode none
+
+# Use a project-local subagent template (.claude/agents/coder.md frontmatter + body)
+chanakya spawn-agent coder "implement pagination on /api/posts"
+
+# Inline system prompt — skips template lookup
+chanakya spawn-agent free "print hello" --system "You are a terse echo bot."
+
+# Reviewer style — colored BLOCKER/NIT/FINDING prefixes when output is a TTY
+chanakya spawn-agent reviewer "review PR https://github.com/...  / 99" --type reviewing
+
+# Machine-readable output (suppresses streaming, prints one JSON line)
+chanakya spawn-agent test "intent" --json
+```
+
+**Options:**
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--system <text>` | string | (none) | Raw system prompt — skips template lookup |
+| `--model <name>` | string | (auto) | Exact model ID override (no aliases in v1) |
+| `--agent <name>` | string | `claude-code` | Backend: `claude-code`, `gemini`, `antigravity`, `opencode` |
+| `--type <category>` | enum | `coding` | Intent category — `coding`/`reasoning`/`reviewing`/`text`/`image` |
+| `--publish-mode <mode>` | enum | `pr` | `pr` opens a PR; `none` skips commit/push (validation runs). Auto-flips to `none` for `--type reviewing`. |
+| `--json` | bool | false | Machine-readable output (suppresses streaming) |
+
+### Template discovery
+
+Template files are markdown with YAML frontmatter:
+
+```markdown
+---
+name: coder
+description: Implement features end-to-end
+model: claude-sonnet-4-6
+tools: Bash, Edit, Read
+---
+You are an expert software engineer. Follow TDD discipline.
+```
+
+Default search order:
+
+1. `./.claude/agents/<name>.md` (project, cwd-relative)
+2. `~/.claude/agents/<name>.md` (user)
+
+Override via `~/.chanakya/subagent-paths.json`:
+
+```json
+{ "paths": ["./prompts/{name}.md", "/etc/chanakya/agents/{name}.md"] }
+```
+
+`{name}` is interpolated. Override paths prepend the defaults; missing/malformed JSON falls back silently to defaults.
+
+If no template is found, the prompt is dispatched as the raw intent (no system prompt prepended).
+
+### Streaming output (TTY only)
+
+When stdout is a TTY and `--json` is not set, `spawn-agent` renders a Claude-Code-style hierarchical view: a parent header line for the agent dispatch (`⏺ <agent>(<intent>) <model>`), one indented child line per `tool_call` (`⎿ <Tool>(<args>)` followed by `Running…`), and a `… +N tool uses (ctrl+o to expand)` collapse summary when the visible-tool threshold (default 5) is exceeded. The final line is `(success in Xs)` or `(failed: <reason>)` derived from the `task_complete` / `task_failed` event timestamps.
+
+When stdout is non-TTY OR `LANG`/`LC_ALL` lack UTF-8, the renderer falls back to ASCII glyphs (`>` for the parent and `--` for children). Streaming is suppressed entirely when `--json` is set or when stdout is piped (CI, file redirects, MCP stdio): piped consumers get only the final summary block (`✓ spawn-agent completed / Run ID / Status / Summary`) so the JSONL streaming output never pollutes their pipes.
+
+The streaming renderer consumes the existing chanakya event vocabulary (`agent_started`, `tool_call`, `tool_result`, `task_complete`, `task_failed`) — no event-schema changes were introduced.
+
+### Multi-agent compatibility
+
+Smoked 2026-05-04 against the trivial echo-task brief: `"Print exactly the text: hello world. Then call task_complete with summary done."` `--publish-mode none`. Each smoke ran via `node dist/cli/index.js spawn-agent ...` with stdout redirected to a logfile (so the stream renderer was suppressed and only the final-summary path was exercised):
+
+| Backend | Status | Notes |
+|---------|--------|-------|
+| `claude-code` | ✅ green | Reference path. Worker invoked `task_complete`; final status `success`. |
+| `antigravity` (`ag`) | ✅ green | Final status `success` with `Summary: max turns reached` — AG does not call `task_complete` on free-form briefs and exits via the chanakya idle/max-turns watchdog (see project memory `feedback_antigravity_no_task_complete_on_complex_brief`). |
+| `opencode` | ✅ green | SDK-adapter path. Final status `success`. |
+| `gemini` | ⏸ deferred | Untested in this session — Gemini free-tier quota was exhausted at smoke time. Silent quota exhaustion surfaces as `partial/0 in <10s` (see `feedback_gemini_quota`). |
+| `codex` | ❌ not yet supported | Spawn-agent forwards any `--agent` value without validation; `selectAgent` then rejects unknown agents. To enable codex here, mirror the `sdkOnlyAgents` whitelist applied to `chanakya run` at `src/cli/index.ts` (which adds adapter-only agents to the validated list). |
+
+---
+
 ## `chanakya status [run-id]`
 
 Without a run ID: list all runs with truncated intent, state, and date.
