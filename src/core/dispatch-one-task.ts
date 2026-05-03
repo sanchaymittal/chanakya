@@ -20,7 +20,7 @@ import type { Effort, IntentCategory, PublishMode, SelectionConstraints } from '
  * existing PR URL is in stderr. Scope the regex to THIS repo so foreign URLs in
  * test fixtures or worker logs don't leak through.
  */
-function extractRepoPrUrl(sandboxRoot: string, ...sources: Array<string | undefined | null>): string | undefined {
+export function extractRepoPrUrl(sandboxRoot: string, ...sources: Array<string | undefined | null>): string | undefined {
   const prefix = currentRepoUrlPrefix(sandboxRoot)
   if (!prefix) return undefined
   const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -34,7 +34,7 @@ function extractRepoPrUrl(sandboxRoot: string, ...sources: Array<string | undefi
 }
 
 /** Load ~/.chanakya/config.json, silently returning {} on missing / malformed file. */
-async function loadChanakyaConfig(): Promise<Record<string, unknown>> {
+export async function loadChanakyaConfig(): Promise<Record<string, unknown>> {
   const home = process.env.CHANAKYA_HOME ?? path.join(os.homedir(), '.chanakya')
   try {
     const raw = await fs.readFile(path.join(home, 'config.json'), 'utf-8')
@@ -303,7 +303,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
               summary,
               artifacts: [],
               _sandbox: input.keepSandbox ? sandbox : undefined,
-              decisionChain: [...decisionChain, { agent: agentType, model: model ?? '', reason: 'sdk-tier' }],
+              decisionChain: [...decisionChain, { agent: agent.name, model: agent.model ?? (model ?? ''), reason: 'sdk-tier' }],
             }
           }
           // publish-mode=pr path: commit + push + createPR
@@ -330,7 +330,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
             summary,
             artifacts: [],
             _sandbox: input.keepSandbox ? sandbox : undefined,
-            decisionChain: [...decisionChain, { agent: agentType, model: model ?? '', reason: 'sdk-tier' }],
+            decisionChain: [...decisionChain, { agent: agent.name, model: agent.model ?? (model ?? ''), reason: 'sdk-tier' }],
           }
         }
 
