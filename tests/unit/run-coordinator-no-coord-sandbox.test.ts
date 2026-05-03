@@ -9,6 +9,14 @@ import { v4 as uuidv4 } from 'uuid'
 import { RunCoordinator } from '../../src/coordinator/run-coordinator'
 import { createRun, closeDb } from '../../src/memory/sqlite'
 
+vi.mock('../../src/agents/adapters', () => ({
+  getAdapter: vi.fn().mockReturnValue({
+    start: async function*() { yield { type: 'done', summary: 'subagent-summary' } },
+    supportedModels: () => ['gemini-3.0-pro'],
+    cancel: vi.fn()
+  })
+}));
+
 // ---------------------------------------------------------------------------
 // Mocks — same pattern as resume.test.ts
 // ---------------------------------------------------------------------------
@@ -34,18 +42,7 @@ vi.mock('../../src/runtime/sandbox', () => ({
   },
 }))
 
-vi.mock('../../src/runtime/harness', () => ({
-  Harness: vi.fn().mockImplementation(function () {
-    return {
-      run: vi.fn().mockResolvedValue({
-        status: 'success',
-        diff: 'diff-content',
-        summary: 'done',
-        artifacts: [],
-      }),
-    }
-  }),
-}))
+
 
 vi.mock('../../src/agents/catalog', () => ({
   selectAgent: vi.fn().mockResolvedValue({

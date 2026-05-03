@@ -1,4 +1,3 @@
-import type { CodingAgent } from './index'
 import { selectModel } from './select'
 import type { BenchProvider } from '../bench/types'
 
@@ -14,23 +13,13 @@ export interface AgentEntry {
   cli: string
   defaultModel: string
   /**
-   * Static model list for this agent. When undefined, the registry pulls the
-   * list dynamically via `listModels` and caches the result under
-   * `~/.chanakya/cache/<name>-models.json` (24h TTL, stale-on-failure).
+   * Statically known models for this agent. If omitted, the models are populated
+   * dynamically via `listModels` CLI probe.
    */
   models?: ModelEntry[]
   checkAvailable: string
   checkQuota: string | null  // null = no quota concept (e.g. Claude Code)
   listModels: string
-  /**
-   * Default adapter tier for this agent when `--adapter-tier` is not passed.
-   * P41-r8 sunset Phase 2: agents whose SDK adapter is validated end-to-end
-   * default to `'sdk'` (in-process); legacy CLI subprocess wrap available
-   * via explicit `--adapter-tier=cli`. Agents without an SDK adapter must
-   * stay on `'cli'`. When the field is absent the resolver falls back to
-   * `'cli'` for safety.
-   */
-  defaultTier?: 'cli' | 'sdk'
 }
 
 export const AGENT_CATALOG: AgentEntry[] = [
@@ -46,7 +35,6 @@ export const AGENT_CATALOG: AgentEntry[] = [
     checkAvailable: 'which gemini',
     checkQuota:     'gemini -p "hi" 2>&1 | grep -i quota',
     listModels:     'gemini models list',
-    defaultTier:    'sdk', // PR #324 validated end-to-end (runId ec585fdf-…)
   },
   {
     name: 'claude-code',
@@ -60,7 +48,6 @@ export const AGENT_CATALOG: AgentEntry[] = [
     checkAvailable: 'which claude',
     checkQuota:     null,
     listModels:     'claude models',
-    defaultTier:    'sdk', // PR #326 validated end-to-end (runId 501c627f-…)
   },
   {
     name: 'antigravity',
@@ -77,7 +64,6 @@ export const AGENT_CATALOG: AgentEntry[] = [
     checkAvailable: 'ag chat --help',
     checkQuota:     null,
     listModels:     'ag models',
-    defaultTier:    'sdk', // PR #324 validated end-to-end
   },
   {
     name: 'opencode',
@@ -88,7 +74,6 @@ export const AGENT_CATALOG: AgentEntry[] = [
     checkAvailable: 'which opencode',
     checkQuota:     null,
     listModels:     'opencode models',
-    defaultTier:    'sdk', // PR #324 validated wiring (runId b81579f0-…)
   },
 ]
 
@@ -100,34 +85,11 @@ export function getDefaultModel(name: AgentName): string | undefined {
   return getAgent(name)?.defaultModel
 }
 
-/**
- * Resolve the default adapter tier for an agent. Falls back to `'cli'` when
- * the agent isn't in the catalog or has no `defaultTier` field set — that
- * preserves the pre-P41-r8 default. Drop-in agents registered via
- * `~/.chanakya/agents.d/` therefore stay on the CLI subprocess wrap unless
- * they explicitly opt in via the JSON.
- */
-export function getDefaultTier(name: string | undefined): 'cli' | 'sdk' {
-  if (!name || name === 'auto') return 'cli'
-  return AGENT_CATALOG.find((entry) => entry.name === name)?.defaultTier ?? 'cli'
-}
 
 export function listAgents(): AgentName[] {
   return AGENT_CATALOG.map((entry) => entry.name)
 }
 
-function _makeAgent(_name: AgentName, _model?: string): CodingAgent {
-  // P41-r10 sunset Phase 4: CLI subprocess wrap removed for ALL agents — every
-  // catalog entry now has an SDK adapter and `defaultTier:'sdk'`. The selectAgent
-  // → _makeAgent path remains in the source for backward-compatibility test
-  // hooks, but reaching it at runtime is a programming error: callers must
-  // route through the SDK branch in `src/core/dispatch-one-task.ts`. Operators
-  // who need the legacy CLI subprocess wrap should pin chanakya@<P41-r10.
-  throw new Error(
-    `CLI tier fully removed in P41-r10 (Phase 4 sunset). All agents now use the ` +
-    `SDK adapter exclusively. Pin chanakya@<P41-r10 for the legacy CLI subprocess wrap.`
-  )
-}
 
 export async function selectAgent(
   agentFlag: string | undefined,
@@ -144,7 +106,7 @@ export async function selectAgent(
     benchProvider: BenchProvider
     excludeAgents?: string[]
   },
-): Promise<CodingAgent> {
+): Promise<{ name: string; model: string }> {
   const excludeSet = new Set(ctx.excludeAgents ?? [])
   let agentName: string | undefined = agentFlag === 'auto' ? undefined : agentFlag
   let modelName: string | undefined = modelFlag
@@ -196,9 +158,5 @@ export async function selectAgent(
     )
   }
 
-  const agent = _makeAgent(entry.name, modelName)
-  if (await agent.available()) return agent
-  throw new Error(
-    `Agent "${agentName}" with model "${modelName}" not available. Check: ${entry.checkAvailable}`,
-  )
+  return { name: entry.name, model: modelName }
 }

@@ -3,8 +3,15 @@ import { RunCoordinator } from '../../src/coordinator/run-coordinator'
 import { createRun, createThread, appendEvent, closeDb, getRunThreads, getThreadEvents, getThread } from '../../src/memory/sqlite'
 import { Sandbox } from '../../src/runtime/sandbox'
 import { Session } from '../../src/runtime/session'
-import { Harness } from '../../src/runtime/harness'
 import { ToolRegistry } from '../../src/runtime/tool-registry'
+
+vi.mock('../../src/agents/adapters', () => ({
+  getAdapter: vi.fn().mockReturnValue({
+    start: async function*() { yield { type: 'done', summary: 'subagent-summary' } },
+    supportedModels: () => ['gemini-3.0-pro'],
+    cancel: vi.fn()
+  })
+}));
 
 vi.mock('../../src/runtime/sandbox', () => ({
   Sandbox: {
@@ -20,20 +27,7 @@ vi.mock('../../src/runtime/sandbox', () => ({
   },
 }))
 
-vi.mock('../../src/runtime/harness', () => {
-  return {
-    Harness: vi.fn().mockImplementation(function() {
-      return {
-        run: vi.fn().mockResolvedValue({
-          status: 'success',
-          diff: 'diff-content',
-          summary: 'subagent-summary',
-          artifacts: [],
-        }),
-      }
-    }),
-  }
-})
+
 
 vi.mock('../../src/agents/catalog', () => ({
   selectAgent: vi.fn().mockResolvedValue({
