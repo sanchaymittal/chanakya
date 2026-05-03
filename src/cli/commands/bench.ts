@@ -12,10 +12,6 @@ async function loadConfig(): Promise<any> {
 
 export function registerBench(program: Command) {
   const bench = program.command('bench')
-  bench.command('fetch').action(async () => {
-    // simplified implementation for task
-    process.stdout.write('fetch not implemented in this scope\n')
-  })
   bench.command('show <model>').action(async (model: string) => {
     const c = await loadBenchCache()
     process.stdout.write(JSON.stringify(c[model] ?? null, null, 2) + '\n')
@@ -29,8 +25,5 @@ export function registerBench(program: Command) {
       apiKey: process.env.CHANAKYA_LLM_STATS_KEY ?? cfg.benchProvider.apiKey,
     })
     process.stdout.write((await provider.listCategories()).join('\n') + '\n')
-  })
-  bench.command('resolve').option('--auto').action(async () => {
-    process.stdout.write('resolve not implemented in this scope\n')
   })
 }

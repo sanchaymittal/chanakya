@@ -13,7 +13,7 @@ const MESSAGES: Record<BlockerCode, (ctx: any) => string> = {
   'no-agents-available': (c) => `blocker: no coding-agent CLI available (checked ${c.configured ?? '?'}); install one or add ~/.chanakya/agents.d/<your>.json`,
   'all-quota-exhausted': (c) => `blocker: all agents quota-exhausted; next reset ${c.nextReset ?? 'unknown'}`,
   'no-candidate-survived-filters': () => 'blocker: no candidate survived hard filters (availability + quota + scoring)',
-  'no-scoring-signal': () => "blocker: no scoring signal — run 'chanakya bench fetch' or set ~/.chanakya/aliases.json",
+  'no-scoring-signal': () => "blocker: no scoring signal — set ~/.chanakya/aliases.json",
   'unknown-intent': (c) => `blocker: intent '${c.intent}' not configured; known: ${(c.known ?? []).join(', ')}`,
 }
 

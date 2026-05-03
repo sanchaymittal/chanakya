@@ -189,11 +189,9 @@ Manage the ZeroEval benchmark cache used by the `bench` scorer in the decision t
 
 | Subcommand              | Purpose                                                |
 |-------------------------|--------------------------------------------------------|
-| `bench fetch [--force]` | Download latest scores from ZeroEval into local cache. |
 | `bench show <model>`    | Print cached scores for one model.                     |
 | `bench categories`      | List benchmark categories used for routing.            |
-| `bench resolve <intent>`| Show which category an intent maps to.                 |
-| `bench clear`           | Drop the cache (next `fetch` re-populates).            |
+| `bench clear`           | Drop the cache.                                        |
 
 ---
 
