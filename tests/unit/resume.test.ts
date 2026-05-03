@@ -125,7 +125,7 @@ describe('RunCoordinator.resume()', () => {
     const coordinator = new RunCoordinator()
     const result = await coordinator.resume(runId)
 
-    // Task should have been re-spawned (harness.run called)
+    // Task should have been re-spawned via SDK adapter
     expect(result.finalStatus).toMatch(/^(success|partial|failure)$/)
   })
 

@@ -71,8 +71,6 @@ export interface DispatchOneTaskInput {
   _adapterFactory?: (name: string, options: Record<string, unknown>) => AgentAdapter
   /** Injection hook for MCP server — allows tests to mock the server. */
   _mcpServerFactory?: (toolset: ReturnType<typeof ToolRegistry.assemble>, session: Session) => { start(): Promise<{ url: string }>; stop(): Promise<void> }
-  /** M.11 — delay (ms) between push attempts; defaults to 1000. Tests pass 0 for speed. */
-  _pushRetryDelayMs?: number
 }
 
 export interface DispatchOneTaskResult {

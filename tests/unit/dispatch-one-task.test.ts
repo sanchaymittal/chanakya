@@ -32,7 +32,6 @@ describe('dispatchOneTask SDK routing', () => {
         push: async () => {},
         createPR: async () => 'https://github.com/owner/repo/pull/1',
         commitAll: async () => {},
-        commitAllowlisted: () => {},
         hasCommitsBeyondBase: () => true,
         hasUncommittedChanges: () => false,
         currentBranch: () => 'feat/smoke',
@@ -77,7 +76,6 @@ describe('dispatchOneTask SDK routing', () => {
         push: async () => {},
         createPR: async () => '',
         commitAll: async () => {},
-        commitAllowlisted: () => {},
         hasCommitsBeyondBase: () => false,
         hasUncommittedChanges: () => false,
         currentBranch: () => 'feat/x',
@@ -125,7 +123,7 @@ describe('dispatchOneTask SDK routing', () => {
         _sandboxFactory: vi.fn(async () => ({
           root: '/tmp', branch: 'feat/x', diffSinceBase: async () => '', remove: async () => {},
           push: async () => {}, createPR: async () => '', commitAll: async () => {},
-          commitAllowlisted: () => {}, hasCommitsBeyondBase: () => false,
+          hasCommitsBeyondBase: () => false,
           hasUncommittedChanges: () => false, currentBranch: () => 'feat/x', remoteBranchUrl: () => null,
         })) as any,
       })
@@ -164,12 +162,204 @@ describe('dispatchOneTask — codex SDK routing (T7)', () => {
         root: '/tmp/sandbox', branch: 'feat/codex-x',
         diffSinceBase: async () => '', remove: async () => {}, push: async () => {},
         createPR: async () => 'https://github.com/example/pr/1',
-        commitAll: async () => {}, commitAllowlisted: () => {},
+        commitAll: async () => {},
         hasCommitsBeyondBase: () => false, hasUncommittedChanges: () => false,
         currentBranch: () => 'feat/codex-x', remoteBranchUrl: () => null,
       })) as any,
     })
     expect(adapterStart).toHaveBeenCalled()
     expect(result.status).toBe('success')
+  })
+})
+
+describe('dispatchOneTask — cascade / retry-on-failure (port from dispatch-one-task-retry)', () => {
+  it('retries with second adapter after first yields error; decisionChain has 2 entries; excludeAgents accumulates', async () => {
+    const failStart = vi.fn(async function* () {
+      yield { type: 'error' as const, kind: 'transient', message: 'first agent boom' }
+    })
+    const okStart = vi.fn(async function* () {
+      yield { type: 'done' as const, summary: 'recovered on attempt 2' }
+    })
+    const failingAdapter = {
+      name: 'gemini',
+      supportedModels: () => ['gemini-3-pro'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: failStart,
+      cancel: async () => {},
+    }
+    const successAdapter = {
+      name: 'claude-code',
+      supportedModels: () => ['claude-sonnet-4-6'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: okStart,
+      cancel: async () => {},
+    }
+    const selectAgentSpy = vi.fn()
+      .mockResolvedValueOnce({ name: 'gemini', model: 'gemini-3-pro' })
+      .mockResolvedValueOnce({ name: 'claude-code', model: 'claude-sonnet-4-6' })
+
+    const result = await dispatchOneTask({
+      runId: 'r-cascade', taskId: 't-cascade', name: 'cascade-smoke', intent: 'do',
+      agentType: 'auto',
+      baseBranch: 'main',
+      publishMode: 'none',
+      _selectAgent: selectAgentSpy as any,
+      _adapterFactory: (name: string) => (name === 'gemini' ? failingAdapter : successAdapter) as any,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox', branch: 'feat/cascade',
+        diffSinceBase: async () => '', remove: async () => {}, push: async () => {},
+        createPR: async () => '', commitAll: async () => {},
+        hasCommitsBeyondBase: () => false, hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/cascade', remoteBranchUrl: () => null,
+      })) as any,
+    })
+
+    expect(result.status).toBe('success')
+    expect(result.summary).toBe('recovered on attempt 2')
+    // decisionChain holds one entry per attempt (2) + one trailing summary entry on success (3 total).
+    expect(result.decisionChain!.length).toBeGreaterThanOrEqual(2)
+    expect(result.decisionChain![0].agent).toBe('gemini')
+    expect(result.decisionChain![1].agent).toBe('claude-code')
+    expect(selectAgentSpy).toHaveBeenCalledTimes(2)
+    expect(selectAgentSpy.mock.calls[1][2].excludeAgents).toContain('gemini')
+  })
+})
+
+describe('dispatchOneTask — publishMode=pr happy path (production default)', () => {
+  it('commits + pushes + opens PR when adapter yields done', async () => {
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'done' as const, summary: 'feature implemented' }
+    })
+    const mockAdapter = {
+      name: 'gemini',
+      supportedModels: () => ['gemini-3-pro'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+    const commitAll = vi.fn(async () => {})
+    const push = vi.fn(async () => {})
+    const createPR = vi.fn(async () => 'https://github.com/sanchaymittal/chanakya/pull/999')
+
+    const result = await dispatchOneTask({
+      runId: 'r-pr', taskId: 't-pr', name: 'pr-smoke', intent: 'add a feature',
+      agentType: 'gemini',
+      baseBranch: 'main',
+      publishMode: 'pr',
+      _selectAgent: vi.fn().mockResolvedValue({ name: 'gemini', model: 'gemini-3-pro' }) as any,
+      _adapterFactory: () => mockAdapter as any,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox', branch: 'feat/x',
+        diffSinceBase: async () => '+content',
+        remove: async () => {},
+        push,
+        createPR,
+        commitAll,
+        hasCommitsBeyondBase: () => true, hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/x', remoteBranchUrl: () => null,
+      })) as any,
+    })
+
+    expect(result.status).toBe('success')
+    expect(result.prUrl).toBe('https://github.com/sanchaymittal/chanakya/pull/999')
+    expect(commitAll).toHaveBeenCalled()
+    expect(push).toHaveBeenCalled()
+    expect(createPR).toHaveBeenCalled()
+    // Lock the production sequence: commitAll → push → createPR
+    const commitOrder = commitAll.mock.invocationCallOrder[0]
+    const pushOrder = push.mock.invocationCallOrder[0]
+    const prOrder = createPR.mock.invocationCallOrder[0]
+    expect(commitOrder).toBeLessThan(pushOrder)
+    expect(pushOrder).toBeLessThan(prOrder)
+  })
+
+  it('does not throw when createPR errors (smoke; extractRepoPrUrl recovery requires real git remote)', async () => {
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'done' as const, summary: 'work done' }
+    })
+    const mockAdapter = {
+      name: 'gemini',
+      supportedModels: () => ['gemini-3-pro'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+    const failingCreatePR = vi.fn(async () => {
+      const err: Error & { stderr?: Buffer } = new Error('a pull request for branch X already exists')
+      err.stderr = Buffer.from('https://github.com/sanchaymittal/chanakya/pull/777')
+      throw err
+    })
+
+    const result = await dispatchOneTask({
+      runId: 'r-recover', taskId: 't-recover', name: 'pr-recover', intent: 'x',
+      agentType: 'gemini',
+      baseBranch: 'main',
+      publishMode: 'pr',
+      _selectAgent: vi.fn().mockResolvedValue({ name: 'gemini', model: 'gemini-3-pro' }) as any,
+      _adapterFactory: () => mockAdapter as any,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox', branch: 'feat/x',
+        diffSinceBase: async () => '+',
+        remove: async () => {}, push: async () => {},
+        createPR: failingCreatePR,
+        commitAll: async () => {},
+        hasCommitsBeyondBase: () => true, hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/x', remoteBranchUrl: () => null,
+      })) as any,
+    })
+
+    // The dispatch must not throw when createPR fails — error is caught + recovery attempted.
+    // prUrl recovery via extractRepoPrUrl needs a real git repo with origin remote, so we just
+    // verify the createPR error doesn't escape and the result still reports success.
+    expect(result.status).toBe('success')
+    expect(failingCreatePR).toHaveBeenCalled()
+  })
+})
+
+describe('dispatchOneTask — task:decision JSONL path (C1; bus.emitTask path not covered)', () => {
+  it('appends task:decision event to session with attempt, agent, model, worktree fields', async () => {
+    const appendSpy = vi.fn()
+    const sessionFactory = vi.fn().mockReturnValue({
+      sessionId: 'sess-decision',
+      append: appendSpy,
+      events: () => [],
+    })
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'done' as const, summary: 'ok' }
+    })
+    const mockAdapter = {
+      name: 'gemini',
+      supportedModels: () => ['gemini-3-pro'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+
+    await dispatchOneTask({
+      runId: 'r-decision', taskId: 't-decision', name: 'decision-smoke', intent: 'x',
+      agentType: 'gemini',
+      baseBranch: 'main',
+      publishMode: 'none',
+      _selectAgent: vi.fn().mockResolvedValue({ name: 'gemini', model: 'gemini-3-pro' }) as any,
+      _adapterFactory: () => mockAdapter as any,
+      _sessionFactory: sessionFactory as any,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox', branch: 'feat/x',
+        diffSinceBase: async () => '', remove: async () => {}, push: async () => {},
+        createPR: async () => '', commitAll: async () => {},
+        hasCommitsBeyondBase: () => false, hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/x', remoteBranchUrl: () => null,
+      })) as any,
+    })
+
+    const decisionCalls = appendSpy.mock.calls.filter(c => c[0] === 'task:decision')
+    expect(decisionCalls.length).toBeGreaterThanOrEqual(1)
+    const payload = decisionCalls[0][1]
+    expect(payload.taskId).toBe('t-decision')
+    expect(payload.attempt).toBe(1)
+    expect(payload.agent).toBe('gemini')
+    expect(payload.model).toBe('gemini-3-pro')
+    expect(payload.worktree_root).toBe('/tmp/sandbox')
+    expect(payload.worktree_branch).toBe('feat/x')
   })
 })
