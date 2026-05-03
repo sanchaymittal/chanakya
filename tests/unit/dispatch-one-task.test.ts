@@ -1,5 +1,13 @@
-import { describe, it, expect, vi } from 'vitest'
-import { dispatchOneTask } from '../../src/core/dispatch-one-task'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import * as fs from 'node:fs/promises'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import { dispatchOneTask, extractRepoPrUrl, loadChanakyaConfig } from '../../src/core/dispatch-one-task'
+
+vi.mock('../../src/runtime/git-utils', () => ({
+  currentRepoUrlPrefix: vi.fn(),
+}))
+import { currentRepoUrlPrefix } from '../../src/runtime/git-utils'
 
 describe('dispatchOneTask SDK routing', () => {
   it('routes through SDK adapter', async () => {
@@ -361,5 +369,193 @@ describe('dispatchOneTask — task:decision JSONL path (C1; bus.emitTask path no
     expect(payload.model).toBe('gemini-3-pro')
     expect(payload.worktree_root).toBe('/tmp/sandbox')
     expect(payload.worktree_branch).toBe('feat/x')
+  })
+
+  it('emits task:decision through bus when bus is provided', async () => {
+    const emitTaskSpy = vi.fn()
+    const fakeBus = {
+      emitTask: emitTaskSpy,
+      emit: vi.fn(),
+      on: vi.fn(),
+    }
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'done' as const, summary: 'ok' }
+    })
+    const mockAdapter = {
+      name: 'gemini',
+      supportedModels: () => ['gemini-3-pro'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+
+    await dispatchOneTask({
+      runId: 'r-bus', taskId: 't-bus', name: 'bus-smoke', intent: 'x',
+      agentType: 'gemini',
+      baseBranch: 'main',
+      publishMode: 'none',
+      bus: fakeBus as any,
+      _selectAgent: vi.fn().mockResolvedValue({ name: 'gemini', model: 'gemini-3-pro' }) as any,
+      _adapterFactory: () => mockAdapter as any,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox', branch: 'feat/x',
+        diffSinceBase: async () => '', remove: async () => {}, push: async () => {},
+        createPR: async () => '', commitAll: async () => {},
+        hasCommitsBeyondBase: () => false, hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/x', remoteBranchUrl: () => null,
+      })) as any,
+    })
+
+    expect(emitTaskSpy).toHaveBeenCalledWith('task:decision', 't-bus', expect.objectContaining({
+      attempt: 1,
+      agent: 'gemini',
+      model: 'gemini-3-pro',
+      worktree_root: '/tmp/sandbox',
+      worktree_branch: 'feat/x',
+    }))
+  })
+})
+
+describe('dispatchOneTask — decisionChain agentType attribution', () => {
+  it('records resolved agent.name (not raw agentType) in trailing decisionChain entry on success', async () => {
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'done' as const, summary: 'ok' }
+    })
+    const mockAdapter = {
+      name: 'gemini',
+      supportedModels: () => ['gemini-3-pro'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+
+    const result = await dispatchOneTask({
+      runId: 'r-attr', taskId: 't-attr', name: 'attr-smoke', intent: 'x',
+      agentType: 'auto',
+      baseBranch: 'main',
+      publishMode: 'none',
+      _selectAgent: vi.fn().mockResolvedValue({ name: 'gemini', model: 'gemini-3-pro' }) as any,
+      _adapterFactory: () => mockAdapter as any,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox', branch: 'feat/x',
+        diffSinceBase: async () => '', remove: async () => {}, push: async () => {},
+        createPR: async () => '', commitAll: async () => {},
+        hasCommitsBeyondBase: () => false, hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/x', remoteBranchUrl: () => null,
+      })) as any,
+    })
+
+    expect(result.status).toBe('success')
+    const last = result.decisionChain![result.decisionChain!.length - 1]
+    expect(last.agent).toBe('gemini')
+    expect(last.agent).not.toBe('auto')
+    expect(last.model).toBe('gemini-3-pro')
+    expect(last.reason).toBe('sdk-tier')
+  })
+
+  it('records resolved agent.name in trailing decisionChain entry on publishMode=pr success', async () => {
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'done' as const, summary: 'feature implemented' }
+    })
+    const mockAdapter = {
+      name: 'gemini',
+      supportedModels: () => ['gemini-3-pro'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+
+    const result = await dispatchOneTask({
+      runId: 'r-attr-pr', taskId: 't-attr-pr', name: 'attr-pr-smoke', intent: 'x',
+      agentType: 'auto',
+      baseBranch: 'main',
+      publishMode: 'pr',
+      _selectAgent: vi.fn().mockResolvedValue({ name: 'gemini', model: 'gemini-3-pro' }) as any,
+      _adapterFactory: () => mockAdapter as any,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox', branch: 'feat/x',
+        diffSinceBase: async () => '+content',
+        remove: async () => {}, push: async () => {},
+        createPR: async () => 'https://github.com/sanchaymittal/chanakya/pull/12',
+        commitAll: async () => {},
+        hasCommitsBeyondBase: () => true, hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/x', remoteBranchUrl: () => null,
+      })) as any,
+    })
+
+    expect(result.status).toBe('success')
+    const last = result.decisionChain![result.decisionChain!.length - 1]
+    expect(last.agent).toBe('gemini')
+    expect(last.agent).not.toBe('auto')
+    expect(last.reason).toBe('sdk-tier')
+  })
+})
+
+describe('extractRepoPrUrl', () => {
+  beforeEach(() => {
+    vi.mocked(currentRepoUrlPrefix).mockReset()
+  })
+
+  it('returns matching PR URL from sources when prefix resolves', () => {
+    vi.mocked(currentRepoUrlPrefix).mockReturnValue('https://github.com/sanchaymittal/chanakya/pull/')
+    const stderr = 'a pull request for branch X already exists at https://github.com/sanchaymittal/chanakya/pull/777'
+    expect(extractRepoPrUrl('/tmp/sandbox', stderr)).toBe('https://github.com/sanchaymittal/chanakya/pull/777')
+  })
+
+  it('rejects URLs from foreign repos (scoping by current repo prefix)', () => {
+    vi.mocked(currentRepoUrlPrefix).mockReturnValue('https://github.com/sanchaymittal/chanakya/pull/')
+    const stderr = 'see https://github.com/other/repo/pull/123'
+    expect(extractRepoPrUrl('/tmp/sandbox', stderr)).toBeUndefined()
+  })
+
+  it('returns undefined when no remote prefix can be resolved', () => {
+    vi.mocked(currentRepoUrlPrefix).mockReturnValue(undefined)
+    expect(extractRepoPrUrl('/tmp/sandbox', 'https://github.com/sanchaymittal/chanakya/pull/1')).toBeUndefined()
+  })
+
+  it('searches multiple sources in order, returning first match', () => {
+    vi.mocked(currentRepoUrlPrefix).mockReturnValue('https://github.com/sanchaymittal/chanakya/pull/')
+    const result = extractRepoPrUrl(
+      '/tmp/sandbox',
+      undefined,
+      'no url here',
+      'pr at https://github.com/sanchaymittal/chanakya/pull/42',
+      'https://github.com/sanchaymittal/chanakya/pull/99',
+    )
+    expect(result).toBe('https://github.com/sanchaymittal/chanakya/pull/42')
+  })
+
+  it('skips null and undefined sources', () => {
+    vi.mocked(currentRepoUrlPrefix).mockReturnValue('https://github.com/sanchaymittal/chanakya/pull/')
+    expect(extractRepoPrUrl('/tmp/sandbox', null, undefined)).toBeUndefined()
+  })
+})
+
+describe('loadChanakyaConfig', () => {
+  let tmpHome: string
+  beforeEach(async () => {
+    tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-cfg-'))
+    process.env.CHANAKYA_HOME = tmpHome
+  })
+  afterEach(async () => {
+    await fs.rm(tmpHome, { recursive: true, force: true })
+    delete process.env.CHANAKYA_HOME
+  })
+
+  it('parses config.json from CHANAKYA_HOME and returns the object', async () => {
+    await fs.writeFile(path.join(tmpHome, 'config.json'), JSON.stringify({ benchProvider: { name: 'mock' } }))
+    const cfg = await loadChanakyaConfig()
+    expect(cfg).toEqual({ benchProvider: { name: 'mock' } })
+  })
+
+  it('returns {} when config.json is missing', async () => {
+    const cfg = await loadChanakyaConfig()
+    expect(cfg).toEqual({})
+  })
+
+  it('returns {} when config.json is malformed', async () => {
+    await fs.writeFile(path.join(tmpHome, 'config.json'), '{ not valid json')
+    const cfg = await loadChanakyaConfig()
+    expect(cfg).toEqual({})
   })
 })
