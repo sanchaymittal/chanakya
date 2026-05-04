@@ -108,12 +108,14 @@ export class Session {
   }
 
   markComplete(summary: string): void {
+    if (this._complete) return
     this._complete = true
     this._summary = summary
     this.append('task_complete', { taskId: this.taskId, summary })
   }
 
   markFailed(reason: string): void {
+    if (this._complete) return
     this._complete = true
     this._failed = true
     this._failureReason = reason
