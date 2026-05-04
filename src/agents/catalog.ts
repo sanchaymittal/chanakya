@@ -105,14 +105,26 @@ export async function selectAgent(
     config: any
     benchProvider: BenchProvider
     excludeAgents?: string[]
+    isPinned?: boolean  // True when agentType is not 'auto' (user pinned a specific agent)
   },
 ): Promise<{ name: string; model: string }> {
   const excludeSet = new Set(ctx.excludeAgents ?? [])
   let agentName: string | undefined = agentFlag === 'auto' ? undefined : agentFlag
   let modelName: string | undefined = modelFlag
 
-  // If the explicitly requested agent is excluded, clear it to force auto-selection
-  if (agentName && excludeSet.has(agentName)) {
+  // Attempt-1 pin fast path: if a pin is active (agentFlag !== 'auto') AND it has not
+  // already been excluded by a prior failed attempt, honor the pin and skip selectModel
+  // entirely. This is what makes --agent X "first-choice" semantics work on the first
+  // attempt without consulting cache or scorers.
+  if (agentFlag && agentFlag !== 'auto' && !excludeSet.has(agentFlag)) {
+    agentName = agentFlag
+    // modelName retains modelFlag if supplied; defaults are filled in below.
+  } else if (agentName && excludeSet.has(agentName)) {
+    // Cascade path (attempt 2+): the pinned agent has now been excluded because its
+    // adapter failed on attempt 1. Clear agentName so selectModel runs against the
+    // remaining (filtered) agents. We still pass isPinned=true downstream so the
+    // cache is bypassed — pin retries should pick a fresh agent, not a stale cached
+    // decision from before the pin was set.
     agentName = undefined
     modelName = undefined
   }
@@ -129,7 +141,7 @@ export async function selectAgent(
     }
     const decision = await selectModel(
       { intent: ctx.intent, effort: ctx.effort, constraints: ctx.constraints as Record<string, unknown> | undefined },
-      { benchProvider: ctx.benchProvider, config: ctx.config, agents: filteredAgents },
+      { benchProvider: ctx.benchProvider, config: ctx.config, agents: filteredAgents, isPinned: ctx.isPinned },
     )
     agentName = decision.agent
     modelName = decision.model

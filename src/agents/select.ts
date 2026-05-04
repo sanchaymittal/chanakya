@@ -18,6 +18,7 @@ export interface SelectOptions {
   runId?: string
   taskId?: string
   threadId?: string
+  isPinned?: boolean  // True when agent is pinned (skip cache)
 }
 
 function runCheck(cmd: string): Promise<boolean> {
@@ -149,7 +150,8 @@ export async function selectModel(
     runtimeStateVersion: stateVersion,
   })
   const ttl = config.decisionCache?.ttlHours ?? 4
-  if (config.decisionCache?.enabled !== false) {
+  // Skip cache read when pinned (pin overrides cached scorer decisions)
+  if (!opts.isPinned && config.decisionCache?.enabled !== false) {
     const cached = await getFreshDecision(cacheKey, ttl)
     if (cached) {
       if (opts.runId) {
@@ -180,7 +182,10 @@ export async function selectModel(
     reason: 'deterministic-fallback',
     source: 'deterministic-fallback',
   }
-  await putDecision(cacheKey, fallback)
+  // Skip cache write when pinned (pin decision is transient, don't pollute cache)
+  if (!opts.isPinned) {
+    await putDecision(cacheKey, fallback)
+  }
 
   if (opts.runId) {
     appendEvent(opts.runId, 'task:decision', {
