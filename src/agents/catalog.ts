@@ -112,9 +112,19 @@ export async function selectAgent(
   let agentName: string | undefined = agentFlag === 'auto' ? undefined : agentFlag
   let modelName: string | undefined = modelFlag
 
-  // If the explicitly requested agent is excluded, clear it to force auto-selection
-  // UNLESS the agent was pinned (agentFlag !== 'auto'), in which case pin overrides exclusion
-  if (agentName && excludeSet.has(agentName) && agentFlag === 'auto') {
+  // Attempt-1 pin fast path: if a pin is active (agentFlag !== 'auto') AND it has not
+  // already been excluded by a prior failed attempt, honor the pin and skip selectModel
+  // entirely. This is what makes --agent X "first-choice" semantics work on the first
+  // attempt without consulting cache or scorers.
+  if (agentFlag && agentFlag !== 'auto' && !excludeSet.has(agentFlag)) {
+    agentName = agentFlag
+    // modelName retains modelFlag if supplied; defaults are filled in below.
+  } else if (agentName && excludeSet.has(agentName)) {
+    // Cascade path (attempt 2+): the pinned agent has now been excluded because its
+    // adapter failed on attempt 1. Clear agentName so selectModel runs against the
+    // remaining (filtered) agents. We still pass isPinned=true downstream so the
+    // cache is bypassed — pin retries should pick a fresh agent, not a stale cached
+    // decision from before the pin was set.
     agentName = undefined
     modelName = undefined
   }
@@ -147,11 +157,6 @@ export async function selectAgent(
       )
     }
     modelName = entry.defaultModel
-  }
-
-  // When pinned, agentName MUST be resolved by this point
-  if (ctx.isPinned && !agentName) {
-    throw new Error(`Pinned agent "${agentFlag}" could not be resolved. Check agent catalog and exclusions.`)
   }
 
   if (!agentName || !modelName) {
