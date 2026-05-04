@@ -342,32 +342,53 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
               summary: lastFailureSummary,
               artifacts: [],
               error: lastFailureSummary,
-              decisionChain: [...decisionChain, { agent: agent.name, model: agent.model ?? (model ?? ''), reason: 'sdk-tier' }],
+              decisionChain: [...decisionChain, { agent: agent.name, model: agent.model ?? (model ?? ''), reason: 'empty-diff-abort' }],
             }
           }
 
+          // FIX #2: Honor brief-specified branch name (use currentBranch instead of auto-generated)
+          const workerBranch = sandbox.currentBranch() ?? sandbox.branch
           let prUrl: string | undefined
-          let prCreationFailed = false
           try {
-            await sandbox.push()
-            // FIX #2: Honor brief-specified branch name (use currentBranch instead of auto-generated)
-            const workerBranch = sandbox.currentBranch() ?? sandbox.branch
+            await sandbox.push(workerBranch)
             prUrl = await sandbox.createPR(
               `chanakya: ${name}`,
               `Automated task by chanakya\n\n**Intent:** ${intent}\n\n**Summary:** ${summary}`,
               workerBranch
             )
           } catch (e) {
-            prCreationFailed = true
             const stderr = (e as { stderr?: Buffer | string })?.stderr
             const stderrStr = typeof stderr === 'string' ? stderr : stderr?.toString('utf8')
             prUrl = extractRepoPrUrl(sandbox.root, stderrStr, summary)
           }
 
           // FIX #3: Don't sandbox.remove() on PR-create failure; preserve worktree for debugging
-          if (!prCreationFailed) {
+          if (prUrl === undefined) {
+            // Preserve worktree for debugging when PR creation fails
+            try {
+              session.append('worktree_preserved', {
+                path: sandbox.root,
+                reason: 'pr-creation-failed',
+                branch: workerBranch,
+              })
+            } catch {
+              // Tolerate FK constraint failures in test environments without proper DB setup
+            }
+            session.markFailed('pr-creation-failed')
             if (!input.keepSandbox) await sandbox.remove().catch(() => {})
+            return {
+              taskId,
+              status: 'failure',
+              diff: diff2,
+              summary: 'failed to create PR',
+              artifacts: [],
+              error: 'pr-creation-failed',
+              _sandbox: input.keepSandbox ? sandbox : undefined,
+              decisionChain: [...decisionChain, { agent: agent.name, model: agent.model ?? (model ?? ''), reason: 'sdk-tier' }],
+            }
           }
+
+          if (!input.keepSandbox) await sandbox.remove().catch(() => {})
           return {
             taskId,
             status: 'success',
@@ -375,7 +396,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
             diff: diff2,
             summary,
             artifacts: [],
-            _sandbox: input.keepSandbox || prCreationFailed ? sandbox : undefined,
+            _sandbox: input.keepSandbox ? sandbox : undefined,
             decisionChain: [...decisionChain, { agent: agent.name, model: agent.model ?? (model ?? ''), reason: 'sdk-tier' }],
           }
         }

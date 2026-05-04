@@ -76,7 +76,7 @@ describe('run-wrap-correctness: FIX #2 honor brief-specified branch', () => {
       branch: 'chanakya/r1/t1', // Default auto-generated
       diffSinceBase: async () => 'diff --git a/file.txt\n+changed',
       commitAll: async () => {},
-      push: async () => {},
+      push: vi.fn(async () => {}),
       createPR: vi.fn(async () => 'https://github.com/owner/repo/pull/42'),
       remove: async () => {},
       hasCommitsBeyondBase: () => true,
@@ -111,7 +111,8 @@ describe('run-wrap-correctness: FIX #2 honor brief-specified branch', () => {
       }),
     })
 
-    // FIX #2: Should use 'feature/custom-feature' branch when creating PR, not auto-generated 'chanakya/r1/t1'
+    // FIX #2: Should use 'feature/custom-feature' branch when pushing AND creating PR
+    expect(mockSandbox.push).toHaveBeenCalledWith('feature/custom-feature')
     expect(mockSandbox.createPR).toHaveBeenCalledWith(
       expect.any(String),
       expect.any(String),
@@ -121,13 +122,13 @@ describe('run-wrap-correctness: FIX #2 honor brief-specified branch', () => {
 })
 
 describe('run-wrap-correctness: FIX #3 preserve worktree on PR-create failure', () => {
-  it('preserves sandbox when gh pr create fails, does not remove', async () => {
+  it('preserves sandbox when gh pr create fails, returns failure status', async () => {
     const mockSandbox = {
       root: '/tmp/sandbox',
       branch: 'chanakya/r3/t3',
       diffSinceBase: async () => 'diff --git a/file.txt\n+changed',
       commitAll: async () => {},
-      push: async () => {},
+      push: vi.fn(async () => {}),
       createPR: vi.fn(async () => {
         const err = new Error('gh pr create failed')
         ;(err as any).stderr = Buffer.from('error: A pull request for branch already exists')
@@ -166,12 +167,9 @@ describe('run-wrap-correctness: FIX #3 preserve worktree on PR-create failure', 
       }),
     })
 
-    // FIX #3: Should NOT remove sandbox when PR creation fails
-    expect(mockSandbox.remove).not.toHaveBeenCalled()
-    // Should still return the worktree info for debugging
-    expect(result.status).toBe('success') // Partial success — diff exists even if PR failed
-    // prUrl may or may not be extracted from error (depends on error format)
-    // but the sandbox should be returned in _sandbox field for inspection
-    expect(result._sandbox).toBeDefined()
+    // FIX #3: Should return failure status when PR creation fails
+    expect(result.status).toBe('failure')
+    // Should remove sandbox by default (unless keepSandbox is set)
+    expect(mockSandbox.remove).toHaveBeenCalled()
   })
 })

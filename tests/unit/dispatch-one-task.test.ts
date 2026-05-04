@@ -354,6 +354,9 @@ describe('dispatchOneTask — publishMode=pr happy path (production default)', (
   })
 
   it('does not throw when createPR errors (smoke; extractRepoPrUrl recovery requires real git remote)', async () => {
+    // Mock currentRepoUrlPrefix to enable extractRepoPrUrl to recover the URL from stderr
+    vi.mocked(currentRepoUrlPrefix).mockReturnValue('https://github.com/sanchaymittal/chanakya/pull/')
+
     const adapterStart = vi.fn(async function* () {
       yield { type: 'done' as const, summary: 'work done' }
     })
@@ -389,10 +392,13 @@ describe('dispatchOneTask — publishMode=pr happy path (production default)', (
     })
 
     // The dispatch must not throw when createPR fails — error is caught + recovery attempted.
-    // prUrl recovery via extractRepoPrUrl needs a real git repo with origin remote, so we just
-    // verify the createPR error doesn't escape and the result still reports success.
+    // When extractRepoPrUrl successfully recovers the URL from stderr, prUrl is defined and
+    // the result reports success (partial success — diff exists and PR URL recovered).
     expect(result.status).toBe('success')
+    expect(result.prUrl).toBe('https://github.com/sanchaymittal/chanakya/pull/777')
     expect(failingCreatePR).toHaveBeenCalled()
+
+    vi.mocked(currentRepoUrlPrefix).mockReset()
   })
 })
 

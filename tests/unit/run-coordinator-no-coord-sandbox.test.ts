@@ -42,6 +42,7 @@ vi.mock('../../src/runtime/sandbox', () => ({
       remove: vi.fn().mockResolvedValue(undefined),
       push: vi.fn().mockResolvedValue(undefined),
       createPR: vi.fn().mockResolvedValue('http://pr-url'),
+      currentBranch: vi.fn().mockReturnValue('feat/task-branch'),
     }),
   },
 }))

@@ -48,11 +48,12 @@ export class Sandbox {
     }
   }
 
-  async push(remote = 'origin'): Promise<void> {
+  async push(branch?: string, remote = 'origin'): Promise<void> {
+    const targetBranch = branch ?? this.branch
     try {
-      execFileSync('git', ['push', remote, this.branch], { cwd: this.root, stdio: 'pipe' })
+      execFileSync('git', ['push', remote, targetBranch], { cwd: this.root, stdio: 'pipe' })
     } catch (error) {
-      console.error(`Error pushing changes for sandbox ${this.root} to ${remote}/${this.branch}:`, error)
+      console.error(`Error pushing changes for sandbox ${this.root} to ${remote}/${targetBranch}:`, error)
       throw error
     }
   }
