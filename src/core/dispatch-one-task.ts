@@ -114,6 +114,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
   const decisionChain: Array<{ agent: string; model: string; reason: string }> = []
   const excludeAgents: string[] = []
   let lastFailureSummary = ''
+  let lastSession: Session | undefined
   const createPr = shouldCreatePr(input.publishMode)
 
   // Load user config once; fall back to {} when the file is absent or malformed.
@@ -123,6 +124,10 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
     // Create a fresh sandbox for each attempt. Include attempt number to avoid branch collisions
     // when the same (runId, taskId) pair is retried.
     const attemptTaskId = attempt === 1 ? taskId : `${taskId}-a${attempt}`
+    // Construct the session before the sandbox so a sandbox-creation failure
+    // still has a session on which to fire markFailed at the exhausted-attempts return.
+    const session = sessionFactory(runId, taskId, input.bus)
+    lastSession = session
     let sandbox: Sandbox
     try {
       sandbox = await sandboxCreate(runId, attemptTaskId, baseBranch)
@@ -131,8 +136,6 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
       lastFailureSummary = `Failed to create sandbox on attempt ${attempt}: ${msg}`
       break
     }
-
-    const session = sessionFactory(runId, taskId, input.bus)
     const toolset = input.bus && input.graph
       ? ToolRegistry.assembleWithCoordination(sandbox, session, input.bus, input.graph, runId)
       : ToolRegistry.assemble(sandbox, session)
@@ -302,6 +305,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         const diff = await sandbox.diffSinceBase().catch(() => '')
 
         if (hasDone) {
+          session.markComplete(summary)
           if (!createPr) {
             if (!input.keepSandbox) await sandbox.remove().catch(() => {})
             return {
@@ -359,6 +363,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
   }
 
   // All attempts exhausted
+  lastSession?.markFailed(lastFailureSummary)
   return {
     taskId,
     status: 'failure',

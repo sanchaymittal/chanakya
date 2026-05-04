@@ -402,6 +402,8 @@ describe('dispatchOneTask — task:decision JSONL path (C1; bus.emitTask path no
       sessionId: 'sess-decision',
       append: appendSpy,
       events: () => [],
+      markComplete: vi.fn(),
+      markFailed: vi.fn(),
     })
     const adapterStart = vi.fn(async function* () {
       yield { type: 'done' as const, summary: 'ok' }
