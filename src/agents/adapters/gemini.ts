@@ -129,6 +129,9 @@ export class GeminiAgentAdapter implements AgentAdapter {
         }
         // Stream ended without agent_end — synthesize done
         yield { type: 'done', summary: '' }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err)
+        yield { type: 'error', kind: 'unknown', message: msg, retryable: false }
       } finally {
         signal.removeEventListener('abort', onAbort)
       }

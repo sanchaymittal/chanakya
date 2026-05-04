@@ -25,7 +25,9 @@ vi.mock('@google/gemini-cli-core', () => { // CI-allow-literal
     async *sendStream(payload: any) {
       await mockProtocol.send(payload)
       while (streamQueue.length > 0) {
-        yield streamQueue.shift()
+        const next = streamQueue.shift()
+        if (next instanceof Error) throw next
+        yield next
       }
     }
     async *stream() {}
@@ -192,6 +194,37 @@ describe('GeminiAgentAdapter', () => {
     const toolCall = events[2]
     expect(toolCall.name).toBe('bash')
     expect(toolCall.callId).toBe('r1')
+  })
+
+  it('start() stream error after agent_init_ok yields error event, never agent_init_failed', async () => {
+    const sdk: any = await import('@google/gemini-cli-core') // CI-allow-literal
+    sdk.streamQueue.length = 0
+    // First yield a normal event, then throw to simulate a mid-stream error
+    sdk.streamQueue.push(
+      { type: 'tool_request', requestId: 'r1', name: 'bash', args: { command: 'echo hi' } },
+      new Error('stream blew up mid-flight'),
+    )
+
+    const adapter = new GeminiAgentAdapter({})
+    const events: any[] = []
+    for await (const e of adapter.start({
+      intent: 'noop',
+      model: 'gemini-2.5-flash', // CI-allow-literal
+      sandboxRoot: '/tmp',
+    })) {
+      events.push(e)
+    }
+
+    const types = events.map(e => e.type)
+    // Must have passed init successfully
+    expect(types.indexOf('agent_init_ok')).toBeGreaterThanOrEqual(0)
+    // Must NOT emit agent_init_failed after a successful init
+    expect(types.includes('agent_init_failed')).toBe(false)
+    // Last event must be a type:error (not agent_init_failed)
+    const last = events.at(-1)
+    expect(last.type).toBe('error')
+    expect(last.message).toBe('stream blew up mid-flight')
+    expect(last.retryable).toBe(false)
   })
 
   it('start() emits cancelled error when signal aborts mid-stream', async () => {
