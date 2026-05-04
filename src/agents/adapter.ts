@@ -31,18 +31,24 @@ export type AgentEvent =
 /**
  * Derive a coarse tool-kind discriminator from a tool's name. Adapters that
  * emit tool_call events without an explicit toolKind get classified by name
- * pattern (bash, replace, mcp `server.tool`, web_search, etc.). Used by the
- * spawn-agent stream formatter to render distinct glyphs per kind.
+ * pattern. Adapters with richer source info (e.g. opencode's `part.kind`)
+ * may override by populating `evt.toolKind` directly.
  */
 export function deriveToolKind(name: string): ToolKind {
   const n = name.toLowerCase()
   if (n === 'bash' || n === 'shell' || n === 'run_shell_command' || n === 'shell_exec') return 'bash'
-  if (n === 'file_change' || n === 'replace' || n === 'write_file' || n === 'edit' || n === 'str_replace_editor' || n.startsWith('write') || n.startsWith('edit_')) return 'file_change'
+  if (n === 'file_change' || n === 'replace' || n === 'write_file' || n === 'edit' || n === 'str_replace_editor' || n.startsWith('write_') || n.startsWith('edit_')) return 'file_change'
   if (n === 'web_search' || n === 'web_fetch') return 'web_search'
   if (n === 'reasoning' || n === 'think') return 'reasoning'
   // MCP tool names appear in two formats: codex's `server.tool` and Claude
   // Code's `mcp__server__tool` (the latter is what chanakya's host MCP wires up).
-  if (n.startsWith('mcp__') || n.includes('.')) return 'mcp'
+  // The dot-form requires a single namespace + non-empty name to avoid mis-classifying
+  // version strings like `1.2.3` or stray-dot tokens like `.local`.
+  if (n.startsWith('mcp__')) return 'mcp'
+  if (n.includes('.')) {
+    const parts = n.split('.')
+    if (parts.length === 2 && parts[0]!.length > 0 && parts[1]!.length > 0) return 'mcp'
+  }
   return 'unknown'
 }
 

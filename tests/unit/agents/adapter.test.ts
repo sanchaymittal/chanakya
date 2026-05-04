@@ -79,6 +79,20 @@ describe('deriveToolKind', () => {
     expect(deriveToolKind('random_tool')).toBe('unknown')
   })
 
+  it('does not mis-classify `write*` (without underscore) as file_change', () => {
+    expect(deriveToolKind('writer')).toBe('unknown')
+    expect(deriveToolKind('writes_audit_log')).toBe('unknown')
+    expect(deriveToolKind('write_file')).toBe('file_change')
+    expect(deriveToolKind('write_log')).toBe('file_change')
+  })
+
+  it('does not mis-classify dotted non-MCP names as mcp', () => {
+    expect(deriveToolKind('1.2.3')).toBe('unknown')
+    expect(deriveToolKind('a.b.c')).toBe('unknown')
+    expect(deriveToolKind('.local')).toBe('unknown')
+    expect(deriveToolKind('foo.')).toBe('unknown')
+  })
+
   it('is case-insensitive on the canonical names', () => {
     expect(deriveToolKind('BASH')).toBe('bash')
     expect(deriveToolKind('Replace')).toBe('file_change')

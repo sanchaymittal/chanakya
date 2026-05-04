@@ -19,6 +19,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { Session } from './session'
 import { Sandbox } from './sandbox'
 import { ToolRegistry } from './tool-registry'
+import { deriveToolKind } from '../agents/adapter'
 
 /** UUID v4 pattern */
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -98,7 +99,7 @@ async function main(): Promise<void> {
 
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const { name, arguments: args } = req.params
-    session.append('tool_call', { tool: name, input: args, ts: new Date().toISOString() })
+    session.append('tool_call', { tool: name, input: args, toolKind: deriveToolKind(name), ts: new Date().toISOString() })
     try {
       const result = await toolset.execute(name, args ?? {})
       session.append('tool_result', { tool: name, output: result.slice(0, 500), ts: new Date().toISOString() })
