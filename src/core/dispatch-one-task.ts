@@ -62,6 +62,21 @@ export interface DispatchOneTaskInput {
   /** Whether chanakya should publish task output as a PR or keep it ephemeral. */
   publishMode?: PublishMode
   keepSandbox?: boolean
+  /**
+   * Per-tool-call timeout in milliseconds. When defined, takes priority over the
+   * CHANAKYA_TOOL_CALL_TIMEOUT_MS env var. Use this field for programmatic multi-dispatch
+   * callers so each dispatchOneTask call gets its own timeout independent of process.env.
+   */
+  toolCallTimeoutMs?: number
+  /**
+   * Per-tool override map (tool name → timeout in seconds). Keys are tool names as emitted
+   * in `tool_call` events (e.g. "Bash", "WebSearch"). When a tool_call arrives and the tool
+   * name is present in this map, its value overrides `toolCallTimeoutMs` for that specific
+   * call. Falls back to `toolCallTimeoutMs` (or the env default) for unmapped tools.
+   *
+   * Env fallback: CHANAKYA_TOOL_CALL_TIMEOUT_OVERRIDES (same JSON shape, values in seconds).
+   */
+  toolCallTimeoutOverrides?: Record<string, number>
   // Coordination tools (optional)
   bus?: RunBus
   graph?: TaskGraph
@@ -134,6 +149,10 @@ function getInitTimeoutMs(): number {
  * Defaults to 60_000 (60s); overridable via CHANAKYA_TOOL_CALL_TIMEOUT_MS env var
  * (the CLI flag --tool-call-timeout=<seconds> sets the same env var).
  *
+ * When DispatchOneTaskInput.toolCallTimeoutMs is provided it takes priority over
+ * this env lookup — use the field for programmatic callers that want per-dispatch
+ * isolation from process.env.
+ *
  * Rationale: ~2.5% of real runs stall mid tool_call — the worker invoked a tool
  * but never received the matching tool_result. The idle watchdog (silence-based)
  * does not catch this because the connection stays open while a slow tool runs.
@@ -145,6 +164,46 @@ function getToolCallTimeoutMs(): number {
     if (isFinite(parsed) && parsed > 0) return parsed
   }
   return 60_000
+}
+
+/**
+ * Parse CHANAKYA_TOOL_CALL_TIMEOUT_OVERRIDES env var.
+ * Expected shape: JSON map of tool-name → seconds (e.g. `{"Bash":300,"WebSearch":120}`).
+ * Returns an empty object on missing / malformed input (loud parse errors are surfaced
+ * at the CLI layer where the flag value is validated).
+ */
+function getToolCallTimeoutOverridesFromEnv(): Record<string, number> {
+  const raw = process.env.CHANAKYA_TOOL_CALL_TIMEOUT_OVERRIDES
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw)
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, number>
+    }
+  } catch {
+    // Invalid JSON — silently ignore env value; CLI layer validates before setting.
+  }
+  return {}
+}
+
+/**
+ * Resolve the effective timeout (ms) for a given tool name.
+ * Checks the override map (input field first, then env fallback), converting the
+ * seconds value to ms. Falls back to the base `toolCallTimeoutMs` when no override
+ * is found.
+ */
+function resolveToolCallTimeoutMs(
+  toolName: string,
+  baseTimeoutMs: number,
+  inputOverrides: Record<string, number> | undefined,
+): number {
+  // Input field takes priority over env var.
+  const overrides = inputOverrides ?? getToolCallTimeoutOverridesFromEnv()
+  const overrideSeconds = overrides[toolName]
+  if (typeof overrideSeconds === 'number' && isFinite(overrideSeconds) && overrideSeconds > 0) {
+    return Math.round(overrideSeconds * 1000)
+  }
+  return baseTimeoutMs
 }
 
 export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<DispatchOneTaskResult> {
@@ -293,7 +352,9 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         const ac = new AbortController()
         const idleMs = getIdleTimeoutMs()
         const initTimeoutMs = getInitTimeoutMs()
-        const toolCallTimeoutMs = getToolCallTimeoutMs()
+        // input.toolCallTimeoutMs takes priority over env var — programmatic callers
+        // use the field for per-dispatch isolation; CLI single-shot uses env.
+        const toolCallTimeoutMs = input.toolCallTimeoutMs ?? getToolCallTimeoutMs()
         let lastActivity = Date.now()
         let initOk = false
         let idleTimer: NodeJS.Timeout | null = null
@@ -386,18 +447,24 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
               // without a stable id can't be tracked individually; the
               // run-level idle watchdog covers them.
               if (callId !== '') {
+                // Resolve effective timeout: per-tool override (input field → env fallback) → base default.
+                const effectiveTimeoutMs = resolveToolCallTimeoutMs(
+                  toolName,
+                  toolCallTimeoutMs,
+                  input.toolCallTimeoutOverrides,
+                )
                 const timer = setTimeout(() => {
                   session.append('tool_call_timeout', {
                     callId,
                     tool: toolName,
-                    timeoutMs: toolCallTimeoutMs,
+                    timeoutMs: effectiveTimeoutMs,
                     ts: new Date().toISOString(),
                   })
                   failureMsg = 'tool call exceeded timeout'
                   ac.abort()
                   adapter.cancel().catch(() => {})
                   toolTimers.delete(callId)
-                }, toolCallTimeoutMs)
+                }, effectiveTimeoutMs)
                 // Defensive: if the same callId arrives twice (adapter bug or
                 // SDK retransmit), clear the previous timer to avoid a leak.
                 const prev = toolTimers.get(callId)

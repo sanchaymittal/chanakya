@@ -20,6 +20,10 @@ export async function spawnAgentCommand(
     agent?: string
     type?: IntentCategory
     publishMode?: PublishMode
+    /** Per-tool-call timeout (ms). Passed directly to DispatchOneTaskInput to avoid process.env mutation. */
+    toolCallTimeoutMs?: number
+    /** Per-tool timeout overrides (tool-name → seconds). Passed directly to DispatchOneTaskInput. */
+    toolCallTimeoutOverrides?: Record<string, number>
     json?: boolean
   }
 ): Promise<void> {
@@ -153,6 +157,10 @@ export async function spawnAgentCommand(
       model,
       intentCategory,
       publishMode,
+      // Thread timeout fields directly instead of via process.env so multiple
+      // concurrent spawn-agent dispatches each get their own effective timeout.
+      toolCallTimeoutMs: opts.toolCallTimeoutMs,
+      toolCallTimeoutOverrides: opts.toolCallTimeoutOverrides,
     })
 
     // Transition to terminal state for `chanakya status` parity with orchestrator.run().
