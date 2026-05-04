@@ -126,6 +126,27 @@ function getInitTimeoutMs(): number {
   return AGENT_INIT_TIMEOUT_MS
 }
 
+/**
+ * Per-tool-call timeout in ms. Started on each tool_call event and cleared on
+ * the matching tool_result. If a tool_call has no matching tool_result within
+ * this window the run is aborted with reason "tool call exceeded timeout".
+ *
+ * Defaults to 60_000 (60s); overridable via CHANAKYA_TOOL_CALL_TIMEOUT_MS env var
+ * (the CLI flag --tool-call-timeout=<seconds> sets the same env var).
+ *
+ * Rationale: ~2.5% of real runs stall mid tool_call — the worker invoked a tool
+ * but never received the matching tool_result. The idle watchdog (silence-based)
+ * does not catch this because the connection stays open while a slow tool runs.
+ */
+function getToolCallTimeoutMs(): number {
+  const raw = process.env.CHANAKYA_TOOL_CALL_TIMEOUT_MS
+  if (raw) {
+    const parsed = parseInt(raw, 10)
+    if (isFinite(parsed) && parsed > 0) return parsed
+  }
+  return 60_000
+}
+
 export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<DispatchOneTaskResult> {
   const { runId, taskId, name, intent, agentType, baseBranch, model } = input
   const sandboxCreate = input._sandboxFactory ?? Sandbox.create
@@ -272,6 +293,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         const ac = new AbortController()
         const idleMs = getIdleTimeoutMs()
         const initTimeoutMs = getInitTimeoutMs()
+        const toolCallTimeoutMs = getToolCallTimeoutMs()
         let lastActivity = Date.now()
         let initOk = false
         let idleTimer: NodeJS.Timeout | null = null
@@ -310,6 +332,11 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         // Start init timeout before calling adapter.start()
         startInitTimer()
 
+        // Per-tool-call timers keyed by callId. Started on tool_call, cleared
+        // on matching tool_result. Fires `tool_call_timeout` and aborts when
+        // a tool_result never arrives.
+        const toolTimers = new Map<string, NodeJS.Timeout>()
+
         try {
           for await (const evt of adapter.start({
             intent,
@@ -347,6 +374,36 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
             }
 
             if (evt.type === 'tool_call') {
+              // Arm the per-tool-call watchdog BEFORE persisting the event so
+              // the timer fires even if session.append throws.
+              const callId = evt.callId
+              const toolName = evt.name
+              // Skip the timer entirely when callId is empty. All adapters
+              // (gemini/claude/opencode/codex) fall back to `String(x ?? '')`
+              // when the SDK omits an id; two empty-id tool_calls in a row
+              // would collide in the map and leak the first timer (which would
+              // then fire 60s later and abort a healthy run). tool_calls
+              // without a stable id can't be tracked individually; the
+              // run-level idle watchdog covers them.
+              if (callId !== '') {
+                const timer = setTimeout(() => {
+                  session.append('tool_call_timeout', {
+                    callId,
+                    tool: toolName,
+                    timeoutMs: toolCallTimeoutMs,
+                    ts: new Date().toISOString(),
+                  })
+                  failureMsg = 'tool call exceeded timeout'
+                  ac.abort()
+                  adapter.cancel().catch(() => {})
+                  toolTimers.delete(callId)
+                }, toolCallTimeoutMs)
+                // Defensive: if the same callId arrives twice (adapter bug or
+                // SDK retransmit), clear the previous timer to avoid a leak.
+                const prev = toolTimers.get(callId)
+                if (prev !== undefined) clearTimeout(prev)
+                toolTimers.set(callId, timer)
+              }
               session.append('tool_call', {
                 tool: evt.name,
                 input: evt.args,
@@ -354,7 +411,14 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
                 ts: new Date().toISOString(),
               })
             }
-            if (evt.type === 'tool_result') session.append('tool_result', { callId: evt.callId, result: evt.result })
+            if (evt.type === 'tool_result') {
+              const t = toolTimers.get(evt.callId)
+              if (t) {
+                clearTimeout(t)
+                toolTimers.delete(evt.callId)
+              }
+              session.append('tool_result', { callId: evt.callId, result: evt.result })
+            }
             if (evt.type === 'usage') {
               session.append('usage', { input: evt.inputTokens, output: evt.outputTokens, cached: evt.cachedTokens })
               usage.input += evt.inputTokens
@@ -379,6 +443,10 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         } finally {
           if (initTimer) clearTimeout(initTimer)
           if (idleTimer) clearInterval(idleTimer)
+          // Clear any in-flight per-tool-call timers so they cannot fire
+          // after the loop has already exited (success or failure).
+          for (const t of toolTimers.values()) clearTimeout(t)
+          toolTimers.clear()
           // Track B: Persist accumulated tokens to SQLite on terminal done/error
           if (usage.input > 0 || usage.output > 0) {
             const { insertTokenUsage } = await import('../memory/sqlite')
@@ -392,7 +460,11 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
 
         const diff = await sandbox.diffSinceBase().catch(() => '')
 
-        if (hasDone) {
+        // Race guard: if the per-tool-call timer fires (sets failureMsg +
+        // aborts) at the same instant the adapter yields `done`, hasDone=true
+        // would otherwise win and short-circuit to a false success. Demand
+        // both `hasDone` AND no failure was recorded before claiming success.
+        if (hasDone && !failureMsg) {
           session.markComplete(summary)
           if (!createPr) {
             if (!input.keepSandbox) await sandbox.remove().catch(() => {})

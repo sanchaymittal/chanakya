@@ -65,6 +65,7 @@ program
   .option('--max-output-price <n>', 'Reject models above this $/M output tokens', parseFiniteFloat('--max-output-price'))
   .option('-q, --quiet', 'suppress live event tail (default: off when stdout is TTY)')
   .option('--publish-mode <mode>', 'Publish mode: "pr" (default for coding intents — commits + opens PR) or "none" (skip commit/push/PR — useful for validation runs).')
+  .option('--tool-call-timeout <seconds>', 'Per-tool-call timeout in seconds. If a tool_call has no matching tool_result within this window the run is aborted with reason "tool call exceeded timeout". Default: 60.', parseFiniteFloat('--tool-call-timeout'))
   .action(async (intent: string, opts: {
     skipReview: boolean
     agent?: AgentName | 'auto'
@@ -75,6 +76,7 @@ program
     maxOutputPrice?: number
     quiet?: boolean
     publishMode?: 'pr' | 'none'
+    toolCallTimeout?: number
   }) => {
     await preflight()
     if (intent === 'resume') {
@@ -94,6 +96,21 @@ program
       opts.maxInputPrice !== undefined || opts.maxOutputPrice !== undefined
         ? { maxInputPricePerM: opts.maxInputPrice, maxOutputPricePerM: opts.maxOutputPrice }
         : undefined
+    // Per-tool-call timeout — propagate via env var (avoids threading a new
+    // field through DispatchOneTaskInput → run() → orchestrator). The dispatch
+    // loop reads CHANAKYA_TOOL_CALL_TIMEOUT_MS at the start of each attempt.
+    // Multi-dispatch trap: process.env mutation persists for the entire
+    // process lifetime, so multiple dispatchOneTask calls in the same process
+    // (e.g. orchestrator/MCP server) share the same effective timeout. To
+    // give each dispatch a distinct timeout, prefer threading a field
+    // through DispatchOneTaskInput (deferred — see PR #349 follow-up).
+    if (opts.toolCallTimeout !== undefined) {
+      if (opts.toolCallTimeout <= 0) {
+        console.error('Error: --tool-call-timeout must be > 0')
+        process.exit(1)
+      }
+      process.env.CHANAKYA_TOOL_CALL_TIMEOUT_MS = String(Math.round(opts.toolCallTimeout * 1000))
+    }
     await runCommand(intent, {
       skipReview: opts.skipReview,
       agent,
