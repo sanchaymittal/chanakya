@@ -444,6 +444,53 @@ describe('dispatchOneTask — task:decision JSONL path (C1; bus.emitTask path no
     expect(payload.worktree_branch).toBe('feat/x')
   })
 
+  it('writes tool_call events with {tool, input, toolKind, ts} schema (not legacy {name, args})', async () => {
+    const appendSpy = vi.fn()
+    const sessionFactory = vi.fn().mockReturnValue({
+      sessionId: 'sess-tc-schema',
+      append: appendSpy,
+      events: () => [],
+      markComplete: vi.fn(),
+      markFailed: vi.fn(),
+    })
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'tool_call' as const, name: 'bash', args: { command: 'ls' }, callId: 'c1' }
+      yield { type: 'tool_call' as const, name: 'mcp__claude_ai_Linear__get_issue', args: {}, callId: 'c2' }
+      yield { type: 'done' as const, summary: 'ok' }
+    })
+    const mockAdapter = {
+      name: 'gemini',
+      supportedModels: () => ['gemini-3-pro'],
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+    await dispatchOneTask({
+      runId: 'r-tc-schema', taskId: 't-tc-schema', name: 'tc-schema-smoke', intent: 'x',
+      agentType: 'gemini',
+      baseBranch: 'main',
+      publishMode: 'none',
+      _selectAgent: vi.fn().mockResolvedValue({ name: 'gemini', model: 'gemini-3-pro' }) as any,
+      _adapterFactory: () => mockAdapter as any,
+      _sessionFactory: sessionFactory as any,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox', branch: 'feat/x',
+        diffSinceBase: async () => '', remove: async () => {}, push: async () => {},
+        createPR: async () => '', commitAll: async () => {},
+        hasCommitsBeyondBase: () => false, hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/x', remoteBranchUrl: () => null,
+      })) as any,
+    })
+    const toolCalls = appendSpy.mock.calls.filter(c => c[0] === 'tool_call')
+    expect(toolCalls.length).toBe(2)
+    expect(toolCalls[0][1]).toMatchObject({ tool: 'bash', input: { command: 'ls' }, toolKind: 'bash' })
+    expect(typeof (toolCalls[0][1] as any).ts).toBe('string')
+    // legacy field names must NOT be present
+    expect((toolCalls[0][1] as any).name).toBeUndefined()
+    expect((toolCalls[0][1] as any).args).toBeUndefined()
+    expect(toolCalls[1][1]).toMatchObject({ tool: 'mcp__claude_ai_Linear__get_issue', toolKind: 'mcp' })
+  })
+
   it('emits task:decision through bus when bus is provided', async () => {
     const emitTaskSpy = vi.fn()
     const fakeBus = {

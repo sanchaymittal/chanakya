@@ -10,6 +10,7 @@ import {
 import type { ToolSet } from './tool-set'
 import type { Session } from './session'
 import { version as pkgVersion } from '../../package.json'
+import { deriveToolKind } from '../agents/adapter'
 
 export class ChanakayMCPServer {
   private _httpServer: http.Server
@@ -32,7 +33,7 @@ export class ChanakayMCPServer {
 
     this._mcpServer.setRequestHandler(CallToolRequestSchema, async (req) => {
       const { name, arguments: args } = req.params
-      this.session.append('tool_call', { tool: name, input: args, ts: new Date().toISOString() })
+      this.session.append('tool_call', { tool: name, input: args, toolKind: deriveToolKind(name), ts: new Date().toISOString() })
       try {
         const result = await this.toolset.execute(name, args ?? {})
         this.session.append('tool_result', { tool: name, output: result.slice(0, 500), ts: new Date().toISOString() })

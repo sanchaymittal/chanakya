@@ -77,9 +77,10 @@ export class SpawnAgentStreamFormatter {
         const toolName = String(p.tool ?? '?')
         const argsStr = truncateArgs(p.input)
         const glyph = this.noGlyphs ? '--' : '⎿'
+        const kindGlyph = this._kindGlyph(typeof p.toolKind === 'string' ? p.toolKind : undefined)
         const indent = '  '
         const runningIndent = '     '
-        return `${prefix}${indent}${glyph}  ${toolName}(${argsStr})\n${runningIndent}Running…`
+        return `${prefix}${indent}${glyph}  ${kindGlyph}${toolName}(${argsStr})\n${runningIndent}Running…`
       }
 
       case 'tool_result': {
@@ -108,6 +109,18 @@ export class SpawnAgentStreamFormatter {
   finalize(): string {
     if (this.hiddenToolCount === 0) return ''
     return `… +${this.hiddenToolCount} tool uses (ctrl+o to expand)`
+  }
+
+  private _kindGlyph(kind: string | undefined): string {
+    if (this.noGlyphs || !kind) return ''
+    switch (kind) {
+      case 'bash': return '⚡ '
+      case 'file_change': return '✎ '
+      case 'mcp': return '⚙ '
+      case 'web_search': return '⌕ '
+      case 'reasoning': return '◌ '
+      default: return ''
+    }
   }
 
   private _renderHeader(): string {
