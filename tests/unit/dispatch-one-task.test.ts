@@ -161,6 +161,7 @@ describe('dispatchOneTask — codex SDK routing (T7)', () => {
       runId: 'r-codex', taskId: 't-codex', name: 'smoke', intent: 'do',
       agentType: 'codex',
       baseBranch: 'main',
+      publishMode: 'none', // Avoid PR creation to isolate routing test
       _selectAgent: vi.fn().mockResolvedValue({ name: 'codex', model: 'gpt-5' }) as any,
       _adapterFactory: (name: string) => {
         if (name !== 'codex') throw new Error(`expected codex, got ${name}`)
