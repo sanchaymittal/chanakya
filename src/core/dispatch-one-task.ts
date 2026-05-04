@@ -514,9 +514,10 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
             prUrl = extractRepoPrUrl(sandbox.root, stderrStr, summary)
           }
 
-          // FIX #3: Don't sandbox.remove() on PR-create failure; preserve worktree for debugging
+          // FIX #3: Don't sandbox.remove() on PR-create failure; preserve worktree on disk for user salvage
           if (prUrl === undefined) {
-            // Preserve worktree for debugging when PR creation fails
+            // Preserve worktree on disk — do NOT call sandbox.remove() here.
+            // Path is logged in the event so the user can locate and inspect the worktree.
             try {
               session.append('worktree_preserved', {
                 path: sandbox.root,
@@ -527,7 +528,6 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
               // Tolerate FK constraint failures in test environments without proper DB setup
             }
             session.markFailed('pr-creation-failed')
-            if (!input.keepSandbox) await sandbox.remove().catch(() => {})
             return {
               taskId,
               status: 'failure',
@@ -536,7 +536,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
               artifacts: [],
               error: 'pr-creation-failed',
               _sandbox: input.keepSandbox ? sandbox : undefined,
-              decisionChain: [...decisionChain, { agent: agent.name, model: agent.model ?? (model ?? ''), reason: 'sdk-tier' }],
+              decisionChain: [...decisionChain, { agent: agent.name, model: agent.model ?? (model ?? ''), reason: 'pr-creation-failed' }],
             }
           }
 

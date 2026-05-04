@@ -169,7 +169,7 @@ describe('run-wrap-correctness: FIX #3 preserve worktree on PR-create failure', 
 
     // FIX #3: Should return failure status when PR creation fails
     expect(result.status).toBe('failure')
-    // Should remove sandbox by default (unless keepSandbox is set)
-    expect(mockSandbox.remove).toHaveBeenCalled()
+    // Worktree is preserved on disk for user salvage — remove() must NOT be called on PR failure
+    expect(mockSandbox.remove).not.toHaveBeenCalled()
   })
 })
