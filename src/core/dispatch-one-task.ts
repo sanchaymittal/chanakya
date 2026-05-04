@@ -345,12 +345,13 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         // Adapter failed — fall back to next agent on next attempt
         lastFailureSummary = failureMsg ?? 'adapter yielded no done event'
         decisionChain[decisionChain.length - 1].reason += ` (sdk-adapter failed: ${lastFailureSummary})`
-        excludeAgents.push(agent.name)
         await sandbox.remove().catch(() => {})
         // SDK-only adapters bypass selectAgent — there is no fallback agent
         // for the next attempt to pick, so retrying just runs the same adapter
-        // against the same failure. Short-circuit the loop.
+        // against the same failure. Short-circuit before recording an exclusion
+        // that would never be read.
         if (SDK_ONLY_ADAPTERS.includes(agentType)) break
+        excludeAgents.push(agent.name)
         continue
       } finally {
         await mcpServer.stop().catch(() => {})
