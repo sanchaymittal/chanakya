@@ -9,7 +9,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import type { ToolSet } from './tool-set'
 import type { Session } from './session'
-import { version as pkgVersion } from '../../package.json'
+import { getVersion } from '../util/version'
 import { deriveToolKind } from '../agents/adapter'
 
 export class ChanakayMCPServer {
@@ -19,7 +19,7 @@ export class ChanakayMCPServer {
 
   constructor(private toolset: ToolSet, private session: Session) {
     this._mcpServer = new Server(
-      { name: 'chanakya-toolset', version: pkgVersion },
+      { name: 'chanakya-toolset', version: getVersion() },
       { capabilities: { tools: {} } }
     )
 
