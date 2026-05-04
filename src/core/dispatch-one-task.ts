@@ -10,6 +10,7 @@ import { ChanakayMCPServer } from '../runtime/mcp-server'
 import { selectAgent } from '../agents/catalog'
 import { getAdapter, SDK_ONLY_ADAPTERS } from '../agents/adapters'
 import type { AgentAdapter } from '../agents/adapter'
+import { deriveToolKind } from '../agents/adapter'
 import type { RunBus } from '../runtime/run-bus'
 import type { TaskGraph } from '../runtime/task-graph'
 import type { Effort, IntentCategory, PublishMode, SelectionConstraints } from '../types/task'
@@ -266,7 +267,14 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
             signal: ac.signal,
           })) {
             lastActivity = Date.now()
-            if (evt.type === 'tool_call') session.append('tool_call', { name: evt.name, args: evt.args })
+            if (evt.type === 'tool_call') {
+              session.append('tool_call', {
+                tool: evt.name,
+                input: evt.args,
+                toolKind: evt.toolKind ?? deriveToolKind(evt.name),
+                ts: new Date().toISOString(),
+              })
+            }
             if (evt.type === 'tool_result') session.append('tool_result', { callId: evt.callId, result: evt.result })
             if (evt.type === 'usage') {
               session.append('usage', { input: evt.inputTokens, output: evt.outputTokens, cached: evt.cachedTokens })

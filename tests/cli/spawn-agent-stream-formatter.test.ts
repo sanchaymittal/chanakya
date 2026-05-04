@@ -80,6 +80,35 @@ describe('SpawnAgentStreamFormatter — tool_call', () => {
     expect(plain).toContain('Running')
   })
 
+  it('prepends a kind-glyph when toolKind is provided', () => {
+    const fmt = new SpawnAgentStreamFormatter({
+      agentName: 'codex',
+      intent: 'do something',
+      noGlyphs: false,
+    })
+    fmt.ingest(makeEvent('agent_started', { agent: 'codex', model: 'gpt-5' }))
+    const bash = stripAnsi(fmt.ingest(makeEvent('tool_call', { tool: 'bash', toolKind: 'bash', input: { command: 'ls' } })))
+    const file = stripAnsi(fmt.ingest(makeEvent('tool_call', { tool: 'file_change', toolKind: 'file_change', input: {} })))
+    const mcp = stripAnsi(fmt.ingest(makeEvent('tool_call', { tool: 'linear.create_issue', toolKind: 'mcp', input: {} })))
+    const search = stripAnsi(fmt.ingest(makeEvent('tool_call', { tool: 'web_search', toolKind: 'web_search', input: { q: 'foo' } })))
+    expect(bash).toContain('⚡')
+    expect(file).toContain('✎')
+    expect(mcp).toContain('⚙')
+    expect(search).toContain('⌕')
+  })
+
+  it('omits the kind-glyph when noGlyphs=true', () => {
+    const fmt = new SpawnAgentStreamFormatter({
+      agentName: 'codex',
+      intent: 'do something',
+      noGlyphs: true,
+    })
+    fmt.ingest(makeEvent('agent_started', { agent: 'codex', model: 'gpt-5' }))
+    const out = stripAnsi(fmt.ingest(makeEvent('tool_call', { tool: 'bash', toolKind: 'bash', input: { command: 'ls' } })))
+    expect(out).not.toContain('⚡')
+    expect(out).toContain('bash')
+  })
+
   // BLOCKER fix from PR #337 review: tool_call arriving WITHOUT prior agent_started
   // must prepend the header. Pre-fix impl would render the tool line with no header.
   it('prepends parent header when tool_call fires before agent_started', () => {
