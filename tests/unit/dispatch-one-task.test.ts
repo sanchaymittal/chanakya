@@ -178,6 +178,77 @@ describe('dispatchOneTask — codex SDK routing (T7)', () => {
     expect(adapterStart).toHaveBeenCalled()
     expect(result.status).toBe('success')
   })
+
+  it('skips selectAgent entirely for codex (SDK-only adapter has no catalog entry)', async () => {
+    // Discriminating test: ensures the SDK_ONLY_ADAPTERS bypass is active.
+    // Without it, selectAgent throws "Unknown agent type 'codex'" because
+    // codex is not in AGENT_CATALOG. This is the regression we're guarding.
+    const selectAgentSpy = vi.fn()
+    const adapterStart = vi.fn(async function* () {
+      yield { type: 'done' as const, summary: '' }
+    })
+    const mockAdapter = {
+      name: 'codex',
+      supportedModels: () => ['gpt-5'], // CI-allow-literal
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: adapterStart,
+      cancel: async () => {},
+    }
+    const result = await dispatchOneTask({
+      runId: 'r-codex-bypass', taskId: 't', name: 's', intent: 'do',
+      agentType: 'codex',
+      baseBranch: 'main',
+      publishMode: 'none',
+      _selectAgent: selectAgentSpy as any,
+      _adapterFactory: () => mockAdapter as any,
+      _sandboxFactory: vi.fn(async () => ({
+        root: '/tmp/sandbox', branch: 'feat/codex-bypass',
+        diffSinceBase: async () => '', remove: async () => {}, push: async () => {},
+        createPR: async () => '', commitAll: async () => {},
+        hasCommitsBeyondBase: () => false, hasUncommittedChanges: () => false,
+        currentBranch: () => 'feat/codex-bypass', remoteBranchUrl: () => null,
+      })) as any,
+    })
+    expect(selectAgentSpy).not.toHaveBeenCalled()
+    expect(result.status).toBe('success')
+  })
+
+  it('short-circuits the retry loop on codex adapter failure (no fallback agent exists)', async () => {
+    // SDK-only adapters have no peer to fall back to, so retrying just re-runs
+    // the same failing adapter against the same failure. Loop must stop after
+    // attempt 1 instead of burning 2 more sandbox creations.
+    const selectAgentSpy = vi.fn()
+    const failStart = vi.fn(async function* () {
+      yield { type: 'error' as const, kind: 'transient', message: 'codex boom', retryable: true }
+    })
+    const mockAdapter = {
+      name: 'codex',
+      supportedModels: () => ['gpt-5'], // CI-allow-literal
+      quota: async () => ({ remaining: 'unknown' as const, healthy: true }),
+      start: failStart,
+      cancel: async () => {},
+    }
+    const sandboxFactory = vi.fn(async () => ({
+      root: '/tmp/sandbox', branch: 'feat/codex-fail',
+      diffSinceBase: async () => '', remove: async () => {}, push: async () => {},
+      createPR: async () => '', commitAll: async () => {},
+      hasCommitsBeyondBase: () => false, hasUncommittedChanges: () => false,
+      currentBranch: () => 'feat/codex-fail', remoteBranchUrl: () => null,
+    })) as any
+    const result = await dispatchOneTask({
+      runId: 'r-codex-fail', taskId: 't', name: 's', intent: 'do',
+      agentType: 'codex',
+      baseBranch: 'main',
+      publishMode: 'none',
+      _selectAgent: selectAgentSpy as any,
+      _adapterFactory: () => mockAdapter as any,
+      _sandboxFactory: sandboxFactory,
+    })
+    expect(result.status).toBe('failure')
+    expect(failStart).toHaveBeenCalledTimes(1)
+    expect(sandboxFactory).toHaveBeenCalledTimes(1)
+    expect(selectAgentSpy).not.toHaveBeenCalled()
+  })
 })
 
 describe('dispatchOneTask — cascade / retry-on-failure (port from dispatch-one-task-retry)', () => {

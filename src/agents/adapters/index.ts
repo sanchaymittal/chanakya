@@ -7,6 +7,17 @@ import { ClaudeAgentAdapter, type ClaudeAdapterOptions } from './claude'
 
 export type AdapterName = 'opencode' | 'codex' | 'antigravity' | 'gemini' | 'claude-code' // CI-allow-literal
 
+/**
+ * Adapter names that have an SDK adapter but NO entry in `AGENT_CATALOG`.
+ *
+ * `selectAgent` (catalog.ts) throws "Unknown agent type" for any name not in
+ * the catalog, so dispatch must bypass `selectAgent` for these names and
+ * construct the {name, model} pair directly. The adapter's `supportedModels()`
+ * provides the default when `--model` is absent. There is no fallback agent
+ * for SDK-only adapters — a failure short-circuits the retry loop.
+ */
+export const SDK_ONLY_ADAPTERS: readonly string[] = ['codex'] // CI-allow-literal
+
 export type AdapterOptions =
   | ({ name: 'opencode' } & OpencodeAdapterOptions)
   | ({ name: 'codex' } & CodexAdapterOptions)

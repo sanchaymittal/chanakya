@@ -14,7 +14,8 @@ vi.mock('../../src/agents/adapters', () => ({
     start: async function*() { yield { type: 'done', summary: 'subagent-summary' } },
     supportedModels: () => ['gemini-3.0-pro'],
     cancel: vi.fn()
-  })
+  }),
+  SDK_ONLY_ADAPTERS: ['codex'] as readonly string[],
 }));
 
 // ---------------------------------------------------------------------------
