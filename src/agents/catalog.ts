@@ -105,6 +105,7 @@ export async function selectAgent(
     config: any
     benchProvider: BenchProvider
     excludeAgents?: string[]
+    isPinned?: boolean  // True when agentType is not 'auto' (user pinned a specific agent)
   },
 ): Promise<{ name: string; model: string }> {
   const excludeSet = new Set(ctx.excludeAgents ?? [])

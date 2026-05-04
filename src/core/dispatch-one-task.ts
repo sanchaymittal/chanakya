@@ -162,6 +162,8 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
             listCategories: async () => [],
           },
           excludeAgents: [...excludeAgents],
+          // Pass pin info so selectAgent can skip cache when a pin is active
+          isPinned: agentType !== 'auto',
         })
       } catch (err) {
         // selectAgent threw (e.g. unknown-intent blocker, no agents left) — record failure and stop
