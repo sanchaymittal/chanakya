@@ -3,7 +3,7 @@ import type { AgentConfig } from './registry'
 import { SCORERS } from './scorers/registry'
 import type { EnrichedModel, ParamScorer, PriorityRule, SelectionCtx } from './scorers/types'
 import { HARD_FILTER_WEIGHT } from './scorers/types'
-import { hashContext, putDecision, getFreshDecision, getStateVersion, type Decision } from './decision-cache'
+import { hashContext, putDecision, getFreshDecision, getStateVersion, STATE_VERSION, type Decision } from './decision-cache'
 import { BlockerError } from './blockers'
 import { getBenches } from '../bench'
 import type { BenchProvider } from '../bench/types'
@@ -146,7 +146,8 @@ export async function selectModel(
     constraints: input.constraints ?? {},
     agents: agents.map(a => `${a.name}:${a.models.map(m => m.id).sort().join(',')}`).sort(),
     benchVersions: Object.entries(cache).map(([k, v]) => `${k}@${v.fetchedAt}`).sort(),
-    stateVersion,
+    schemaVersion: STATE_VERSION,
+    runtimeStateVersion: stateVersion,
   })
   const ttl = config.decisionCache?.ttlHours ?? 4
   // Skip cache read when pinned (pin overrides cached scorer decisions)
