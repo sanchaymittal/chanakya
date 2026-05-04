@@ -284,30 +284,30 @@ describe('decision-cache TTL default', () => {
 })
 
 // ---------------------------------------------------------------------------
-// STATE_VERSION (code-level cache schema version)
+// CACHE_SCHEMA_VERSION (code-level cache schema version)
 // ---------------------------------------------------------------------------
 
-describe('decision-cache schema version (STATE_VERSION)', () => {
+describe('decision-cache schema version (CACHE_SCHEMA_VERSION)', () => {
   beforeEach(() => {
     memFs.clear()
     vi.resetModules()
     delete process.env.CHANAKYA_HOME
   })
 
-  it('STATE_VERSION constant is exported and equals 2', async () => {
-    const { STATE_VERSION } = await import('../../src/agents/decision-cache')
-    expect(STATE_VERSION).toBe(2)
+  it('CACHE_SCHEMA_VERSION constant is exported and equals 2', async () => {
+    const { CACHE_SCHEMA_VERSION } = await import('../../src/agents/decision-cache')
+    expect(CACHE_SCHEMA_VERSION).toBe(2)
   })
 
-  it('hashContext includes STATE_VERSION in the key', async () => {
+  it('hashContext includes CACHE_SCHEMA_VERSION in the key', async () => {
     vi.resetModules()
-    const { hashContext, STATE_VERSION } = await import('../../src/agents/decision-cache')
+    const { hashContext, CACHE_SCHEMA_VERSION } = await import('../../src/agents/decision-cache')
 
     const ctx = { intent: 'coding', effort: 'medium' }
     const key = hashContext(ctx)
 
     // Hash with explicit schemaVersion in context should match
-    const keyWithVersion = hashContext({ ...ctx, schemaVersion: STATE_VERSION })
+    const keyWithVersion = hashContext({ ...ctx, schemaVersion: CACHE_SCHEMA_VERSION })
     expect(key).not.toBe(keyWithVersion)
 
     // Both should be non-empty strings
@@ -315,8 +315,8 @@ describe('decision-cache schema version (STATE_VERSION)', () => {
     expect(typeof keyWithVersion).toBe('string')
   })
 
-  it('changing STATE_VERSION in cache key invalidates old entries', async () => {
-    const { hashContext, STATE_VERSION: v1, putDecision, getFreshDecision } = await import('../../src/agents/decision-cache')
+  it('changing CACHE_SCHEMA_VERSION in cache key invalidates old entries', async () => {
+    const { hashContext, CACHE_SCHEMA_VERSION: v1, putDecision, getFreshDecision } = await import('../../src/agents/decision-cache')
 
     const ctxBase = { intent: 'coding' }
     const decision = { agent: 'gemini', model: 'flash', reason: 'test', source: 'deterministic-fallback' as const }
