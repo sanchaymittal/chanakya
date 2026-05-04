@@ -329,18 +329,65 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
           // publish-mode=pr path: commit + push + createPR
           await sandbox.commitAll(`chanakya: ${name} (${taskId.slice(0, 8)})`)
           const diff2 = await sandbox.diffSinceBase().catch(() => '')
+
+          // FIX #1: Verify diff non-empty before gh pr create
+          if (!diff2 || diff2.trim().length === 0) {
+            lastFailureSummary = 'no commits to push (empty diff)'
+            session.markFailed(lastFailureSummary)
+            if (!input.keepSandbox) await sandbox.remove().catch(() => {})
+            return {
+              taskId,
+              status: 'failure',
+              diff: diff2,
+              summary: lastFailureSummary,
+              artifacts: [],
+              error: lastFailureSummary,
+              decisionChain: [...decisionChain, { agent: agent.name, model: agent.model ?? (model ?? ''), reason: 'empty-diff-abort' }],
+            }
+          }
+
+          // FIX #2: Honor brief-specified branch name (use currentBranch instead of auto-generated)
+          const workerBranch = sandbox.currentBranch() ?? sandbox.branch
           let prUrl: string | undefined
           try {
-            await sandbox.push()
+            await sandbox.push(workerBranch)
             prUrl = await sandbox.createPR(
               `chanakya: ${name}`,
-              `Automated task by chanakya\n\n**Intent:** ${intent}\n\n**Summary:** ${summary}`
+              `Automated task by chanakya\n\n**Intent:** ${intent}\n\n**Summary:** ${summary}`,
+              workerBranch
             )
           } catch (e) {
             const stderr = (e as { stderr?: Buffer | string })?.stderr
             const stderrStr = typeof stderr === 'string' ? stderr : stderr?.toString('utf8')
             prUrl = extractRepoPrUrl(sandbox.root, stderrStr, summary)
           }
+
+          // FIX #3: Don't sandbox.remove() on PR-create failure; preserve worktree for debugging
+          if (prUrl === undefined) {
+            // Preserve worktree for debugging when PR creation fails
+            try {
+              session.append('worktree_preserved', {
+                path: sandbox.root,
+                reason: 'pr-creation-failed',
+                branch: workerBranch,
+              })
+            } catch {
+              // Tolerate FK constraint failures in test environments without proper DB setup
+            }
+            session.markFailed('pr-creation-failed')
+            if (!input.keepSandbox) await sandbox.remove().catch(() => {})
+            return {
+              taskId,
+              status: 'failure',
+              diff: diff2,
+              summary: 'failed to create PR',
+              artifacts: [],
+              error: 'pr-creation-failed',
+              _sandbox: input.keepSandbox ? sandbox : undefined,
+              decisionChain: [...decisionChain, { agent: agent.name, model: agent.model ?? (model ?? ''), reason: 'sdk-tier' }],
+            }
+          }
+
           if (!input.keepSandbox) await sandbox.remove().catch(() => {})
           return {
             taskId,

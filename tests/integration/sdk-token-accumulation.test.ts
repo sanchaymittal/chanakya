@@ -55,6 +55,7 @@ describe('SDK Token Accumulation (Track B)', () => {
         commitAll: async () => {},
         push: async () => {},
         createPR: async () => 'http://pr/1',
+        currentBranch: () => 'fake-branch',
       } as any),
     })
 
