@@ -113,7 +113,8 @@ export async function selectAgent(
   let modelName: string | undefined = modelFlag
 
   // If the explicitly requested agent is excluded, clear it to force auto-selection
-  if (agentName && excludeSet.has(agentName)) {
+  // UNLESS the agent was pinned (agentFlag !== 'auto'), in which case pin overrides exclusion
+  if (agentName && excludeSet.has(agentName) && agentFlag === 'auto') {
     agentName = undefined
     modelName = undefined
   }
@@ -130,7 +131,7 @@ export async function selectAgent(
     }
     const decision = await selectModel(
       { intent: ctx.intent, effort: ctx.effort, constraints: ctx.constraints as Record<string, unknown> | undefined },
-      { benchProvider: ctx.benchProvider, config: ctx.config, agents: filteredAgents },
+      { benchProvider: ctx.benchProvider, config: ctx.config, agents: filteredAgents, isPinned: ctx.isPinned },
     )
     agentName = decision.agent
     modelName = decision.model
@@ -146,6 +147,11 @@ export async function selectAgent(
       )
     }
     modelName = entry.defaultModel
+  }
+
+  // When pinned, agentName MUST be resolved by this point
+  if (ctx.isPinned && !agentName) {
+    throw new Error(`Pinned agent "${agentFlag}" could not be resolved. Check agent catalog and exclusions.`)
   }
 
   if (!agentName || !modelName) {

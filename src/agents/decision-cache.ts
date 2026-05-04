@@ -4,14 +4,6 @@ import * as path from 'path';
 import * as os from 'os';
 import { atomicWriteJson } from './atomic-write';
 
-/**
- * Code-level cache schema version. Increment on breaking changes to cache key structure.
- * When changed, invalidates all cached decisions across the fleet.
- * Differs from runtime stateVersion (which tracks adaptive scorer changes);
- * both are included in the cache key hash.
- */
-export const STATE_VERSION = 2;
-
 export interface Decision {
   agent: string;
   model: string;
