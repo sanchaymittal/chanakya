@@ -114,6 +114,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
   const decisionChain: Array<{ agent: string; model: string; reason: string }> = []
   const excludeAgents: string[] = []
   let lastFailureSummary = ''
+  let lastSession: Session | undefined
   const createPr = shouldCreatePr(input.publishMode)
 
   // Load user config once; fall back to {} when the file is absent or malformed.
@@ -133,6 +134,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
     }
 
     const session = sessionFactory(runId, taskId, input.bus)
+    lastSession = session
     const toolset = input.bus && input.graph
       ? ToolRegistry.assembleWithCoordination(sandbox, session, input.bus, input.graph, runId)
       : ToolRegistry.assemble(sandbox, session)
@@ -302,6 +304,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         const diff = await sandbox.diffSinceBase().catch(() => '')
 
         if (hasDone) {
+          session.markComplete(summary)
           if (!createPr) {
             if (!input.keepSandbox) await sandbox.remove().catch(() => {})
             return {
@@ -359,6 +362,7 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
   }
 
   // All attempts exhausted
+  lastSession?.markFailed(lastFailureSummary)
   return {
     taskId,
     status: 'failure',
