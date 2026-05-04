@@ -106,6 +106,29 @@ describe('ClaudeAgentAdapter.start', () => {
     expect(events.some(e => e.type === 'done')).toBe(true)
   })
 
+  // F2: assert init events fire in the correct order at the head of the stream.
+  // Head-of-stream (not full-sequence) because the SDK mock yields multiple
+  // assistant payload events (text + tool_use + usage) and locking the exact
+  // tail order would couple this test to mock content. The init contract is
+  // what sonnet asked for: started → ok → no error/failed before ok.
+  it('emits agent_init_started → agent_init_ok before any payload events', async () => {
+    const a = new ClaudeAgentAdapter()
+    const events: any[] = []
+    for await (const e of a.start({
+      intent: 'say hello',
+      model: 'claude-sonnet-4-6', // CI-allow-literal
+      sandboxRoot: '/tmp/test-sandbox',
+    })) {
+      events.push(e)
+    }
+    const types = events.map(e => e.type)
+    expect(types[0]).toBe('agent_init_started')
+    expect(types[1]).toBe('agent_init_ok')
+    const initOkIdx = types.indexOf('agent_init_ok')
+    expect(types.slice(0, initOkIdx)).not.toContain('agent_init_failed')
+    expect(types.slice(0, initOkIdx)).not.toContain('error')
+  })
+
   it('passes mcpServers to query when mcpServerUrl is provided', async () => {
     const a = new ClaudeAgentAdapter()
     const events: any[] = []

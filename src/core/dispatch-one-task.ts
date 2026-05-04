@@ -94,6 +94,13 @@ function shouldCreatePr(publishMode: PublishMode | undefined): boolean {
 const MAX_ATTEMPTS = 3
 
 /**
+ * Default per-attempt agent init timeout in ms. Fires when an adapter has not
+ * yielded `agent_init_ok` within this window — distinct from the post-init
+ * idle watchdog. Overridable via CHANAKYA_AGENT_INIT_TIMEOUT_MS env var.
+ */
+const AGENT_INIT_TIMEOUT_MS = 30_000
+
+/**
  * Per-attempt idle watchdog threshold in ms.
  * Defaults to 120_000 (2 min) but is overridable via CHANAKYA_AGENT_IDLE_TIMEOUT_MS env var.
  */
@@ -104,6 +111,19 @@ function getIdleTimeoutMs(): number {
     if (isFinite(parsed) && parsed > 0) return parsed
   }
   return 120_000
+}
+
+/**
+ * Per-attempt init timeout. Defaults to AGENT_INIT_TIMEOUT_MS, overridable
+ * via CHANAKYA_AGENT_INIT_TIMEOUT_MS env var.
+ */
+function getInitTimeoutMs(): number {
+  const raw = process.env.CHANAKYA_AGENT_INIT_TIMEOUT_MS
+  if (raw) {
+    const parsed = parseInt(raw, 10)
+    if (isFinite(parsed) && parsed > 0) return parsed
+  }
+  return AGENT_INIT_TIMEOUT_MS
 }
 
 export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<DispatchOneTaskResult> {
@@ -241,10 +261,15 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         ts: new Date().toISOString(),
       })
 
+      let summary = ''
+      let hasDone = false
+      let failureMsg: string | undefined
+      const usage = { input: 0, output: 0, cached: 0 }
+
       try {
         const ac = new AbortController()
         const idleMs = getIdleTimeoutMs()
-        const initTimeoutMs = 30_000
+        const initTimeoutMs = getInitTimeoutMs()
         let lastActivity = Date.now()
         let initOk = false
         let idleTimer: NodeJS.Timeout | null = null
@@ -266,11 +291,14 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
             if (!initOk) {
               ac.abort()
               adapter.cancel().catch(() => {})
-              failureMsg = 'init timeout (30s)'
-              session.append('agent_error', {
-                kind: 'unknown',
-                message: failureMsg,
-                retryable: true,
+              const seconds = Math.round(initTimeoutMs / 1000)
+              failureMsg = `init timeout (${seconds}s)`
+              // F4: emit `agent_init_failed` (not `agent_error`) for symmetry
+              // with the adapter-thrown init failure path below — both routes
+              // share the same event-name semantic.
+              session.append('agent_init_failed', {
+                reason: failureMsg,
+                ts: new Date().toISOString(),
               })
               if (idleTimer) clearInterval(idleTimer)
             }
@@ -279,11 +307,6 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
 
         // Start init timeout before calling adapter.start()
         startInitTimer()
-
-        let summary = ''
-        let hasDone = false
-        let failureMsg: string | undefined
-        const usage = { input: 0, output: 0, cached: 0 }
 
         try {
           for await (const evt of adapter.start({
@@ -309,14 +332,14 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
               continue
             }
             if (evt.type === 'agent_init_failed') {
-              // Init failed; cancel timers and surface error
+              // Init failed; cancel timers and surface as `agent_init_failed`
+              // (not `agent_error`) — symmetric with the timeout path above.
               if (initTimer) clearTimeout(initTimer)
               if (idleTimer) clearInterval(idleTimer)
               failureMsg = `init failed: ${evt.reason}`
-              session.append('agent_error', {
-                kind: 'unknown',
-                message: evt.reason,
-                retryable: true,
+              session.append('agent_init_failed', {
+                reason: evt.reason,
+                ts: new Date().toISOString(),
               })
               break
             }
