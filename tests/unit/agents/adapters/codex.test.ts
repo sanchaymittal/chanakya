@@ -123,10 +123,11 @@ describe('translateThreadEvent — ThreadItem subtypes', () => {
 // Task 5: cancel() aborts active thread
 // ---------------------------------------------------------------------------
 describe('CodexAgentAdapter.cancel', () => {
-  it('aborts the running thread after first event', async () => {
+  it('aborts the running thread after init is complete', async () => {
     const a = new CodexAgentAdapter({ apiKey: 'sk-test' }) // CI-allow-literal
     const iter = a.start({ intent: 'x', model: 'gpt-5', sandboxRoot: '/tmp' })[Symbol.asyncIterator]() // CI-allow-literal
-    await iter.next()
+    await iter.next() // agent_init_started
+    await iter.next() // agent_init_ok (at this point _abort is set)
     await a.cancel()
     expect((a as any)._abort?.signal.aborted).toBe(true)
   })

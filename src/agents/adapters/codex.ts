@@ -66,34 +66,43 @@ export class CodexAgentAdapter implements AgentAdapter {
   }
 
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
-    const sdk = await loadSdk()
-    const codex = new sdk.Codex({
-      apiKey: this.options.apiKey,
-      baseUrl: this.options.baseUrl,
-      codexPathOverride: this.options.codexPathOverride,
-    })
+    yield { type: 'agent_init_started' }
 
-    const thread = codex.startThread({
-      model: args.model,
-      workingDirectory: args.sandboxRoot,
-      skipGitRepoCheck: false,
-      sandboxMode: this.options.sandboxMode ?? 'workspace-write',
-      approvalPolicy: this.options.approvalPolicy ?? 'never',
-    })
+    try {
+      const sdk = await loadSdk()
+      const codex = new sdk.Codex({
+        apiKey: this.options.apiKey,
+        baseUrl: this.options.baseUrl,
+        codexPathOverride: this.options.codexPathOverride,
+      })
 
-    this._abort = new AbortController()
+      const thread = codex.startThread({
+        model: args.model,
+        workingDirectory: args.sandboxRoot,
+        skipGitRepoCheck: false,
+        sandboxMode: this.options.sandboxMode ?? 'workspace-write',
+        approvalPolicy: this.options.approvalPolicy ?? 'never',
+      })
 
-    const { events } = await thread.runStreamed(args.intent, {
-      signal: args.signal ?? this._abort.signal,
-    })
+      this._abort = new AbortController()
 
-    for await (const evt of events) {
-      const out = translateThreadEvent(evt)
-      if (out) yield out
-      if (out?.type === 'done' || out?.type === 'error') return
+      const { events } = await thread.runStreamed(args.intent, {
+        signal: args.signal ?? this._abort.signal,
+      })
+
+      yield { type: 'agent_init_ok' }
+
+      for await (const evt of events) {
+        const out = translateThreadEvent(evt)
+        if (out) yield out
+        if (out?.type === 'done' || out?.type === 'error') return
+      }
+      // No explicit done from stream — synthesize one so chanakya doesn't hang.
+      yield { type: 'done', summary: '' }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      yield { type: 'agent_init_failed', reason: msg }
     }
-    // No explicit done from stream — synthesize one so chanakya doesn't hang.
-    yield { type: 'done', summary: '' }
   }
 
   async cancel(): Promise<void> {

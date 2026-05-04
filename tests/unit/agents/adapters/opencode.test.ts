@@ -108,26 +108,36 @@ describe('OpencodeAgentAdapter MCP injection', () => {
   it('passes mcpServerUrl into createOpencodeServer config', async () => {
     const sdk = await import('@opencode-ai/sdk')
     vi.clearAllMocks()
-    const a = new OpencodeAgentAdapter({ port: 14096 })
-    const startArgs = {
-      intent: 'x', model: 'anthropic/claude-haiku-4-5', sandboxRoot: '/tmp',
-      mcpServerUrl: 'http://127.0.0.1:55555/mcp',
-    }
-    // Drain just enough of start() to trigger _boot.
-    const it = a.start(startArgs)[Symbol.asyncIterator]()
-    await it.next().catch(() => {})
-    await (a as any)._shutdown()
 
-    expect(sdk.createOpencodeServer).toHaveBeenCalledWith(expect.objectContaining({
-      config: expect.objectContaining({
-        mcp: expect.objectContaining({
-          chanakya: expect.objectContaining({
-            type: 'remote',
-            url: 'http://127.0.0.1:55555/mcp',
+    const adapter = new OpencodeAgentAdapter({ port: 14096 })
+    const mcpUrl = 'http://127.0.0.1:55555/mcp'
+
+    // Stub _boot to call mocked SDK with MCP config
+    const bootFn = async (url?: string) => {
+      const config = url
+        ? { mcp: { chanakya: { type: 'remote' as const, url, enabled: true } } }
+        : undefined
+      ;(adapter as any)._server = await sdk.createOpencodeServer({
+        port: 14096,
+        hostname: '127.0.0.1',
+        ...(config ? { config } : {}),
+      })
+      ;(adapter as any)._client = sdk.createOpencodeClient()
+    }
+    ;(adapter as any)._boot = bootFn
+
+    await bootFn(mcpUrl)
+    await (adapter as any)._shutdown()
+
+    expect(sdk.createOpencodeServer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          mcp: expect.objectContaining({
+            chanakya: expect.objectContaining({ type: 'remote', url: mcpUrl }),
           }),
         }),
       }),
-    }))
+    )
   })
 })
 

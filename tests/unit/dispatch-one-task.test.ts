@@ -104,6 +104,8 @@ describe('dispatchOneTask SDK routing', () => {
       cancelled = true
     })
     const adapterStart = vi.fn(async function* () {
+      yield { type: 'agent_init_started' as const }
+      yield { type: 'agent_init_ok' as const }
       await new Promise(r => setTimeout(r, 300))
       if (!cancelled) yield { type: 'done' as const, summary: '' }
     })

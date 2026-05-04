@@ -83,15 +83,18 @@ export class AntigravityAgentAdapter implements AgentAdapter {
 
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
     this._cancelled = false
+    yield { type: 'agent_init_started' }
+
     // Honor caller-supplied AbortSignal for interface parity with Codex / OpenCode adapters.
     // The chanakya idle watchdog aborts via signal, not via adapter.cancel().
     args.signal?.addEventListener('abort', () => { this._cancelled = true })
-    await this._writeMcpConfig(args.sandboxRoot, args.mcpServerUrl)
 
     let mcpData: { tools: any[]; clients: Map<string, unknown> } | null = null
     let usageBefore: Record<string, unknown> | null = null
 
     try {
+      await this._writeMcpConfig(args.sandboxRoot, args.mcpServerUrl)
+
       // discoverSidecar(ctx) reads ctx.sidecarInfo for cache-hit check on entry;
       // create the ctx shell first (sidecarInfo=undefined → cache miss → fresh probe).
       const ctx: any = { sidecarInfo: undefined, sidecarInfoTimestamp: 0, SIDECAR_CACHE_TTL: 60_000 }
@@ -103,9 +106,11 @@ export class AntigravityAgentAdapter implements AgentAdapter {
       const modelKey = args.model || DEFAULT_MODEL_KEY
       const resolved = resolveModel(modelKey)
       if (!resolved) {
-        yield { type: 'error', kind: 'unknown', message: `Unknown AG model: ${modelKey}`, retryable: false }
+        yield { type: 'agent_init_failed', reason: `Unknown AG model: ${modelKey}` }
         return
       }
+
+      yield { type: 'agent_init_ok' }
 
       const queue = new EventQueue()
       const cancelCheck = () => {
@@ -165,6 +170,9 @@ export class AntigravityAgentAdapter implements AgentAdapter {
           }
         } catch { /* ignore */ }
       }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      yield { type: 'agent_init_failed', reason: msg }
     } finally {
       if (mcpData) await shutdownMcpServers(mcpData.clients).catch(() => {})
       await this._restoreMcpConfig(args.sandboxRoot).catch(() => {})

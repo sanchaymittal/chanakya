@@ -114,49 +114,65 @@ export class OpencodeAgentAdapter implements AgentAdapter {
   }
 
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
-    await this._boot(args.mcpServerUrl)
-    if (!this._client) throw new Error('client not initialized after boot')
+    yield { type: 'agent_init_started' }
 
-    const [providerID, ...rest] = args.model.split('/')
-    const modelID = rest.join('/')
-    if (!providerID || !modelID) {
-      throw new Error(`Invalid model id ${args.model} — expected <provider>/<model>`)
+    let sessionId: string | undefined
+    let _it: AsyncIterator<any> | undefined
+    let _firstEvtPromise: Promise<IteratorResult<any>> | undefined
+
+    try {
+      await this._boot(args.mcpServerUrl)
+      if (!this._client) throw new Error('client not initialized after boot')
+
+      const [providerID, ...rest] = args.model.split('/')
+      const modelID = rest.join('/')
+      if (!providerID || !modelID) {
+        throw new Error(`Invalid model id ${args.model} — expected <provider>/<model>`)
+      }
+
+      // Create session. SDK 1.14+ wraps the response in `{ data, request, response }`
+      // so the session ID is at `result.data.id`, not `result.id`.
+      const sessionResult = await (this._client as any).session.create({})
+      sessionId = sessionResult?.data?.id ?? sessionResult?.id
+      if (!sessionId) throw new Error('session.create() did not return a session id')
+      this._sessionId = sessionId
+
+      // Open the event stream and immediately prime the async iterator to force
+      // the underlying SSE HTTP GET to connect BEFORE the prompt fires.
+      // Without priming, `createSseClient` returns a lazy generator whose `fetch()`
+      // only runs on the first `next()` call — which is too late when `promptAsync`
+      // resolves quickly and the server emits `session.idle` in the gap.
+      const { stream: eventStream } = await (this._client as any).event.subscribe()
+      _it = (eventStream as AsyncIterable<any>)[Symbol.asyncIterator]()
+      // Kick off SSE GET now, before the prompt fires. Attach a no-op handler
+      // so the floating promise can't trigger an unhandled rejection if the
+      // SSE fetch errors before we await it. We re-throw on the awaited path
+      // below, which is wrapped in try/catch.
+      _firstEvtPromise = _it.next()
+      _firstEvtPromise.catch(() => { /* awaited below; rejection surfaced there */ })
+
+      // Fire prompt asynchronously — SSE is already connected
+      await (this._client as any).session.promptAsync({
+        path: { id: sessionId },
+        body: {
+          model: { providerID, modelID },
+          agent: 'build',
+          parts: [{ type: 'text', text: args.intent }],
+        },
+      })
+
+      yield { type: 'agent_init_ok' }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      yield { type: 'agent_init_failed', reason: msg }
+      return
     }
-
-    // Create session. SDK 1.14+ wraps the response in `{ data, request, response }`
-    // so the session ID is at `result.data.id`, not `result.id`.
-    const sessionResult = await (this._client as any).session.create({})
-    const sessionId = sessionResult?.data?.id ?? sessionResult?.id
-    if (!sessionId) throw new Error('session.create() did not return a session id')
-    this._sessionId = sessionId
-
-    // Open the event stream and immediately prime the async iterator to force
-    // the underlying SSE HTTP GET to connect BEFORE the prompt fires.
-    // Without priming, `createSseClient` returns a lazy generator whose `fetch()`
-    // only runs on the first `next()` call — which is too late when `promptAsync`
-    // resolves quickly and the server emits `session.idle` in the gap.
-    const { stream: eventStream } = await (this._client as any).event.subscribe()
-    const _it = (eventStream as AsyncIterable<any>)[Symbol.asyncIterator]()
-    // Kick off SSE GET now, before the prompt fires. Attach a no-op handler
-    // so the floating promise can't trigger an unhandled rejection if the
-    // SSE fetch errors before we await it. We re-throw on the awaited path
-    // below, which is wrapped in try/catch.
-    const _firstEvtPromise = _it.next()
-    _firstEvtPromise.catch(() => { /* awaited below; rejection surfaced there */ })
-
-    // Fire prompt asynchronously — SSE is already connected
-    await (this._client as any).session.promptAsync({
-      path: { id: sessionId },
-      body: {
-        model: { providerID, modelID },
-        agent: 'build',
-        parts: [{ type: 'text', text: args.intent }],
-      },
-    })
 
     // Yield first event (from primed iterator), then drain the rest. If the
     // SSE GET rejected during the prompt window, surface it as an `error`
     // event instead of throwing out of the generator.
+    if (!_firstEvtPromise || !sessionId) return
+
     let cur: IteratorResult<any>
     try {
       cur = await _firstEvtPromise
@@ -176,7 +192,7 @@ export class OpencodeAgentAdapter implements AgentAdapter {
         yield out
         if (out.type === 'done' || out.type === 'error') return
       }
-      cur = await _it.next()
+      cur = await _it!.next()
     }
   }
 

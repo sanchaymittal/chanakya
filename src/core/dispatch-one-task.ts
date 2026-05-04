@@ -244,14 +244,41 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
       try {
         const ac = new AbortController()
         const idleMs = getIdleTimeoutMs()
+        const initTimeoutMs = 30_000
         let lastActivity = Date.now()
-        const idleTimer = setInterval(() => {
-          if (Date.now() - lastActivity > idleMs) {
-            ac.abort()
-            adapter.cancel().catch(() => {})
-            clearInterval(idleTimer)
-          }
-        }, 100)
+        let initOk = false
+        let idleTimer: NodeJS.Timeout | null = null
+        let initTimer: NodeJS.Timeout | null = null
+
+        const startIdleTimer = () => {
+          if (idleTimer) clearInterval(idleTimer)
+          idleTimer = setInterval(() => {
+            if (Date.now() - lastActivity > idleMs) {
+              ac.abort()
+              adapter.cancel().catch(() => {})
+              if (idleTimer) clearInterval(idleTimer)
+            }
+          }, 100)
+        }
+
+        const startInitTimer = () => {
+          initTimer = setTimeout(() => {
+            if (!initOk) {
+              ac.abort()
+              adapter.cancel().catch(() => {})
+              failureMsg = 'init timeout (30s)'
+              session.append('agent_error', {
+                kind: 'unknown',
+                message: failureMsg,
+                retryable: true,
+              })
+              if (idleTimer) clearInterval(idleTimer)
+            }
+          }, initTimeoutMs)
+        }
+
+        // Start init timeout before calling adapter.start()
+        startInitTimer()
 
         let summary = ''
         let hasDone = false
@@ -267,6 +294,33 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
             signal: ac.signal,
           })) {
             lastActivity = Date.now()
+
+            // Handle init events
+            if (evt.type === 'agent_init_started') {
+              session.append('agent_init_started', { ts: new Date().toISOString() })
+              continue
+            }
+            if (evt.type === 'agent_init_ok') {
+              // Cancel init timeout, start idle timer
+              if (initTimer) clearTimeout(initTimer)
+              initOk = true
+              startIdleTimer()
+              session.append('agent_init_ok', { ts: new Date().toISOString() })
+              continue
+            }
+            if (evt.type === 'agent_init_failed') {
+              // Init failed; cancel timers and surface error
+              if (initTimer) clearTimeout(initTimer)
+              if (idleTimer) clearInterval(idleTimer)
+              failureMsg = `init failed: ${evt.reason}`
+              session.append('agent_error', {
+                kind: 'unknown',
+                message: evt.reason,
+                retryable: true,
+              })
+              break
+            }
+
             if (evt.type === 'tool_call') {
               session.append('tool_call', {
                 tool: evt.name,
@@ -298,7 +352,8 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
             }
           }
         } finally {
-          clearInterval(idleTimer)
+          if (initTimer) clearTimeout(initTimer)
+          if (idleTimer) clearInterval(idleTimer)
           // Track B: Persist accumulated tokens to SQLite on terminal done/error
           if (usage.input > 0 || usage.output > 0) {
             const { insertTokenUsage } = await import('../memory/sqlite')

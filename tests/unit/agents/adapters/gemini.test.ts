@@ -188,8 +188,8 @@ describe('GeminiAgentAdapter', () => {
     }
 
     const types = events.map(e => e.type)
-    expect(types).toEqual(['tool_call', 'tool_result', 'done'])
-    const toolCall = events[0]
+    expect(types).toEqual(['agent_init_started', 'agent_init_ok', 'tool_call', 'tool_result', 'done'])
+    const toolCall = events[2]
     expect(toolCall.name).toBe('bash')
     expect(toolCall.callId).toBe('r1')
   })
