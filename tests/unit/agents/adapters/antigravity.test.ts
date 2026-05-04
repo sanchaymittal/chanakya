@@ -92,6 +92,28 @@ describe('AntigravityAgentAdapter.start', () => {
     expect(events.find(e => e.type === 'done')).toBeTruthy()
   })
 
+  // F2: assert init events fire in the correct order at the head of the stream.
+  // Head-of-stream (not full-sequence) because antigravity logger.write emits
+  // a variable number of message events depending on runAgent's mocked
+  // turn count; locking the exact tail would couple this test to mock cadence.
+  it('emits agent_init_started → agent_init_ok before any payload events', async () => {
+    const a = new AntigravityAgentAdapter({})
+    const events: any[] = []
+    for await (const e of a.start({
+      intent: 'do X',
+      model: 'antigravity-gemini-3-flash',
+      sandboxRoot: '/tmp/sandbox',
+    })) {
+      events.push(e)
+    }
+    const types = events.map(e => e.type)
+    expect(types[0]).toBe('agent_init_started')
+    expect(types[1]).toBe('agent_init_ok')
+    const initOkIdx = types.indexOf('agent_init_ok')
+    expect(types.slice(0, initOkIdx)).not.toContain('agent_init_failed')
+    expect(types.slice(0, initOkIdx)).not.toContain('error')
+  })
+
   it('cancel() interrupts the run on next logger.write', async () => {
     const { runAgent } = await import('@sanchaymittal/antigravity-cli/src/agent')
     ;(runAgent as any).mockImplementationOnce(async (ctx: any, intent: string, modelEnum: string, mcpData: any, opts: any) => {

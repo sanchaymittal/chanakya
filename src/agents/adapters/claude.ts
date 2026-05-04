@@ -52,19 +52,34 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       args.signal.addEventListener('abort', () => abortController.abort(), { once: true })
     }
 
-    const q = query({
-      prompt: args.intent,
-      options: {
-        cwd: args.sandboxRoot,
-        model: args.model || 'claude-sonnet-4-6', // CI-allow-literal
-        abortController,
-        permissionMode: 'bypassPermissions',
-        allowDangerouslySkipPermissions: true, // required when permissionMode === 'bypassPermissions'
-        mcpServers: args.mcpServerUrl
-          ? { chanakya: { type: 'http', url: args.mcpServerUrl } }
-          : undefined,
-      },
-    })
+    // F3: init events on this adapter are decorative — `query()` from
+    // @anthropic-ai/claude-agent-sdk is lazy/synchronous (returns an async // CI-allow-literal
+    // iterable without dialing the SDK), so the surrounding try/catch only
+    // catches a same-tick throw. Real init readiness is asserted by the
+    // first SDKMessage from the iterator, not by `agent_init_ok` here.
+    yield { type: 'agent_init_started' }
+
+    let q
+    try {
+      q = query({
+        prompt: args.intent,
+        options: {
+          cwd: args.sandboxRoot,
+          model: args.model || 'claude-sonnet-4-6', // CI-allow-literal
+          abortController,
+          permissionMode: 'bypassPermissions',
+          allowDangerouslySkipPermissions: true, // required when permissionMode === 'bypassPermissions'
+          mcpServers: args.mcpServerUrl
+            ? { chanakya: { type: 'http', url: args.mcpServerUrl } }
+            : undefined,
+        },
+      })
+      yield { type: 'agent_init_ok' }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      yield { type: 'agent_init_failed', reason: msg }
+      return
+    }
 
     try {
       for await (const msg of q) {

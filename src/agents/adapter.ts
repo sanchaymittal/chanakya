@@ -21,6 +21,9 @@ export type ToolKind = 'bash' | 'file_change' | 'mcp' | 'web_search' | 'reasonin
 
 export type AgentEvent =
   | { type: 'thought'; text: string }
+  | { type: 'agent_init_started' }
+  | { type: 'agent_init_ok' }
+  | { type: 'agent_init_failed'; reason: string }
   | { type: 'tool_call'; name: string; args: Record<string, unknown>; callId: string; toolKind?: ToolKind }
   | { type: 'tool_result'; callId: string; result: unknown }
   | { type: 'message'; text: string }

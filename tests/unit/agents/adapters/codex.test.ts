@@ -61,6 +61,30 @@ describe('CodexAgentAdapter.start', () => {
     expect(events.some(e => e.type === 'usage' && e.inputTokens === 10)).toBe(true)
     expect(events.some(e => e.type === 'done')).toBe(true)
   })
+
+  // F2: full-sequence equality, mirrors tests/unit/agents/adapters/gemini.test.ts.
+  // Codex mock is fully deterministic (fixed event generator at module scope),
+  // so we assert the exact ordered sequence rather than head-of-stream only.
+  it('emits the full ordered sequence agent_init_started → agent_init_ok → … → done', async () => {
+    const a = new CodexAgentAdapter({ apiKey: 'sk-test' }) // CI-allow-literal
+    const events: any[] = []
+    for await (const e of a.start({
+      intent: 'noop',
+      model: 'gpt-5', // CI-allow-literal
+      sandboxRoot: '/tmp/sandbox',
+    })) {
+      events.push(e)
+    }
+    const types = events.map(e => e.type)
+    expect(types).toEqual([
+      'agent_init_started',
+      'agent_init_ok',
+      'thought',     // thread.started → [thread thr-1]
+      'message',     // agent_message → 'hello'
+      'usage',       // turn.completed → token tally
+      'done',        // synthesized after stream exhausts
+    ])
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -123,10 +147,11 @@ describe('translateThreadEvent — ThreadItem subtypes', () => {
 // Task 5: cancel() aborts active thread
 // ---------------------------------------------------------------------------
 describe('CodexAgentAdapter.cancel', () => {
-  it('aborts the running thread after first event', async () => {
+  it('aborts the running thread after init is complete', async () => {
     const a = new CodexAgentAdapter({ apiKey: 'sk-test' }) // CI-allow-literal
     const iter = a.start({ intent: 'x', model: 'gpt-5', sandboxRoot: '/tmp' })[Symbol.asyncIterator]() // CI-allow-literal
-    await iter.next()
+    await iter.next() // agent_init_started
+    await iter.next() // agent_init_ok (at this point _abort is set)
     await a.cancel()
     expect((a as any)._abort?.signal.aborted).toBe(true)
   })

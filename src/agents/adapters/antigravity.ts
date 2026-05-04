@@ -83,15 +83,18 @@ export class AntigravityAgentAdapter implements AgentAdapter {
 
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
     this._cancelled = false
+    yield { type: 'agent_init_started' }
+
     // Honor caller-supplied AbortSignal for interface parity with Codex / OpenCode adapters.
     // The chanakya idle watchdog aborts via signal, not via adapter.cancel().
     args.signal?.addEventListener('abort', () => { this._cancelled = true })
-    await this._writeMcpConfig(args.sandboxRoot, args.mcpServerUrl)
 
     let mcpData: { tools: any[]; clients: Map<string, unknown> } | null = null
     let usageBefore: Record<string, unknown> | null = null
 
     try {
+      await this._writeMcpConfig(args.sandboxRoot, args.mcpServerUrl)
+
       // discoverSidecar(ctx) reads ctx.sidecarInfo for cache-hit check on entry;
       // create the ctx shell first (sidecarInfo=undefined → cache miss → fresh probe).
       const ctx: any = { sidecarInfo: undefined, sidecarInfoTimestamp: 0, SIDECAR_CACHE_TTL: 60_000 }
@@ -103,68 +106,78 @@ export class AntigravityAgentAdapter implements AgentAdapter {
       const modelKey = args.model || DEFAULT_MODEL_KEY
       const resolved = resolveModel(modelKey)
       if (!resolved) {
-        yield { type: 'error', kind: 'unknown', message: `Unknown AG model: ${modelKey}`, retryable: false }
+        yield { type: 'agent_init_failed', reason: `Unknown AG model: ${modelKey}` }
         return
       }
 
-      const queue = new EventQueue()
-      const cancelCheck = () => {
-        if (this._cancelled) {
-          throw new Error('cancelled')
-        }
-      }
+      yield { type: 'agent_init_ok' }
 
-      const runPromise = runAgent(
-        ctx,
-        args.intent,
-        resolved.value,
-        mcpData,
-        {
-          cwd: args.sandboxRoot,
-          logger: {
-            write: (s: string) => {
-              cancelCheck()
-              queue.push({ type: 'message', text: String(s) })
-            },
-            log: (...a: unknown[]) => {
-              cancelCheck()
-              queue.push({ type: 'message', text: a.map(String).join(' ') })
-            },
-            error: (...a: unknown[]) => {
-              queue.push({ type: 'error', kind: 'unknown', message: a.map(String).join(' '), retryable: false })
+      try {
+        const queue = new EventQueue()
+        const cancelCheck = () => {
+          if (this._cancelled) {
+            throw new Error('cancelled')
+          }
+        }
+
+        const runPromise = runAgent(
+          ctx,
+          args.intent,
+          resolved.value,
+          mcpData,
+          {
+            cwd: args.sandboxRoot,
+            logger: {
+              write: (s: string) => {
+                cancelCheck()
+                queue.push({ type: 'message', text: String(s) })
+              },
+              log: (...a: unknown[]) => {
+                cancelCheck()
+                queue.push({ type: 'message', text: a.map(String).join(' ') })
+              },
+              error: (...a: unknown[]) => {
+                queue.push({ type: 'error', kind: 'unknown', message: a.map(String).join(' '), retryable: false })
+              },
             },
           },
-        },
-      )
-        .then(({ done }) => {
-          queue.end({ type: 'done', summary: done ? '' : 'max turns reached' })
-        })
-        .catch(err => {
-          const msg = err instanceof Error ? err.message : String(err)
-          if (msg === 'cancelled') {
-            queue.end({ type: 'error', kind: 'unknown', message: 'cancelled by orchestrator', retryable: false })
-          } else {
-            queue.end({ type: 'error', kind: 'unknown', message: msg, retryable: false })
-          }
-        })
+        )
+          .then(({ done }) => {
+            queue.end({ type: 'done', summary: done ? '' : 'max turns reached' })
+          })
+          .catch(err => {
+            const msg = err instanceof Error ? err.message : String(err)
+            if (msg === 'cancelled') {
+              queue.end({ type: 'error', kind: 'unknown', message: 'cancelled by orchestrator', retryable: false })
+            } else {
+              queue.end({ type: 'error', kind: 'unknown', message: msg, retryable: false })
+            }
+          })
 
-      yield* queue.drain()
+        yield* queue.drain()
 
-      // Ensure we wait for runPromise to settle so we don't orphan the H2 calls.
-      await runPromise.catch(() => {})
+        // Ensure we wait for runPromise to settle so we don't orphan the H2 calls.
+        await runPromise.catch(() => {})
 
-      // Usage diff after run
-      if (usageBefore) {
-        try {
-          const usageAfter = snapshotUsage()
-          const dd = diffUsage(usageBefore, usageAfter) as Record<string, unknown>
-          // Note: AG usage tokens could be surfaced here if we had a way to emit events after drain.
-          // For now, we follow the plan and let it settle.
-          if (typeof dd.input_tokens === 'number' || typeof dd.output_tokens === 'number') {
-            // Future: yield usage event if possible, but drain() has already finished if we are here.
-          }
-        } catch { /* ignore */ }
+        // Usage diff after run
+        if (usageBefore) {
+          try {
+            const usageAfter = snapshotUsage()
+            const dd = diffUsage(usageBefore, usageAfter) as Record<string, unknown>
+            // Note: AG usage tokens could be surfaced here if we had a way to emit events after drain.
+            // For now, we follow the plan and let it settle.
+            if (typeof dd.input_tokens === 'number' || typeof dd.output_tokens === 'number') {
+              // Future: yield usage event if possible, but drain() has already finished if we are here.
+            }
+          } catch { /* ignore */ }
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err)
+        yield { type: 'error', kind: 'unknown', message: msg, retryable: false }
       }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      yield { type: 'agent_init_failed', reason: msg }
     } finally {
       if (mcpData) await shutdownMcpServers(mcpData.clients).catch(() => {})
       await this._restoreMcpConfig(args.sandboxRoot).catch(() => {})

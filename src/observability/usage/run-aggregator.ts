@@ -71,12 +71,16 @@ const TERMINAL_TYPES = new Set([
   // Without this, attempts that hit `agent_error` and fall through to a
   // retry close as `outcome:'unknown'` instead of `'task_failed'`.
   'agent_error',
+  // Init-phase failures (timeout or adapter-thrown init throw) also terminate
+  // the attempt. Without this, attempts that fail before `agent_init_ok`
+  // close as `outcome:'unknown'` instead of `'task_failed'`.
+  'agent_init_failed',
 ])
 
 function classifyOutcome(type: string): AgentOutcome {
   if (type === 'task_complete') return 'task_complete'
   if (type === 'task_failed' || type === 'task:failed') return 'task_failed'
-  if (type === 'agent_error') return 'task_failed'
+  if (type === 'agent_error' || type === 'agent_init_failed') return 'task_failed'
   if (type === 'salvage:skipped') return 'salvage_skipped'
   return 'unknown'
 }

@@ -94,6 +94,13 @@ function shouldCreatePr(publishMode: PublishMode | undefined): boolean {
 const MAX_ATTEMPTS = 3
 
 /**
+ * Default per-attempt agent init timeout in ms. Fires when an adapter has not
+ * yielded `agent_init_ok` within this window — distinct from the post-init
+ * idle watchdog. Overridable via CHANAKYA_AGENT_INIT_TIMEOUT_MS env var.
+ */
+const AGENT_INIT_TIMEOUT_MS = 30_000
+
+/**
  * Per-attempt idle watchdog threshold in ms.
  * Defaults to 120_000 (2 min) but is overridable via CHANAKYA_AGENT_IDLE_TIMEOUT_MS env var.
  */
@@ -104,6 +111,19 @@ function getIdleTimeoutMs(): number {
     if (isFinite(parsed) && parsed > 0) return parsed
   }
   return 120_000
+}
+
+/**
+ * Per-attempt init timeout. Defaults to AGENT_INIT_TIMEOUT_MS, overridable
+ * via CHANAKYA_AGENT_INIT_TIMEOUT_MS env var.
+ */
+function getInitTimeoutMs(): number {
+  const raw = process.env.CHANAKYA_AGENT_INIT_TIMEOUT_MS
+  if (raw) {
+    const parsed = parseInt(raw, 10)
+    if (isFinite(parsed) && parsed > 0) return parsed
+  }
+  return AGENT_INIT_TIMEOUT_MS
 }
 
 export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<DispatchOneTaskResult> {
@@ -241,22 +261,52 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         ts: new Date().toISOString(),
       })
 
+      let summary = ''
+      let hasDone = false
+      let failureMsg: string | undefined
+      const usage = { input: 0, output: 0, cached: 0 }
+
       try {
         const ac = new AbortController()
         const idleMs = getIdleTimeoutMs()
+        const initTimeoutMs = getInitTimeoutMs()
         let lastActivity = Date.now()
-        const idleTimer = setInterval(() => {
-          if (Date.now() - lastActivity > idleMs) {
-            ac.abort()
-            adapter.cancel().catch(() => {})
-            clearInterval(idleTimer)
-          }
-        }, 100)
+        let initOk = false
+        let idleTimer: NodeJS.Timeout | null = null
+        let initTimer: NodeJS.Timeout | null = null
 
-        let summary = ''
-        let hasDone = false
-        let failureMsg: string | undefined
-        const usage = { input: 0, output: 0, cached: 0 }
+        const startIdleTimer = () => {
+          if (idleTimer) clearInterval(idleTimer)
+          idleTimer = setInterval(() => {
+            if (Date.now() - lastActivity > idleMs) {
+              ac.abort()
+              adapter.cancel().catch(() => {})
+              if (idleTimer) clearInterval(idleTimer)
+            }
+          }, 100)
+        }
+
+        const startInitTimer = () => {
+          initTimer = setTimeout(() => {
+            if (!initOk) {
+              ac.abort()
+              adapter.cancel().catch(() => {})
+              const seconds = Math.round(initTimeoutMs / 1000)
+              failureMsg = `init timeout (${seconds}s)`
+              // F4: emit `agent_init_failed` (not `agent_error`) for symmetry
+              // with the adapter-thrown init failure path below — both routes
+              // share the same event-name semantic.
+              session.append('agent_init_failed', {
+                reason: failureMsg,
+                ts: new Date().toISOString(),
+              })
+              if (idleTimer) clearInterval(idleTimer)
+            }
+          }, initTimeoutMs)
+        }
+
+        // Start init timeout before calling adapter.start()
+        startInitTimer()
 
         try {
           for await (const evt of adapter.start({
@@ -267,6 +317,33 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
             signal: ac.signal,
           })) {
             lastActivity = Date.now()
+
+            // Handle init events
+            if (evt.type === 'agent_init_started') {
+              session.append('agent_init_started', { ts: new Date().toISOString() })
+              continue
+            }
+            if (evt.type === 'agent_init_ok') {
+              // Cancel init timeout, start idle timer
+              if (initTimer) clearTimeout(initTimer)
+              initOk = true
+              startIdleTimer()
+              session.append('agent_init_ok', { ts: new Date().toISOString() })
+              continue
+            }
+            if (evt.type === 'agent_init_failed') {
+              // Init failed; cancel timers and surface as `agent_init_failed`
+              // (not `agent_error`) — symmetric with the timeout path above.
+              if (initTimer) clearTimeout(initTimer)
+              if (idleTimer) clearInterval(idleTimer)
+              failureMsg = `init failed: ${evt.reason}`
+              session.append('agent_init_failed', {
+                reason: evt.reason,
+                ts: new Date().toISOString(),
+              })
+              break
+            }
+
             if (evt.type === 'tool_call') {
               session.append('tool_call', {
                 tool: evt.name,
@@ -298,7 +375,8 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
             }
           }
         } finally {
-          clearInterval(idleTimer)
+          if (initTimer) clearTimeout(initTimer)
+          if (idleTimer) clearInterval(idleTimer)
           // Track B: Persist accumulated tokens to SQLite on terminal done/error
           if (usage.input > 0 || usage.output > 0) {
             const { insertTokenUsage } = await import('../memory/sqlite')
