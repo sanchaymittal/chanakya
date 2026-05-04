@@ -117,8 +117,8 @@ export class SpawnAgentStreamFormatter {
       case 'bash': return '⚡ '
       case 'file_change': return '✎ '
       case 'mcp': return '⚙ '
-      case 'web_search': return '⌕ '
-      case 'reasoning': return '◌ '
+      case 'web_search': return '⊕ '
+      case 'reasoning': return '• '
       default: return ''
     }
   }
