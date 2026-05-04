@@ -376,19 +376,32 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
               // the timer fires even if session.append throws.
               const callId = evt.callId
               const toolName = evt.name
-              const timer = setTimeout(() => {
-                session.append('tool_call_timeout', {
-                  callId,
-                  tool: toolName,
-                  timeoutMs: toolCallTimeoutMs,
-                  ts: new Date().toISOString(),
-                })
-                failureMsg = 'tool call exceeded timeout'
-                ac.abort()
-                adapter.cancel().catch(() => {})
-                toolTimers.delete(callId)
-              }, toolCallTimeoutMs)
-              toolTimers.set(callId, timer)
+              // Skip the timer entirely when callId is empty. All adapters
+              // (gemini/claude/opencode/codex) fall back to `String(x ?? '')`
+              // when the SDK omits an id; two empty-id tool_calls in a row
+              // would collide in the map and leak the first timer (which would
+              // then fire 60s later and abort a healthy run). tool_calls
+              // without a stable id can't be tracked individually; the
+              // run-level idle watchdog covers them.
+              if (callId !== '') {
+                const timer = setTimeout(() => {
+                  session.append('tool_call_timeout', {
+                    callId,
+                    tool: toolName,
+                    timeoutMs: toolCallTimeoutMs,
+                    ts: new Date().toISOString(),
+                  })
+                  failureMsg = 'tool call exceeded timeout'
+                  ac.abort()
+                  adapter.cancel().catch(() => {})
+                  toolTimers.delete(callId)
+                }, toolCallTimeoutMs)
+                // Defensive: if the same callId arrives twice (adapter bug or
+                // SDK retransmit), clear the previous timer to avoid a leak.
+                const prev = toolTimers.get(callId)
+                if (prev !== undefined) clearTimeout(prev)
+                toolTimers.set(callId, timer)
+              }
               session.append('tool_call', {
                 tool: evt.name,
                 input: evt.args,
@@ -445,7 +458,11 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
 
         const diff = await sandbox.diffSinceBase().catch(() => '')
 
-        if (hasDone) {
+        // Race guard: if the per-tool-call timer fires (sets failureMsg +
+        // aborts) at the same instant the adapter yields `done`, hasDone=true
+        // would otherwise win and short-circuit to a false success. Demand
+        // both `hasDone` AND no failure was recorded before claiming success.
+        if (hasDone && !failureMsg) {
           session.markComplete(summary)
           if (!createPr) {
             if (!input.keepSandbox) await sandbox.remove().catch(() => {})

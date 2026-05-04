@@ -99,6 +99,11 @@ program
     // Per-tool-call timeout — propagate via env var (avoids threading a new
     // field through DispatchOneTaskInput → run() → orchestrator). The dispatch
     // loop reads CHANAKYA_TOOL_CALL_TIMEOUT_MS at the start of each attempt.
+    // Multi-dispatch trap: process.env mutation persists for the entire
+    // process lifetime, so multiple dispatchOneTask calls in the same process
+    // (e.g. orchestrator/MCP server) share the same effective timeout. To
+    // give each dispatch a distinct timeout, prefer threading a field
+    // through DispatchOneTaskInput (deferred — see PR #349 follow-up).
     if (opts.toolCallTimeout !== undefined) {
       if (opts.toolCallTimeout <= 0) {
         console.error('Error: --tool-call-timeout must be > 0')

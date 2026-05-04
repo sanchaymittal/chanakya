@@ -97,18 +97,39 @@ describe('per-tool-call timeout watchdog', () => {
     else process.env.CHANAKYA_AGENT_IDLE_TIMEOUT_MS = prevIdle
   })
 
-  it('(A) tool_call followed by matching tool_result within timeout — no tool_call_timeout, no failure', async () => {
-    // Use fake timers (matching test B). Pin timeout to 60s so the matching
-    // tool_result arrives long before the watchdog could fire.
+  it('(A) tool_call followed by matching tool_result within timeout — clear-path verified by advancing across the 60s window', async () => {
+    // Critical: this test must FAIL if `clearTimeout(t)` is removed from the
+    // tool_result handler in dispatch-one-task.ts. To do that the adapter
+    // generator gates each yield on an external promise so the test body
+    // can interleave time advancement between yields:
+    //   1. yield tool_call → arm 60s timer
+    //   2. advance 30s (within the window)
+    //   3. yield tool_result → must clear the timer
+    //   4. advance 31s (past the original 60s deadline from step 1)
+    //   5. yield done → assert no tool_call_timeout was emitted
+    // If clearTimeout is removed, the timer left over from step 1 fires
+    // somewhere between steps 4–5 and the assertions fail.
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
     })
-    process.env.CHANAKYA_TOOL_CALL_TIMEOUT_MS = '60000'
+    const TIMEOUT_MS = 60_000
+    process.env.CHANAKYA_TOOL_CALL_TIMEOUT_MS = String(TIMEOUT_MS)
+
+    let releaseToolResult!: () => void
+    const toolResultGate = new Promise<void>((r) => { releaseToolResult = r })
+    let releaseDone!: () => void
+    const doneGate = new Promise<void>((r) => { releaseDone = r })
 
     const adapterStart = vi.fn(async function* () {
-      // tool_call → tool_result well within the window, then done.
+      // PR #343 added a 30s init watchdog that fires unless `agent_init_ok`
+      // arrives first. Yield init events up-front so the per-tool-call timer
+      // (this test's contract) is the only one in flight.
+      yield { type: 'agent_init_started' as const }
+      yield { type: 'agent_init_ok' as const }
       yield { type: 'tool_call' as const, name: 'Bash', args: { cmd: 'ls' }, callId: 'c1' }
+      await toolResultGate
       yield { type: 'tool_result' as const, callId: 'c1', result: 'ok' }
+      await doneGate
       yield { type: 'done' as const, summary: 'finished' }
     })
     const adapterCancel = vi.fn(async () => {})
@@ -138,16 +159,38 @@ describe('per-tool-call timeout watchdog', () => {
       _sessionFactory: fakeSessionFactory(captured),
     })
 
-    // Drain microtasks so the dispatch path completes (the generator is
-    // synchronous in the sense that all three yields are immediately
-    // available; it just needs microtask cycles to drain).
-    for (let i = 0; i < 30; i++) await vi.advanceTimersByTimeAsync(0)
+    // Step 1: drain microtasks so the dispatch path advances through its
+    // many `await` hops (load config, sandbox factory, MCP server start,
+    // agent_started append, enter for-await, consume the first yield) and
+    // arms the per-tool-call setTimeout.
+    for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(0)
+    expect(captured.some((e) => e.type === 'tool_call')).toBe(true)
+    expect(captured.some((e) => e.type === 'tool_call_timeout')).toBe(false)
+
+    // Step 2: advance 30s — still within the 60s window. Timer must not fire.
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(captured.some((e) => e.type === 'tool_call_timeout')).toBe(false)
+
+    // Step 3: release the tool_result yield. The handler must clearTimeout.
+    releaseToolResult()
+    for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(0)
+    expect(captured.some((e) => e.type === 'tool_result')).toBe(true)
+
+    // Step 4: advance another 31s — total elapsed since tool_call is now 61s,
+    // past the original 60s deadline. If clearTimeout was a no-op the timer
+    // fires here and tool_call_timeout appears.
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(captured.some((e) => e.type === 'tool_call_timeout')).toBe(false)
+
+    // Step 5: release the done yield and finish.
+    releaseDone()
+    for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(0)
     const result = await dispatchPromise
 
     expect(result.status).toBe('success')
     expect(adapterCancel).not.toHaveBeenCalled()
 
-    const types = captured.map(e => e.type)
+    const types = captured.map((e) => e.type)
     expect(types).toContain('tool_call')
     expect(types).toContain('tool_result')
     expect(types).not.toContain('tool_call_timeout')
@@ -176,6 +219,11 @@ describe('per-tool-call timeout watchdog', () => {
     // tool-call watchdog will fire. The matching tool_result is never sent —
     // emulating the stuck-mid-tool_call scenario observed in 2.5% of real runs.
     const adapterStart = vi.fn(async function* (args: { signal?: AbortSignal }) {
+      // PR #343 added a 30s init watchdog that fires unless `agent_init_ok`
+      // arrives first. Yield init events up-front so only the per-tool-call
+      // timer (this test's contract) is in flight when we advance past 60s.
+      yield { type: 'agent_init_started' as const }
+      yield { type: 'agent_init_ok' as const }
       yield { type: 'tool_call' as const, name: 'Bash', args: { cmd: 'sleep 99999' }, callId: 'c-stuck' }
       await new Promise<void>(resolve => {
         if (args.signal?.aborted) return resolve()
