@@ -5,12 +5,13 @@ import * as os from 'os';
 import { atomicWriteJson } from './atomic-write';
 
 /**
- * Code-level cache schema version. Increment on breaking changes to cache key structure.
+ * Code-level cache schema version.
+ * Increment ONLY for cache-key structural changes (field added/renamed/reordered,
+ * encoding changes). Scorer recalibrations or cost-model bumps go through
+ * bumpStateVersion() runtime counter, NOT this constant.
  * When changed, invalidates all cached decisions across the fleet.
- * Differs from runtime stateVersion (which tracks adaptive scorer changes);
- * both are included in the cache key hash.
  */
-export const STATE_VERSION = 2;
+export const CACHE_SCHEMA_VERSION = 2;
 
 export interface Decision {
   agent: string;
