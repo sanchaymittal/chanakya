@@ -24,7 +24,7 @@ import { SDK_ONLY_ADAPTERS } from '../agents/adapters'
 import { preflight } from './preflight'
 import { parseEnum } from './parse-enum'
 import type { Effort, IntentCategory, PublishMode } from '../types/task'
-import { version as pkgVersion } from '../../package.json'
+import { getVersion } from '../util/version'
 
 const VALID_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly Effort[]
 const VALID_CATEGORIES = ['coding', 'reasoning', 'reviewing', 'text', 'image'] as const satisfies readonly IntentCategory[]
@@ -45,7 +45,7 @@ const program = new Command()
 program
   .name('chanakya')
   .description('Managed agent orchestration framework')
-  .version(pkgVersion)
+  .version(getVersion())
 
 registerBench(program)
 registerSelect(program)

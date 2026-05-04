@@ -15,7 +15,7 @@ import { resourceFromAttributes } from '@opentelemetry/resources'
 import { SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base'
 import { trace, ROOT_CONTEXT, SpanKind, SpanContext } from '@opentelemetry/api'
 import type { SpanData } from './eventToSpan'
-import { version as pkgVersion } from '../../../package.json'
+import { getVersion } from '../../util/version'
 
 export const DEFAULT_ENDPOINT = 'http://localhost:6006/v1/traces'
 
@@ -34,7 +34,7 @@ export function getProvider(): NodeTracerProvider {
   _provider = new NodeTracerProvider({
     resource: resourceFromAttributes({
       'service.name': 'chanakya',
-      'service.version': pkgVersion,
+      'service.version': getVersion(),
     }),
     spanProcessors: [new SimpleSpanProcessor(exporter)],
   })
@@ -62,7 +62,7 @@ export async function shutdownProvider(): Promise<void> {
  */
 export function exportSpanTree(root: SpanData): void {
   const provider = getProvider()
-  const tracer = provider.getTracer('chanakya-observability', pkgVersion)
+  const tracer = provider.getTracer('chanakya-observability', getVersion())
 
   exportSpanNode(tracer, root, undefined)
 }
