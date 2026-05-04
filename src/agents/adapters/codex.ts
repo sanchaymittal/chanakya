@@ -92,13 +92,18 @@ export class CodexAgentAdapter implements AgentAdapter {
 
       yield { type: 'agent_init_ok' }
 
-      for await (const evt of events) {
-        const out = translateThreadEvent(evt)
-        if (out) yield out
-        if (out?.type === 'done' || out?.type === 'error') return
+      try {
+        for await (const evt of events) {
+          const out = translateThreadEvent(evt)
+          if (out) yield out
+          if (out?.type === 'done' || out?.type === 'error') return
+        }
+        // No explicit done from stream — synthesize one so chanakya doesn't hang.
+        yield { type: 'done', summary: '' }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err)
+        yield { type: 'error', kind: 'unknown', message: msg, retryable: false }
       }
-      // No explicit done from stream — synthesize one so chanakya doesn't hang.
-      yield { type: 'done', summary: '' }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
       yield { type: 'agent_init_failed', reason: msg }
