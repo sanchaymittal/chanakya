@@ -94,7 +94,7 @@ describe('SpawnAgentStreamFormatter — tool_call', () => {
     expect(bash).toContain('⚡')
     expect(file).toContain('✎')
     expect(mcp).toContain('⚙')
-    expect(search).toContain('⌕')
+    expect(search).toContain('⊕')
   })
 
   it('omits the kind-glyph when noGlyphs=true', () => {
