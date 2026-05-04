@@ -107,6 +107,11 @@ export class Session {
     }
   }
 
+  // Terminal-once semantics: once any terminal event (task_complete or task_failed)
+  // has been written, subsequent calls to either markComplete or markFailed are no-ops.
+  // Both surfaces guard on `_complete` because the underlying event store
+  // (appendEvent → SQLite autoincrement id) does no write-time dedup, and we want
+  // exactly one terminal row in JSONL regardless of how many callers fire.
   markComplete(summary: string): void {
     if (this._complete) return
     this._complete = true

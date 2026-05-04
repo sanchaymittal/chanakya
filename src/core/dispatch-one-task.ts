@@ -124,6 +124,10 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
     // Create a fresh sandbox for each attempt. Include attempt number to avoid branch collisions
     // when the same (runId, taskId) pair is retried.
     const attemptTaskId = attempt === 1 ? taskId : `${taskId}-a${attempt}`
+    // Construct the session before the sandbox so a sandbox-creation failure
+    // still has a session on which to fire markFailed at the exhausted-attempts return.
+    const session = sessionFactory(runId, taskId, input.bus)
+    lastSession = session
     let sandbox: Sandbox
     try {
       sandbox = await sandboxCreate(runId, attemptTaskId, baseBranch)
@@ -132,9 +136,6 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
       lastFailureSummary = `Failed to create sandbox on attempt ${attempt}: ${msg}`
       break
     }
-
-    const session = sessionFactory(runId, taskId, input.bus)
-    lastSession = session
     const toolset = input.bus && input.graph
       ? ToolRegistry.assembleWithCoordination(sandbox, session, input.bus, input.graph, runId)
       : ToolRegistry.assemble(sandbox, session)

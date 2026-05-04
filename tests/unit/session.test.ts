@@ -100,6 +100,36 @@ describe('Session', () => {
     expect((failEvt!.payload as { reason: string }).reason).toBe('boom')
   })
 
+  it('markComplete is idempotent — second call writes no extra task_complete event', () => {
+    const s = new Session(createUniqueRunId(), 'task-1')
+    s.markComplete('first')
+    s.markComplete('second')
+    const evts = s.events()
+    const completeEvts = evts.filter(e => e.type === 'task_complete')
+    expect(completeEvts.length).toBe(1)
+    expect((completeEvts[0]!.payload as { summary: string }).summary).toBe('first')
+  })
+
+  it('markFailed after markComplete is a no-op (terminal-once semantics)', () => {
+    const s = new Session(createUniqueRunId(), 'task-1')
+    s.markComplete('done')
+    s.markFailed('would-be-error')
+    const evts = s.events()
+    expect(evts.filter(e => e.type === 'task_complete').length).toBe(1)
+    expect(evts.filter(e => e.type === 'task_failed').length).toBe(0)
+    expect(s.isFailed()).toBe(false)
+  })
+
+  it('markComplete after markFailed is a no-op (terminal-once semantics)', () => {
+    const s = new Session(createUniqueRunId(), 'task-1')
+    s.markFailed('boom')
+    s.markComplete('would-be-success')
+    const evts = s.events()
+    expect(evts.filter(e => e.type === 'task_failed').length).toBe(1)
+    expect(evts.filter(e => e.type === 'task_complete').length).toBe(0)
+    expect(s.isFailed()).toBe(true)
+  })
+
   it('run_complete event round-trips exit_code and signal through session storage', () => {
     const runId = createUniqueRunId()
     const s = new Session(runId, 'task-1')
