@@ -42,7 +42,7 @@ export interface OpencodeAdapterOptions {
 // CI-allow-literal — adapter must invoke OpenCode SDK with provider/model strings;
 // the registry-driven catalog cannot abstract the SDK call shape.
 const DEFAULT_SUPPORTED_MODELS = [
-  'anthropic/claude-sonnet-4-5', // CI-allow-literal
+  'anthropic/claude-sonnet-4-6', // CI-allow-literal
   'anthropic/claude-haiku-4-5', // CI-allow-literal
   'anthropic/claude-opus-4-5', // CI-allow-literal
   'openai/gpt-5', // CI-allow-literal
