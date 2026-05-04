@@ -20,6 +20,7 @@ import { registerDecisions } from './commands/decisions'
 import { registerCache } from './commands/cache'
 import { registerAnalysis } from './commands/analysis'
 import { spawnAgentCommand } from './commands/spawn-agent'
+import { SDK_ONLY_ADAPTERS } from '../agents/adapters'
 import { preflight } from './preflight'
 import { parseEnum } from './parse-enum'
 import type { Effort, IntentCategory, PublishMode } from '../types/task'
@@ -83,8 +84,7 @@ program
     const validAgents = listAgents();
     // SDK tier accepts adapter-only names (e.g. 'codex' has an SDK adapter but
     // no CLI binary, so it is not in AGENT_CATALOG).
-    const sdkOnlyAgents = ['codex']
-    const allowed = [...validAgents, ...sdkOnlyAgents]
+    const allowed = [...validAgents, ...SDK_ONLY_ADAPTERS]
     if (opts.agent && opts.agent !== 'auto' && !allowed.includes(opts.agent as AgentName)) {
       console.error(`Error: Invalid agent type "${opts.agent}". Must be one of: ${[...allowed, 'auto'].join(', ')}`);
       process.exit(1);
@@ -234,6 +234,13 @@ program
     json: boolean
   }) => {
     await preflight()
+    if (opts.agent) {
+      const allowedSpawn = [...listAgents(), ...SDK_ONLY_ADAPTERS]
+      if (!allowedSpawn.includes(opts.agent as AgentName)) {
+        console.error(`Error: Invalid agent type "${opts.agent}". Must be one of: ${allowedSpawn.join(', ')}`)
+        process.exit(1)
+      }
+    }
     await spawnAgentCommand(name, prompt, {
       system: opts.system,
       model: opts.model,

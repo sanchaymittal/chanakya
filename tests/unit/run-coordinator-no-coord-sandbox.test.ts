@@ -9,13 +9,17 @@ import { v4 as uuidv4 } from 'uuid'
 import { RunCoordinator } from '../../src/coordinator/run-coordinator'
 import { createRun, closeDb } from '../../src/memory/sqlite'
 
-vi.mock('../../src/agents/adapters', () => ({
-  getAdapter: vi.fn().mockReturnValue({
-    start: async function*() { yield { type: 'done', summary: 'subagent-summary' } },
-    supportedModels: () => ['gemini-3.0-pro'],
-    cancel: vi.fn()
-  })
-}));
+vi.mock('../../src/agents/adapters', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/agents/adapters')>()
+  return {
+    ...actual,
+    getAdapter: vi.fn().mockReturnValue({
+      start: async function*() { yield { type: 'done', summary: 'subagent-summary' } },
+      supportedModels: () => ['gemini-3.0-pro'],
+      cancel: vi.fn()
+    }),
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Mocks — same pattern as resume.test.ts

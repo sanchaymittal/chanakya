@@ -8,7 +8,7 @@ import { currentRepoUrlPrefix } from '../runtime/git-utils'
 import { ToolRegistry } from '../runtime/tool-registry'
 import { ChanakayMCPServer } from '../runtime/mcp-server'
 import { selectAgent } from '../agents/catalog'
-import { getAdapter } from '../agents/adapters'
+import { getAdapter, SDK_ONLY_ADAPTERS } from '../agents/adapters'
 import type { AgentAdapter } from '../agents/adapter'
 import type { RunBus } from '../runtime/run-bus'
 import type { TaskGraph } from '../runtime/task-graph'
@@ -138,27 +138,35 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
       : ToolRegistry.assemble(sandbox, session)
 
     let agent: Awaited<ReturnType<typeof selectAgent>> | null = null
-    try {
-      agent = await _selectAgentFn(agentType, model, {
-        // Bench scorer keys off intent category, not the free-text brief.
-        intent: input.intentCategory ?? 'coding',
-        effort: input.effort ?? 'medium',
-        constraints: input.constraints,
-        config: chanakyaConfig,
-        benchProvider: {
-          name: 'mock',
-          fetchBenches: async () => [],
-          listCategories: async () => [],
-        },
-        excludeAgents: [...excludeAgents],
-      })
-    } catch (err) {
-      // selectAgent threw (e.g. unknown-intent blocker, no agents left) — record failure and stop
-      const msg = err instanceof Error ? err.message : String(err)
-      lastFailureSummary = msg
-      decisionChain.push({ agent: '(unknown)', model: '', reason: `attempt ${attempt}: selectAgent threw: ${msg}` })
-      await sandbox.remove().catch(() => {})
-      break
+    if (SDK_ONLY_ADAPTERS.includes(agentType)) {
+      // SDK-only adapter (e.g. codex): selectAgent's catalog has no entry, so
+      // it would throw "Unknown agent type". Skip it and construct the agent
+      // record directly. Empty `model` is fine — `effectiveModel` further down
+      // falls back to `adapter.supportedModels()[0]`.
+      agent = { name: agentType, model: model ?? '' }
+    } else {
+      try {
+        agent = await _selectAgentFn(agentType, model, {
+          // Bench scorer keys off intent category, not the free-text brief.
+          intent: input.intentCategory ?? 'coding',
+          effort: input.effort ?? 'medium',
+          constraints: input.constraints,
+          config: chanakyaConfig,
+          benchProvider: {
+            name: 'mock',
+            fetchBenches: async () => [],
+            listCategories: async () => [],
+          },
+          excludeAgents: [...excludeAgents],
+        })
+      } catch (err) {
+        // selectAgent threw (e.g. unknown-intent blocker, no agents left) — record failure and stop
+        const msg = err instanceof Error ? err.message : String(err)
+        lastFailureSummary = msg
+        decisionChain.push({ agent: '(unknown)', model: '', reason: `attempt ${attempt}: selectAgent threw: ${msg}` })
+        await sandbox.remove().catch(() => {})
+        break
+      }
     }
 
     const decision = {
@@ -337,8 +345,13 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
         // Adapter failed — fall back to next agent on next attempt
         lastFailureSummary = failureMsg ?? 'adapter yielded no done event'
         decisionChain[decisionChain.length - 1].reason += ` (sdk-adapter failed: ${lastFailureSummary})`
-        excludeAgents.push(agent.name)
         await sandbox.remove().catch(() => {})
+        // SDK-only adapters bypass selectAgent — there is no fallback agent
+        // for the next attempt to pick, so retrying just runs the same adapter
+        // against the same failure. Short-circuit before recording an exclusion
+        // that would never be read.
+        if (SDK_ONLY_ADAPTERS.includes(agentType)) break
+        excludeAgents.push(agent.name)
         continue
       } finally {
         await mcpServer.stop().catch(() => {})
