@@ -8,6 +8,7 @@ interface UsageOpts {
   json?: boolean
   last: string
   period?: string
+  live?: boolean
 }
 
 export type UsageMode = 'json' | 'text' | 'tui'
@@ -22,11 +23,12 @@ export type UsageMode = 'json' | 'text' | 'tui'
  *  3. default → 'tui'
  */
 export function chooseUsageMode(
-  opts: { json?: boolean },
+  opts: { json?: boolean; live?: boolean },
   lastExplicit: boolean,
   interactive: boolean,
 ): UsageMode {
   if (opts.json) return 'json'
+  if (opts.live) return 'tui'
   if (lastExplicit || !interactive) return 'text'
   return 'tui'
 }
@@ -82,6 +84,7 @@ export function usageCommand() {
     .option('--json', 'Output raw JSON (ChanakyaRunUsage[])')
     .option('--last <n>', 'Quick text summary of last N runs (no TUI)', '10')
     .option('--period <p>', 'Period for TUI: today|7d|30d|month|all (default: 7d)')
+    .option('--live', 'Live tail of task:decision events')
     .action(async (opts: UsageOpts, cmd: Command) => {
       // Compute since date
       let sinceDate: Date | undefined
@@ -122,7 +125,7 @@ export function usageCommand() {
         const { Dashboard } = require('../../observability/usage/dashboard') as typeof import('../../observability/usage/dashboard')
 
         const periodArg = (opts.period as 'today' | '7d' | '30d' | 'month' | 'all' | undefined) ?? '7d'
-        const element = ReactLib.createElement(Dashboard, { defaultPeriod: periodArg })
+        const element = ReactLib.createElement(Dashboard, { defaultPeriod: periodArg, live: opts.live })
         const { waitUntilExit } = ink.render(element)
         await waitUntilExit()
       } catch (_err) {

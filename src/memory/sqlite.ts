@@ -257,6 +257,23 @@ export function getEventsSince(runId: string, sinceId = 0): EventRow[] {
     .all(runId, sinceId) as EventRow[]
 }
 
+/**
+ * Global cursor-based event read across ALL runs.
+ *
+ * Returns all events with `id > sinceId`, ordered by id ascending.
+ * If `types` is provided, filters to those event types.
+ */
+export function getGlobalEventsSince(sinceId = 0, types?: string[]): EventRow[] {
+  let query = 'SELECT * FROM events WHERE id > ?'
+  const params: (string | number)[] = [sinceId]
+  if (types && types.length > 0) {
+    query += ` AND type IN (${types.map(() => '?').join(', ')})`
+    params.push(...types)
+  }
+  query += ' ORDER BY id ASC'
+  return getDb().prepare(query).all(...params) as EventRow[]
+}
+
 export function createThread(id: string, runId: string, parentId: string | null, agentName: string): void {
   const now = new Date().toISOString()
   getDb()
