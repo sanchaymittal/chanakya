@@ -7,6 +7,7 @@ export type TaskStatus =
   | 'blocked'
   | 'completed'
   | 'failed'
+  | 'cancelled'
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type IntentCategory = 'coding' | 'reasoning' | 'reviewing' | 'text' | 'image'

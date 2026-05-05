@@ -172,6 +172,32 @@ export class RunCoordinator {
     return this._graph
   }
 
+  /**
+   * Cancel an in-flight run or specific task. Marks targeted tasks as cancelled
+   * and records a failureReason. Returns the list of cancelled taskIds.
+   *
+   * If `taskId` is omitted, cancels every node not in a terminal state
+   * (completed | failed | cancelled). Already-terminal tasks are skipped.
+   *
+   * Worker process kill (SIGTERM) is best-effort: we don't currently track
+   * the dispatched worker pid on the node, so this method only mutates the
+   * graph state. Adapter-level kill is a follow-up.
+   */
+  async cancel(args: { runId: string; taskId?: string; reason?: string }): Promise<string[]> {
+    const reason = args.reason ?? 'cancelled'
+    const targets = args.taskId
+      ? [this._graph.get(args.taskId)].filter((n): n is NonNullable<typeof n> => Boolean(n))
+      : this._graph.allNodes()
+    const cancelled: string[] = []
+    for (const node of targets) {
+      if (node.status === 'completed' || node.status === 'failed' || node.status === 'cancelled') continue
+      this._graph.transition(node.taskId, 'cancelled')
+      node.failureReason = reason
+      cancelled.push(node.taskId)
+    }
+    return cancelled
+  }
+
   async execute(options: {
     runId?: string
     intent: string
