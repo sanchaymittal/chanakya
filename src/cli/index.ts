@@ -100,32 +100,26 @@ program
       opts.maxInputPrice !== undefined || opts.maxOutputPrice !== undefined
         ? { maxInputPricePerM: opts.maxInputPrice, maxOutputPricePerM: opts.maxOutputPrice }
         : undefined
-    // Per-tool-call timeout — propagated via process.env so the dispatch loop reads
-    // it through the env fallback path (CHANAKYA_TOOL_CALL_TIMEOUT_MS). The `chanakya
-    // run` path flows through orchestrator → run-coordinator → dispatchOneTask, so
-    // threading the field through that chain would require touching multiple files.
-    // This is safe for the single-shot CLI process; programmatic multi-dispatch callers
-    // should use DispatchOneTaskInput.toolCallTimeoutMs directly to avoid the
-    // process-global mutation trap.
-    // TODO(#356): thread toolCallTimeoutMs and toolCallTimeoutOverrides through the
-    // orchestrator chain so the field path is used end-to-end instead of process.env.
+    // Per-tool-call timeout — threaded as a field through runCommand → orchestrator
+    // → run-coordinator → dispatchOneTask. Dispatch falls back to the
+    // CHANAKYA_TOOL_CALL_TIMEOUT_MS / CHANAKYA_TOOL_CALL_TIMEOUT_OVERRIDES env vars
+    // when these fields are absent (preserved as a backward-compat read path).
+    let toolCallTimeoutMs: number | undefined
     if (opts.toolCallTimeout !== undefined) {
       if (opts.toolCallTimeout <= 0) {
         console.error('Error: --tool-call-timeout must be > 0')
         process.exit(1)
       }
-      process.env.CHANAKYA_TOOL_CALL_TIMEOUT_MS = String(Math.round(opts.toolCallTimeout * 1000))
+      toolCallTimeoutMs = Math.round(opts.toolCallTimeout * 1000)
     }
-    // Per-tool override map — propagated via process.env for the same reason.
-    // Programmatic callers use DispatchOneTaskInput.toolCallTimeoutOverrides.
+    let toolCallTimeoutOverrides: Record<string, number> | undefined
     if (opts.toolCallTimeoutOverrides !== undefined) {
       try {
-        parseToolCallOverrides(opts.toolCallTimeoutOverrides)
+        toolCallTimeoutOverrides = parseToolCallOverrides(opts.toolCallTimeoutOverrides)
       } catch (e) {
         console.error((e as Error).message)
         process.exit(1)
       }
-      process.env.CHANAKYA_TOOL_CALL_TIMEOUT_OVERRIDES = opts.toolCallTimeoutOverrides
     }
     await runCommand(intent, {
       skipReview: opts.skipReview,
@@ -136,6 +130,8 @@ program
       constraints,
       quiet: opts.quiet,
       publishMode: opts.publishMode,
+      toolCallTimeoutMs,
+      toolCallTimeoutOverrides,
     })
   })
 

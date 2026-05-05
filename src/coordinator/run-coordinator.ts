@@ -30,6 +30,10 @@ export class RunCoordinator {
   private _headless: boolean = false
   /** Stored baseBranch for headless mode so spawnTask can create sandboxes */
   private _baseBranch: string = 'main'
+  /** Per-tool-call timeout (ms). Threaded into every dispatchOneTask call from execute(). */
+  private _toolCallTimeoutMs?: number
+  /** Per-tool timeout overrides (tool-name → seconds). Threaded into every dispatchOneTask call. */
+  private _toolCallTimeoutOverrides?: Record<string, number>
 
   /**
    * Headless initialization for the MCP path.
@@ -178,6 +182,10 @@ export class RunCoordinator {
     intentCategory?: import('../types/task').IntentCategory
     constraints?: import('../types/task').SelectionConstraints
     publishMode?: import('../types/task').PublishMode
+    /** Per-tool-call timeout (ms). Threaded to every dispatchOneTask call. */
+    toolCallTimeoutMs?: number
+    /** Per-tool timeout overrides (tool-name → seconds). Threaded to every dispatchOneTask call. */
+    toolCallTimeoutOverrides?: Record<string, number>
   }): Promise<{ runId: string; finalStatus: 'success' | 'partial' | 'failure' }> {
     this._runId = options.runId ?? uuidv4()
     this._runState = 'running'
@@ -188,6 +196,8 @@ export class RunCoordinator {
 
     const baseBranch = options.baseBranch ?? 'main'
     this._baseBranch = baseBranch
+    this._toolCallTimeoutMs = options.toolCallTimeoutMs
+    this._toolCallTimeoutOverrides = options.toolCallTimeoutOverrides
     const agentType: AgentName | 'auto' = options.agent ?? 'auto'
     const coordThreadId = `coordinator:${this._runId}`
     createThread(coordThreadId, this._runId, null, 'coordinator')
@@ -329,6 +339,8 @@ export class RunCoordinator {
       keepSandbox: true,
       bus: this._bus,
       graph: this._graph,
+      toolCallTimeoutMs: this._toolCallTimeoutMs,
+      toolCallTimeoutOverrides: this._toolCallTimeoutOverrides,
     })
 
     if (result.status === 'success') {

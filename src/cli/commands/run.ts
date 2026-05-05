@@ -36,6 +36,10 @@ export async function runCommand(
     quiet?: boolean
     runId?: string
     publishMode?: 'pr' | 'none'
+    /** Per-tool-call timeout (ms). Threaded to dispatchOneTask via orchestrator → run-coordinator. */
+    toolCallTimeoutMs?: number
+    /** Per-tool timeout overrides (tool-name → seconds). Threaded to dispatchOneTask. */
+    toolCallTimeoutOverrides?: Record<string, number>
   } = {},
 ): Promise<void> {
   const runId = opts.runId ?? uuidv4()
@@ -134,6 +138,8 @@ export async function runCommand(
       constraints: opts.constraints,
       runId,
       publishMode: opts.publishMode,
+      toolCallTimeoutMs: opts.toolCallTimeoutMs,
+      toolCallTimeoutOverrides: opts.toolCallTimeoutOverrides,
     })
     _printResult(result)
   } catch (err) {

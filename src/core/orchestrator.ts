@@ -19,6 +19,10 @@ export interface OrchestratorOptions {
   constraints?: SelectionConstraints
   runId?: string
   publishMode?: 'pr' | 'none'
+  /** Per-tool-call timeout (ms). Threaded to dispatchOneTask via run-coordinator. */
+  toolCallTimeoutMs?: number
+  /** Per-tool timeout overrides (tool-name → seconds). Threaded to dispatchOneTask. */
+  toolCallTimeoutOverrides?: Record<string, number>
 }
 
 export interface RunResult {
@@ -61,6 +65,8 @@ export async function run(intent: string, opts: OrchestratorOptions = {}): Promi
       intentCategory: opts.intentCategory,
       constraints: opts.constraints,
       publishMode: opts.publishMode,
+      toolCallTimeoutMs: opts.toolCallTimeoutMs,
+      toolCallTimeoutOverrides: opts.toolCallTimeoutOverrides,
     })
 
     if (coordResult.finalStatus === 'failure') {
