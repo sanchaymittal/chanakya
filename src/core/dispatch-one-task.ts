@@ -81,6 +81,14 @@ export interface DispatchOneTaskInput {
    * to CHANAKYA_TOOL_CALL_TIMEOUT_OVERRIDES env var.
    */
   toolCallTimeoutOverrides?: Record<string, number>
+  /**
+   * External cancel signal. When aborted (e.g. via `RunCoordinator.cancel()`),
+   * dispatchOneTask aborts the local AbortController and invokes
+   * `adapter.cancel()` so the active SDK call / subprocess terminates promptly.
+   * Idempotent — already-aborted signals trigger an immediate cancel before
+   * the iterator yields anything.
+   */
+  signal?: AbortSignal
   // Coordination tools (optional)
   bus?: RunBus
   graph?: TaskGraph
@@ -226,6 +234,13 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
   const chanakyaConfig = await loadChanakyaConfig()
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    // Short-circuit retries if the caller has cancelled. Without this, every
+    // subsequent attempt would re-trigger `adapter.cancel()` on the
+    // already-aborted external signal and waste a retry slot.
+    if (input.signal?.aborted) {
+      lastFailureSummary = lastFailureSummary || 'cancelled by caller'
+      break
+    }
     // Create a fresh sandbox for each attempt. Include attempt number to avoid branch collisions
     // when the same (runId, taskId) pair is retried.
     const attemptTaskId = attempt === 1 ? taskId : `${taskId}-a${attempt}`
@@ -354,6 +369,22 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
 
       try {
         const ac = new AbortController()
+        // Wire external cancel signal (e.g. from RunCoordinator.cancel()) into
+        // the local AC chain. abort() forwards to ac.abort() and explicitly
+        // calls adapter.cancel() so SDK calls / subprocesses terminate even
+        // when the iterator is parked on a slow event.
+        const externalSignal = input.signal
+        const onExternalAbort = () => {
+          ac.abort()
+          adapter.cancel().catch(() => {})
+        }
+        if (externalSignal) {
+          if (externalSignal.aborted) {
+            onExternalAbort()
+          } else {
+            externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+          }
+        }
         const idleMs = getIdleTimeoutMs()
         const initTimeoutMs = getInitTimeoutMs()
         // input.toolCallTimeoutMs takes priority over env var — programmatic callers
@@ -535,6 +566,11 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
           // after the loop has already exited (success or failure).
           for (const t of toolTimers.values()) clearTimeout(t)
           toolTimers.clear()
+          // Detach external-signal listener so we don't leak it on the
+          // caller-owned signal once the dispatch returns.
+          if (externalSignal) {
+            externalSignal.removeEventListener('abort', onExternalAbort)
+          }
           // Track B: Persist accumulated tokens to SQLite on terminal done/error
           if (usage.input > 0 || usage.output > 0) {
             const { insertTokenUsage } = await import('../memory/sqlite')

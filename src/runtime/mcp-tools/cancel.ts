@@ -3,7 +3,7 @@ import type { ToolDefinition, ToolHandler } from './registry'
 
 const def: ToolDefinition = {
   name: 'cancel',
-  description: 'Cancel a run or specific task. v1: marks tasks as cancelled in graph state and records a reason; worker SIGTERM not yet implemented (workerPid not tracked on TaskNode), so a worker subprocess keeps running until it terminates on its own. v2 will add adapter-level kill. Returns the list of cancelled taskIds.',
+  description: 'Cancel a run or specific task. Aborts the active dispatch loop via per-task AbortController, which triggers adapter.cancel() so SDK calls / subprocesses terminate promptly. Then marks tasks cancelled in graph state and records a reason. Returns the list of cancelled taskIds.',
   inputSchema: {
     type: 'object',
     properties: {

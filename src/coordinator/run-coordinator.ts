@@ -30,6 +30,13 @@ export class RunCoordinator {
   private _graph: TaskGraph = new TaskGraph()
   private _sandboxes: Map<string, Sandbox> = new Map()
   private _observerServer?: ObserverServer
+  /**
+   * Per-task AbortController for cooperative cancel. Created in `_spawnTask` /
+   * `spawnTask` and passed as `signal` to `dispatchOneTask`; `cancel()` aborts
+   * each target's controller before mutating graph state, which causes the
+   * dispatch loop to invoke `adapter.cancel()` and exit promptly.
+   */
+  private _taskAborters: Map<string, AbortController> = new Map()
   /** When true, _finishRun() does NOT emit run:finished/run:failed — MCP path manages lifecycle explicitly */
   private _headless: boolean = false
   /** Stored baseBranch for headless mode so spawnTask can create sandboxes */
@@ -116,23 +123,35 @@ export class RunCoordinator {
     this._bus.emitTask('task:registered', taskId, { name: args.name })
     this._bus.emitTask('task:ready', taskId, { name: args.name })
 
+    // Track an AbortController for this task so `cancel()` can abort the
+    // dispatch loop and trigger `adapter.cancel()`. Cleared in `finally` so
+    // subsequent cancel calls become no-ops on terminal tasks.
+    const aborter = new AbortController()
+    this._taskAborters.set(taskId, aborter)
+
     // Dispatch directly and return result, capturing prUrl before emitting bus event
-    const result = await dispatchOneTask({
-      runId: this._runId,
-      taskId,
-      name: args.name,
-      intent: args.intent,
-      agentType,
-      baseBranch: this._baseBranch,
-      model: args.model,
-      effort: args.effort,
-      intentCategory: args.intentCategory,
-      constraints: args.constraints,
-      publishMode,
-      keepSandbox: true,
-      bus: this._bus,
-      graph: this._graph,
-    })
+    let result: import('../core/dispatch-one-task').DispatchOneTaskResult
+    try {
+      result = await dispatchOneTask({
+        runId: this._runId,
+        taskId,
+        name: args.name,
+        intent: args.intent,
+        agentType,
+        baseBranch: this._baseBranch,
+        model: args.model,
+        effort: args.effort,
+        intentCategory: args.intentCategory,
+        constraints: args.constraints,
+        publishMode,
+        keepSandbox: true,
+        bus: this._bus,
+        graph: this._graph,
+        signal: aborter.signal,
+      })
+    } finally {
+      this._taskAborters.delete(taskId)
+    }
 
     const prUrl = result.prUrl
 
@@ -177,15 +196,21 @@ export class RunCoordinator {
   }
 
   /**
-   * Cancel an in-flight run or specific task. Marks targeted tasks as cancelled
-   * and records a failureReason. Returns the list of cancelled taskIds.
+   * Cancel an in-flight run or specific task. For each non-terminal target,
+   * aborts the task's AbortController (causing `dispatchOneTask` to invoke
+   * `adapter.cancel()` and exit the iterator), then marks the node
+   * `cancelled` and records `failureReason`. Returns the list of cancelled
+   * taskIds.
    *
    * If `taskId` is omitted, cancels every node not in a terminal state
    * (completed | failed | cancelled). Already-terminal tasks are skipped.
    *
-   * Worker process kill (SIGTERM) is best-effort: we don't currently track
-   * the dispatched worker pid on the node, so this method only mutates the
-   * graph state. Adapter-level kill is a follow-up.
+   * Race-safe: `_handleTaskComplete` and `_handleTaskFailed` both refuse to
+   * overwrite a 'cancelled' status, so a dispatch that finishes during the
+   * cancel window cannot re-promote the task. The dispatch loop itself owns
+   * the SDK call abort via the signal we passed in `_spawnTask` /
+   * `spawnTask`; if the dispatch already returned (terminal), the
+   * AbortController is no longer in `_taskAborters` and the abort is a no-op.
    */
   async cancel(args: { runId: string; taskId?: string; reason?: string }): Promise<string[]> {
     const reason = args.reason ?? 'cancelled'
@@ -200,6 +225,14 @@ export class RunCoordinator {
       if (seen.has(node.taskId)) continue
       seen.add(node.taskId)
       if (node.status === 'completed' || node.status === 'failed' || node.status === 'cancelled') continue
+      // Trigger adapter-level cancel BEFORE mutating graph state. If the
+      // dispatch is mid-iteration, this aborts the SDK call / subprocess.
+      // If the dispatch already returned, the aborter has been removed and
+      // this is a no-op.
+      const aborter = this._taskAborters.get(node.taskId)
+      if (aborter && !aborter.signal.aborted) {
+        aborter.abort()
+      }
       this._graph.transition(node.taskId, 'cancelled')
       node.failureReason = reason
       cancelled.push(node.taskId)
@@ -371,24 +404,33 @@ export class RunCoordinator {
     updateThreadStatus(task.taskId, 'running')
     this._bus.emitTask('task:running', task.taskId)
 
-    const result = await dispatchOneTask({
-      runId: this._runId,
-      taskId: task.taskId,
-      name: task.name,
-      intent: task.spec.intent,
-      agentType,
-      baseBranch: this._baseBranch,
-      model,
-      effort: task.spec.effort,
-      intentCategory: task.spec.intentCategory,
-      constraints: task.spec.constraints,
-      publishMode: task.spec.publishMode ?? 'none',
-      keepSandbox: true,
-      bus: this._bus,
-      graph: this._graph,
-      toolCallTimeoutMs: this._toolCallTimeoutMs,
-      toolCallTimeoutOverrides: this._toolCallTimeoutOverrides,
-    })
+    const aborter = new AbortController()
+    this._taskAborters.set(task.taskId, aborter)
+
+    let result: import('../core/dispatch-one-task').DispatchOneTaskResult
+    try {
+      result = await dispatchOneTask({
+        runId: this._runId,
+        taskId: task.taskId,
+        name: task.name,
+        intent: task.spec.intent,
+        agentType,
+        baseBranch: this._baseBranch,
+        model,
+        effort: task.spec.effort,
+        intentCategory: task.spec.intentCategory,
+        constraints: task.spec.constraints,
+        publishMode: task.spec.publishMode ?? 'none',
+        keepSandbox: true,
+        bus: this._bus,
+        graph: this._graph,
+        toolCallTimeoutMs: this._toolCallTimeoutMs,
+        toolCallTimeoutOverrides: this._toolCallTimeoutOverrides,
+        signal: aborter.signal,
+      })
+    } finally {
+      this._taskAborters.delete(task.taskId)
+    }
 
     if (result.status === 'success') {
       const node = this._graph.get(task.taskId)
