@@ -19,7 +19,11 @@ import type { WorkOutput } from '../types/artifacts'
 import type { TaskNode, ContextPacket, RunState } from '../types/task'
 import type { AgentName } from '../agents/catalog'
 
+export const WATCHDOG_TIMEOUT_MS_DEFAULT = 30 * 60 * 1000
+
 export class RunCoordinator {
+  private _watchdogTimeoutMs: number = WATCHDOG_TIMEOUT_MS_DEFAULT
+
   private _runId: string = ''
   private _runState: RunState = 'idle'
   private _bus: RunBus = new RunBus('')
@@ -232,18 +236,32 @@ export class RunCoordinator {
     this._bus.emitTask('task:ready', rootTaskId, { name: 'root' })
 
     // C4: attach listeners BEFORE await _spawnTask to prevent missed events
-    const result = new Promise<{ runId: string; finalStatus: 'success' | 'partial' | 'failure' }>((resolve, reject) => {
-      this._bus.on('run:finished', (p: { finalStatus: 'success' | 'partial' }) => {
-        resolve({ runId: this._runId, finalStatus: p.finalStatus })
-      })
-      this._bus.on('run:failed', (p: { finalStatus: 'failure'; detail?: string }) => {
-        resolve({ runId: this._runId, finalStatus: 'failure' })
-      })
-    })
+    // Watchdog: hard wall-clock cap so a worker that exits without emitting
+    // run:finished/run:failed cannot leave the CLI process hung forever.
+    const result = this._buildTerminalPromise()
 
     await this._spawnTask(this._graph.get(rootTaskId)!, agentType, options.model)
 
     return result
+  }
+
+  private _buildTerminalPromise(): Promise<{ runId: string; finalStatus: 'success' | 'partial' | 'failure' }> {
+    return new Promise((resolve) => {
+      let resolved = false
+      const finish = (finalStatus: 'success' | 'partial' | 'failure'): void => {
+        if (resolved) return
+        resolved = true
+        clearTimeout(watchdog)
+        resolve({ runId: this._runId, finalStatus })
+      }
+      this._bus.on('run:finished', (p: { finalStatus: 'success' | 'partial' }) => finish(p.finalStatus))
+      this._bus.on('run:failed', () => finish('failure'))
+      const watchdog = setTimeout(() => {
+        console.error(`[chanakya] run ${this._runId} hit watchdog timeout after ${this._watchdogTimeoutMs}ms — forcing failure`)
+        try { this._bus.emit('run:failed', { finalStatus: 'failure', detail: 'watchdog_timeout' }) } catch { /* ignore */ }
+        finish('failure')
+      }, this._watchdogTimeoutMs)
+    })
   }
 
   async resume(runId: string): Promise<{ runId: string; finalStatus: 'success' | 'partial' | 'failure' }> {
@@ -292,14 +310,7 @@ export class RunCoordinator {
       }
     }
 
-    const result = new Promise<{ runId: string; finalStatus: 'success' | 'partial' | 'failure' }>((resolve) => {
-      this._bus.on('run:finished', (p: { finalStatus: 'success' | 'partial' }) => {
-        resolve({ runId: this._runId, finalStatus: p.finalStatus })
-      })
-      this._bus.on('run:failed', (p: { finalStatus: 'failure'; detail?: string }) => {
-        resolve({ runId: this._runId, finalStatus: 'failure' })
-      })
-    })
+    const result = this._buildTerminalPromise()
 
     // Re-spawn ready tasks
     for (const node of this._graph.allNodes()) {
