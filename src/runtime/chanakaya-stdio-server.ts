@@ -9,6 +9,7 @@ import type { IntentCategory, PublishMode } from '../types/task'
 import { getVersion } from '../util/version'
 import { ToolRegistry } from './mcp-tools'
 import { dispatchTool } from './mcp-tools/dispatch'
+import { tailTool } from './mcp-tools/tail'
 
 const PR_URL_PATTERN = /^https?:\/\//
 const MAX_CRITERIA_LENGTH = 2000
@@ -137,6 +138,7 @@ export class ChanakayaStdioServer {
     )
     // Wave 2 tools (P42)
     this._registry.register(dispatchTool.def, dispatchTool.makeHandler(this))
+    this._registry.register(tailTool.def, tailTool.makeHandler(this))
   }
 
   async handleTool(name: string, input: Record<string, unknown>): Promise<string> {
