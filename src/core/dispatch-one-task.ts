@@ -496,7 +496,24 @@ export async function dispatchOneTask(input: DispatchOneTaskInput): Promise<Disp
               usage.output += evt.outputTokens
               usage.cached += evt.cachedTokens
             }
-            if (evt.type === 'done') { summary = evt.summary; hasDone = true }
+            if (evt.type === 'done') {
+              summary = evt.summary
+              hasDone = true
+              // Structural detection of turn-budget exhaustion. The antigravity
+              // adapter (and any future adapter that signals max-turn exit via
+              // a done event) yields the literal `'max turns reached'` summary.
+              // Emit a distinct event type so consumers can match by event.type
+              // instead of grepping the summary string. Additive: task_complete
+              // still fires below via session.markComplete(summary), preserving
+              // existing consumer paths.
+              if (summary === 'max turns reached') {
+                session.append('task_failed_max_turns', {
+                  taskId,
+                  summary,
+                  ts: new Date().toISOString(),
+                })
+              }
+            }
             if (evt.type === 'error') {
               failureMsg = `${evt.kind}: ${evt.message}`
               // Surface the adapter error to the events JSONL so operators
