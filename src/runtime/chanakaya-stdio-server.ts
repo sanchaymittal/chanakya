@@ -7,6 +7,7 @@ import { createRun } from '../memory/sqlite'
 import type { AgentName } from '../agents/catalog'
 import type { IntentCategory, PublishMode } from '../types/task'
 import { getVersion } from '../util/version'
+import { ToolRegistry } from './mcp-tools'
 
 const PR_URL_PATTERN = /^https?:\/\//
 const MAX_CRITERIA_LENGTH = 2000
@@ -24,17 +25,122 @@ export interface SpawnAgentResult {
 export class ChanakayaStdioServer {
   /** One RunCoordinator per run, keyed by runId. Holds until process exits. */
   private _coordinators = new Map<string, RunCoordinator>()
+  private _registry = new ToolRegistry()
+
+  constructor() {
+    this._registerExistingTools()
+  }
+
+  /** Public access to registry — used by tests and Wave 2 tool additions. */
+  registry(): ToolRegistry {
+    return this._registry
+  }
+
+  /** Public access to coordinators — needed by tools that look up runs. */
+  coordinators(): Map<string, RunCoordinator> {
+    return this._coordinators
+  }
+
+  private _registerExistingTools(): void {
+    this._registry.register(
+      {
+        name: 'start_run',
+        description: 'Create a coordination context. Returns runId for all subsequent calls.',
+        inputSchema: { type: 'object', properties: { intent: { type: 'string' }, baseBranch: { type: 'string' } }, required: ['intent'] },
+      },
+      (input) => this._startRun(input),
+    )
+    this._registry.register(
+      {
+        name: 'spawn_agent',
+        description: 'Spawn one sub-agent. Blocks until complete. Returns summary/diff; set publishMode="pr" to auto-open a PR.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            runId: { type: 'string' },
+            parentThreadId: { type: 'string' },
+            name: { type: 'string' },
+            intent: { type: 'string' },
+            agent: { type: 'string', enum: ['gemini', 'claude-code', 'antigravity', 'auto'] },
+            model: { type: 'string', description: 'Optional model override (e.g. gemini-2.5-pro, claude-opus-4-6)' },
+            intentCategory: { type: 'string', enum: ['coding', 'reasoning', 'reviewing', 'text', 'image'], description: 'Bench category used for model selection.' },
+            publishMode: { type: 'string', enum: ['pr', 'none'], description: 'Optional delivery mode. Default: none for host-facing spawn_agent.' },
+          },
+          required: ['runId', 'name', 'intent'],
+        },
+      },
+      (input) => this._spawnAgent(input),
+    )
+    this._registry.register(
+      {
+        name: 'spawn_agents_parallel',
+        description: 'Spawn N agents concurrently. Each returns summary/diff; tasks may opt into publishMode="pr".',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            runId: { type: 'string' },
+            parentThreadId: { type: 'string' },
+            tasks: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string' },
+                  intent: { type: 'string' },
+                  agent: { type: 'string' },
+                  model: { type: 'string' },
+                  intentCategory: { type: 'string', enum: ['coding', 'reasoning', 'reviewing', 'text', 'image'] },
+                  publishMode: { type: 'string', enum: ['pr', 'none'] },
+                },
+                required: ['name', 'intent'],
+              },
+            },
+          },
+          required: ['runId', 'tasks'],
+        },
+      },
+      (input) => this._spawnAgentsParallel(input),
+    )
+    this._registry.register(
+      {
+        name: 'spawn_reviewer',
+        description: 'Spawn a reviewer agent for a PR. Returns approval decision and comments.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            runId: { type: 'string' },
+            parentThreadId: { type: 'string' },
+            prUrl: { type: 'string' },
+            criteria: { type: 'string' },
+          },
+          required: ['runId', 'prUrl'],
+        },
+      },
+      (input) => this._spawnReviewer(input),
+    )
+    this._registry.register(
+      {
+        name: 'get_run_status',
+        description: 'Get current status of all tasks in a run.',
+        inputSchema: { type: 'object', properties: { runId: { type: 'string' } }, required: ['runId'] },
+      },
+      async (input) => this._getRunStatus(input),
+    )
+    this._registry.register(
+      {
+        name: 'get_thread_events',
+        description: 'Get events for a specific thread.',
+        inputSchema: { type: 'object', properties: { threadId: { type: 'string' } }, required: ['threadId'] },
+      },
+      async (input) => this._getThreadEvents(input),
+    )
+  }
 
   async handleTool(name: string, input: Record<string, unknown>): Promise<string> {
-    switch (name) {
-      case 'start_run':             return this._startRun(input)
-      case 'spawn_agent':           return this._spawnAgent(input)
-      case 'spawn_agents_parallel': return this._spawnAgentsParallel(input)
-      case 'spawn_reviewer':        return this._spawnReviewer(input)
-      case 'get_run_status':        return this._getRunStatus(input)
-      case 'get_thread_events':     return this._getThreadEvents(input)
-      default: return JSON.stringify({ error: `unknown tool: ${name}` })
+    if (!this._registry.has(name)) {
+      return JSON.stringify({ error: `unknown tool: ${name}` })
     }
+    return this._registry.dispatch(name, input)
   }
 
   async serve(): Promise<void> {
@@ -42,7 +148,7 @@ export class ChanakayaStdioServer {
       { name: 'chanakya', version: getVersion() },
       { capabilities: { tools: {} } }
     )
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOL_DEFINITIONS }))
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: this._registry.list() }))
     server.setRequestHandler(CallToolRequestSchema, async (req) => {
       const { name, arguments: args } = req.params
       try {
@@ -238,13 +344,3 @@ export class ChanakayaStdioServer {
   }
 
 }
-
-const TOOL_DEFINITIONS = [
-  { name: 'start_run', description: 'Create a coordination context. Returns runId for all subsequent calls.', inputSchema: { type: 'object', properties: { intent: { type: 'string' }, baseBranch: { type: 'string' } }, required: ['intent'] } },
-  { name: 'spawn_agent', description: 'Spawn one sub-agent. Blocks until complete. Returns summary/diff; set publishMode="pr" to auto-open a PR.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, parentThreadId: { type: 'string' }, name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string', enum: ['gemini', 'claude-code', 'antigravity', 'auto'] }, model: { type: 'string', description: 'Optional model override (e.g. gemini-2.5-pro, claude-opus-4-6)' }, intentCategory: { type: 'string', enum: ['coding', 'reasoning', 'reviewing', 'text', 'image'], description: 'Bench category used for model selection.' }, publishMode: { type: 'string', enum: ['pr', 'none'], description: 'Optional delivery mode. Default: none for host-facing spawn_agent.' } }, required: ['runId', 'name', 'intent'] } },
-  { name: 'spawn_agents_parallel', description: 'Spawn N agents concurrently. Each returns summary/diff; tasks may opt into publishMode="pr".', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, parentThreadId: { type: 'string' }, tasks: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, intent: { type: 'string' }, agent: { type: 'string' }, model: { type: 'string' }, intentCategory: { type: 'string', enum: ['coding', 'reasoning', 'reviewing', 'text', 'image'] }, publishMode: { type: 'string', enum: ['pr', 'none'] } }, required: ['name', 'intent'] } } }, required: ['runId', 'tasks'] } },
-  { name: 'spawn_reviewer', description: 'Spawn a reviewer agent for a PR. Returns approval decision and comments.', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, parentThreadId: { type: 'string' }, prUrl: { type: 'string' }, criteria: { type: 'string' } }, required: ['runId', 'prUrl'] } },
-  { name: 'get_run_status', description: 'Get current status of all tasks in a run.', inputSchema: { type: 'object', properties: { runId: { type: 'string' } }, required: ['runId'] } },
-  { name: 'get_thread_events', description: 'Get events for a specific thread.', inputSchema: { type: 'object', properties: { threadId: { type: 'string' } }, required: ['threadId'] } },
-
-]
