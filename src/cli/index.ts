@@ -20,6 +20,7 @@ import { registerDecisions } from './commands/decisions'
 import { registerCache } from './commands/cache'
 import { registerAnalysis } from './commands/analysis'
 import { spawnAgentCommand } from './commands/spawn-agent'
+import { cleanupCommand } from './commands/cleanup'
 import { SDK_ONLY_ADAPTERS } from '../agents/adapters'
 import { parseToolCallOverrides } from './parse-tool-call-overrides'
 import { preflight } from './preflight'
@@ -305,6 +306,17 @@ program
       toolCallTimeoutOverrides,
       json: opts.json,
     })
+  })
+
+program
+  .command('cleanup')
+  .description('Cleanup stale worktrees and zombie processes')
+  .option('--age-hours <n>', 'GC worktrees older than N hours', parseFiniteFloat('--age-hours'), 24)
+  .option('--kill-zombies', 'pkill chanakya-spawned zombie processes', false)
+  .option('--dry-run', 'Preview only', false)
+  .action(async (opts: { ageHours: number; killZombies: boolean; dryRun: boolean }) => {
+    await preflight()
+    await cleanupCommand(opts)
   })
 
 program.parseAsync(process.argv).catch((err: Error) => {
