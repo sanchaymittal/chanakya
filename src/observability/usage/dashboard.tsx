@@ -6,6 +6,7 @@ import { Box, Text, useInput, useApp } from 'ink'
 import { formatCost, formatTokens, formatDuration } from './format'
 import type { ChanakyaRunUsage, AgentAttempt } from './run-aggregator'
 import { aggregateByPeriod } from './run-aggregator'
+import { DecisionPanel } from './decision-panel'
 
 type Period = 'today' | '7d' | '30d' | 'month' | 'all'
 export type { Period }
@@ -162,9 +163,10 @@ type View = 'list' | 'detail'
 
 export interface DashboardProps {
   defaultPeriod?: Period
+  live?: boolean
 }
 
-export function Dashboard({ defaultPeriod }: DashboardProps) {
+export function Dashboard({ defaultPeriod, live }: DashboardProps) {
   const { exit } = useApp()
   const [period, setPeriod] = useState<Period>(defaultPeriod ?? '7d')
   const [runs, setRuns] = useState<ChanakyaRunUsage[]>([])
@@ -221,6 +223,8 @@ export function Dashboard({ defaultPeriod }: DashboardProps) {
         <Text bold color="cyan">chanakya usage</Text>
         <Text dimColor> — multi-agent observability</Text>
       </Box>
+
+      {live && <DecisionPanel />}
 
       <PeriodBar period={period} onChange={setPeriod} />
 

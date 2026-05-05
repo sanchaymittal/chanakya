@@ -21,12 +21,13 @@ function run(args: string, cwd?: string): { stdout: string; stderr: string; code
 }
 
 describe('chanakya usage', () => {
-  it('--help lists --since, --json, --last', () => {
+  it('--help lists --since, --json, --last, --live', () => {
     const { stdout, code } = run('usage --help')
     expect(code).toBe(0)
     expect(stdout).toMatch(/--since/)
     expect(stdout).toMatch(/--json/)
     expect(stdout).toMatch(/--last/)
+    expect(stdout).toMatch(/--live/)
   })
 
   it('usage --json --last 1 (empty tmp dir) exits 0 with JSON array', () => {

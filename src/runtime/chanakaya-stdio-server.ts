@@ -12,6 +12,8 @@ import { dispatchTool } from './mcp-tools/dispatch'
 import { tailTool } from './mcp-tools/tail'
 import { cancelTool } from './mcp-tools/cancel'
 import { selectTool } from './mcp-tools/select'
+import { listAgents } from '../agents/catalog'
+import { SDK_ONLY_ADAPTERS } from '../agents/adapters'
 
 const PR_URL_PATTERN = /^https?:\/\//
 const MAX_CRITERIA_LENGTH = 2000
@@ -54,6 +56,7 @@ export class ChanakayaStdioServer {
       },
       (input) => this._startRun(input),
     )
+    const allAgents = [...new Set([...listAgents(), ...SDK_ONLY_ADAPTERS])]
     this._registry.register(
       {
         name: 'spawn_agent',
@@ -65,8 +68,10 @@ export class ChanakayaStdioServer {
             parentThreadId: { type: 'string' },
             name: { type: 'string' },
             intent: { type: 'string' },
-            agent: { type: 'string', enum: ['gemini', 'claude-code', 'antigravity', 'auto'] },
+            agent: { type: 'string', enum: [...allAgents, 'auto'] },
             model: { type: 'string', description: 'Optional model override (e.g. gemini-2.5-pro, claude-opus-4-6)' },
+            effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'], description: 'Optional effort tier.' },
+            skill: { type: 'string', description: 'Optional skill name. Caller is responsible for prepending the skill body to intent if needed.' },
             intentCategory: { type: 'string', enum: ['coding', 'reasoning', 'reviewing', 'text', 'image'], description: 'Bench category used for model selection.' },
             publishMode: { type: 'string', enum: ['pr', 'none'], description: 'Optional delivery mode. Default: none for host-facing spawn_agent.' },
           },
