@@ -172,6 +172,42 @@ export class RunCoordinator {
     return this._graph
   }
 
+  /**
+   * Cancel an in-flight run or specific task. Marks targeted tasks as cancelled
+   * and records a failureReason. Returns the list of cancelled taskIds.
+   *
+   * If `taskId` is omitted, cancels every node not in a terminal state
+   * (completed | failed | cancelled). Already-terminal tasks are skipped.
+   *
+   * Worker process kill (SIGTERM) is best-effort: we don't currently track
+   * the dispatched worker pid on the node, so this method only mutates the
+   * graph state. Adapter-level kill is a follow-up.
+   */
+  async cancel(args: { runId: string; taskId?: string; reason?: string }): Promise<string[]> {
+    const reason = args.reason ?? 'cancelled'
+    const targets = args.taskId
+      ? [this._graph.get(args.taskId)].filter((n): n is NonNullable<typeof n> => Boolean(n))
+      : this._graph.allNodes()
+    const cancelled: string[] = []
+    const queue = [...targets]
+    const seen = new Set<string>()
+    while (queue.length > 0) {
+      const node = queue.shift()!
+      if (seen.has(node.taskId)) continue
+      seen.add(node.taskId)
+      if (node.status === 'completed' || node.status === 'failed' || node.status === 'cancelled') continue
+      this._graph.transition(node.taskId, 'cancelled')
+      node.failureReason = reason
+      cancelled.push(node.taskId)
+      // P42-t2 B3 fix: cascade cancel to dependents — they were waiting on this
+      // task, leaving them blocked forever after cancel.
+      for (const dep of this._graph.dependentsOf(node.taskId)) {
+        queue.push(dep)
+      }
+    }
+    return cancelled
+  }
+
   async execute(options: {
     runId?: string
     intent: string
@@ -365,6 +401,9 @@ export class RunCoordinator {
     if (this._runState !== 'running') return
 
     const task = this._graph.get(taskId)!
+    // P42-t2 B1 fix: cancel may have arrived while dispatchOneTask was mid-await.
+    // Don't overwrite a 'cancelled' status with 'completed'.
+    if (task.status === 'cancelled') return
     this._graph.transition(taskId, 'completed')
 
     // T2: bump state version on success with a non-empty diff (success signal for adaptive scorers)
@@ -421,6 +460,8 @@ export class RunCoordinator {
   private _handleTaskFailed(taskId: string, reason: string): void {
     const task = this._graph.get(taskId)
     if (!task || task.status === 'failed') return
+    // P42-t2 B1 fix: don't overwrite 'cancelled' with 'failed' if cancel arrived first.
+    if (task.status === 'cancelled') return
     if (this._runState !== 'running') return
 
     // T2: bump state version so decision-cache key changes for the next select call

@@ -73,7 +73,7 @@ export class TaskGraph {
   isDone(): boolean {
     if (this._nodes.size === 0) return false
     return Array.from(this._nodes.values()).every(
-      n => n.status === 'completed' || n.status === 'failed'
+      n => n.status === 'completed' || n.status === 'failed' || n.status === 'cancelled'
     )
   }
 
