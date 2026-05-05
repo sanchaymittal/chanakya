@@ -21,6 +21,7 @@ import { registerCache } from './commands/cache'
 import { registerAnalysis } from './commands/analysis'
 import { spawnAgentCommand } from './commands/spawn-agent'
 import { SDK_ONLY_ADAPTERS } from '../agents/adapters'
+import { parseToolCallOverrides } from './parse-tool-call-overrides'
 import { preflight } from './preflight'
 import { parseEnum } from './parse-enum'
 import type { Effort, IntentCategory, PublishMode } from '../types/task'
@@ -117,27 +118,11 @@ program
     // Per-tool override map — propagated via process.env for the same reason.
     // Programmatic callers use DispatchOneTaskInput.toolCallTimeoutOverrides.
     if (opts.toolCallTimeoutOverrides !== undefined) {
-      let parsed: unknown
       try {
-        parsed = JSON.parse(opts.toolCallTimeoutOverrides)
-      } catch {
-        console.error(`Error: --tool-call-timeout-overrides must be a valid JSON object (e.g. '{"Bash":300}')`)
+        parseToolCallOverrides(opts.toolCallTimeoutOverrides)
+      } catch (e) {
+        console.error((e as Error).message)
         process.exit(1)
-      }
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        console.error(`Error: --tool-call-timeout-overrides must be a valid JSON object (e.g. '{"Bash":300}')`)
-        process.exit(1)
-      }
-      // Per-value validation: each value must be a finite positive number.
-      // String values ("300") and negative or zero values silently fall back
-      // to the base default in dispatch-one-task, making bugs invisible to
-      // the operator. Reject them here with a clear message naming the offending
-      // key and value so the operator can fix the flag immediately.
-      for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
-        if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) {
-          console.error(`Error: --tool-call-timeout-overrides: invalid value for "${key}": ${JSON.stringify(val)} (must be a positive number)`)
-          process.exit(1)
-        }
       }
       process.env.CHANAKYA_TOOL_CALL_TIMEOUT_OVERRIDES = opts.toolCallTimeoutOverrides
     }
@@ -299,13 +284,9 @@ program
     let toolCallTimeoutOverrides: Record<string, number> | undefined
     if (opts.toolCallTimeoutOverrides !== undefined) {
       try {
-        const parsed = JSON.parse(opts.toolCallTimeoutOverrides)
-        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-          throw new Error('must be a JSON object')
-        }
-        toolCallTimeoutOverrides = parsed as Record<string, number>
+        toolCallTimeoutOverrides = parseToolCallOverrides(opts.toolCallTimeoutOverrides)
       } catch (e) {
-        console.error(`Error: --tool-call-timeout-overrides must be a valid JSON object (e.g. '{"Bash":300}')`)
+        console.error((e as Error).message)
         process.exit(1)
       }
     }

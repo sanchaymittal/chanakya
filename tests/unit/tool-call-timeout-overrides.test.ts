@@ -91,9 +91,14 @@ function fakeSessionFactory(captured: SessionEventCapture[]): any {
  * 20-iter drain is sufficient on a fast machine but can race on CI; waitFor
  * drains exactly as many ticks as needed and no more.
  */
-async function waitFor(predicate: () => boolean, maxIterations = 200): Promise<void> {
+async function waitFor(predicate: () => boolean, maxIterations = 1000): Promise<void> {
   for (let i = 0; i < maxIterations; i++) {
     await vi.advanceTimersByTimeAsync(0)
+    // Drain macro-task queue items that advanceTimersByTimeAsync(0) doesn't flush.
+    // setImmediate is NOT in the toFake list so it remains real and yields to
+    // Node's check-phase queue, allowing async I/O and resolved-Promise callbacks
+    // that are queued as macro-tasks to complete before the next predicate check.
+    await new Promise(r => setImmediate(r))
     if (predicate()) return
   }
   throw new Error('waitFor: predicate never satisfied after ' + maxIterations + ' iterations')
