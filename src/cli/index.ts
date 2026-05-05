@@ -7,6 +7,7 @@ import { statusCommand } from './commands/status'
 import { replayCommand } from './commands/replay'
 import { runStreamCommand } from './commands/run-stream'
 import { serveCommand } from './commands/serve'
+import { installCommand } from './commands/install'
 import { runParallelCommand } from './commands/run-parallel'
 import { tokensCommand } from './commands/tokens'
 import { qualityCommand } from './commands/quality'
@@ -195,6 +196,14 @@ program
   .option("--stdio", "Use stdio transport (for MCP clients like Claude Code)")
   .action(async (opts: { stdio?: boolean }) => {
     await serveCommand(opts)
+  })
+
+program
+  .command('install')
+  .description('Wire chanakya as an MCP server in your harness config (~/.claude.json for claude-code)')
+  .option('--harness <name>', 'Target harness (claude-code only in v1)', 'claude-code')
+  .action(async (opts: { harness?: string }) => {
+    await installCommand(opts)
   })
 
 program
