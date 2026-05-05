@@ -105,10 +105,7 @@ export class RunCoordinator {
     createThread(taskId, this._runId, args.parentThreadId ?? null, agentType)
     updateThreadStatus(taskId, 'running')
 
-    this._bus.emitTask('task:registered', taskId, {
-      name: args.name,
-      ...(args.parentThreadId ? { parentThreadId: args.parentThreadId } : {})
-    })
+    this._bus.emitTask('task:registered', taskId, { name: args.name })
     this._bus.emitTask('task:ready', taskId, { name: args.name })
 
     // Dispatch directly and return result, capturing prUrl before emitting bus event
@@ -221,7 +218,7 @@ export class RunCoordinator {
 
     createThread(rootTaskId, this._runId, coordThreadId, agentType)
 
-    this._bus.emitTask('task:registered', rootTaskId, { name: 'root', parentThreadId: coordThreadId })
+    this._bus.emitTask('task:registered', rootTaskId, { name: 'root' })
     this._bus.emitTask('task:ready', rootTaskId, { name: 'root' })
 
     // C4: attach listeners BEFORE await _spawnTask to prevent missed events

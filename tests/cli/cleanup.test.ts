@@ -110,7 +110,7 @@ describe('cleanupCommand', () => {
     const mockPsOutput = `PPID PID ARGS
 1 12345 opencode serve port=NaN
 1 23456 ag run .chanakya/worktrees/123
-1 34567 gemini .chanakya/something
+1 34567 gemini .chanakya/worktrees/abc/something
 1 67890 opencode serve
 1 67891 ag run
 1 67892 gemini
@@ -128,7 +128,7 @@ describe('cleanupCommand', () => {
     // Matches:
     // 12345 (PPID 1 + opencode serve + port=NaN)
     // 23456 (PPID 1 + ag run + .chanakya/worktrees/)
-    // 34567 (PPID 1 + gemini + .chanakya/)
+    // 34567 (PPID 1 + gemini + .chanakya/worktrees/)
     
     expect(killSpy).toHaveBeenCalledWith(12345, 'SIGKILL')
     expect(killSpy).toHaveBeenCalledWith(23456, 'SIGKILL')
@@ -137,7 +137,7 @@ describe('cleanupCommand', () => {
     // Should NOT kill:
     // 67890 (no port=NaN)
     // 67891 (no .chanakya/worktrees/)
-    // 67892 (no .chanakya/)
+    // 67892 (no .chanakya/worktrees|runs/)
     // 11111 (PPID not 1)
     
     expect(killSpy).toHaveBeenCalledTimes(3)

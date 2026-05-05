@@ -107,7 +107,7 @@ async function killZombies(opts: CleanupOptions): Promise<void> {
       // Specific signatures to avoid false positives
       const isOpencodeServe = args.includes('opencode serve') && args.includes('port=NaN')
       const isAgRun = args.includes('ag run') && args.includes('.chanakya/worktrees/')
-      const isGemini = args.includes('gemini') && args.includes('.chanakya/')
+      const isGemini = args.includes('gemini') && /\.chanakya\/(worktrees|runs)\//.test(args)
 
       return isOpencodeServe || isAgRun || isGemini
     })
