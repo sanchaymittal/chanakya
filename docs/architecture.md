@@ -61,16 +61,16 @@ gap).
 ### Session
 
 A **session** is the in-memory wrapper around the event log for one task
-(`src/runtime/session.ts:32`). Events: `agent_started`, `tool_call`,
-`tool_result`, `task_complete`, `task_failed`, `agent_error`. The harness
-polls `session.isComplete()` every 500ms (`POLL_MS` in `harness.ts:13`).
+(`src/runtime/session.ts`). Events: `agent_started`, `agent_init_started`,
+`agent_init_ok`, `agent_init_failed`, `tool_call`, `tool_result`,
+`task_complete`, `task_failed`, `task_failed_max_turns`, `agent_error`,
+`task:decision`, `usage`, `tool_call_timeout`. The dispatch loop in
+`src/core/dispatch-one-task.ts` drives lifecycle off the adapter's
+structured `AgentEvent` stream; sessions no longer require polling.
 
-`Session.append()` writes SQL → JSONL → bus, in that order. The `bus`
-parameter is **only** wired in the orchestrator process; sub-agent stdio
-child processes (`subagent-mcp-stdio.ts`) write SQL+JSONL only and the
-orchestrator picks completion up via `Session.events()` polling. The
-`_complete` flag is cached on `task_complete` append so per-poll JSONL
-re-reads are avoided (audit fix F-09).
+`Session.append()` writes SQL → JSONL → bus, in that order. The
+`_complete` flag is cached on `task_complete` append so consumers do
+not re-read JSONL on each check (audit fix F-09).
 
 ### Coordinator
 
@@ -86,18 +86,47 @@ Two entry points:
 The `_headless` flag gates `_finishRun()` so the MCP server doesn't
 auto-finalise after every `spawn_agent` (`run-coordinator.ts:30,398`).
 
-### Harness
+### Dispatch loop
 
-The **harness** (`src/runtime/harness.ts:63`) wraps the agent lifecycle:
+The harness lifecycle was absorbed into `dispatchOneTask`
+(`src/core/dispatch-one-task.ts`) by the P41-r12 prune (PR #331,
+commit `b218b21`). There is no longer a separate `harness.ts` module.
 
-1. `agent.bootstrap(sandboxRoot)` — writes GEMINI.md / CLAUDE.md / settings
-   files into the sandbox.
-2. Start per-task HTTP MCP server (`ChanakayMCPServer`).
-3. Spawn the agent process with the intent prompt.
-4. `_waitForSignal` polls `session.isComplete()` and watches for process
-   exit, wall-clock timeout, and idle-watchdog firing.
-5. On termination, parse tokens, attempt implicit-complete / salvage if the
-   exit was unclean, and return a `WorkOutput`.
+Per attempt (max 3, see `MAX_ATTEMPTS`):
+
+1. **Sandbox** — fresh git worktree at
+   `.chanakya/worktrees/<runId>-<taskId>[-aN]/`. The branch suffix `-aN`
+   covers retries.
+2. **Toolset** — `ToolRegistry.assembleWithCoordination` when bus + graph
+   are present (CLI/MCP runs); `ToolRegistry.assemble` otherwise.
+3. **Agent selection** — `selectAgent(...)` with accumulated
+   `excludeAgents` from previous failed attempts.
+4. **`task:decision` event** — written to SQL + JSONL with attempt,
+   agent, model, effort, intentCategory, constraints, sandbox info.
+5. **MCP server** — fresh `ChanakayMCPServer` (per-task HTTP) bound on
+   port 0 and exposing the toolset.
+6. **`agent_started`** — emitted with the resolved model so the usage
+   rollup can attribute cost.
+7. **Adapter loop** — `for await (const evt of adapter.start({...}))`
+   over the SDK-tier `AgentAdapter`. Three timers run alongside:
+   - **init timeout** (`CHANAKYA_AGENT_INIT_TIMEOUT_MS`, default 30s) —
+     fires if `agent_init_ok` does not arrive.
+   - **idle watchdog** (`CHANAKYA_AGENT_IDLE_TIMEOUT_MS`, default 120s) —
+     starts after init, aborts on event silence.
+   - **per-tool-call timer** (`CHANAKYA_TOOL_CALL_TIMEOUT_MS`, default
+     60s) — keyed on `callId`, started on `tool_call`, cleared on the
+     matching `tool_result`.
+   Any timer firing calls `ac.abort()` and `adapter.cancel()`.
+8. **External cancel** — `dispatchOneTask` accepts an optional
+   `signal: AbortSignal`. When the signal aborts, it forwards to the
+   local AbortController and invokes `adapter.cancel()` so SDK calls /
+   subprocesses terminate promptly. The retry loop short-circuits when
+   the signal is already aborted on attempt entry. This is the wiring
+   `RunCoordinator.cancel()` uses (cancel v2).
+9. **Termination** — on `done` the dispatch returns success, optionally
+   running `sandbox.commitAll`/`push`/`createPR` per `publishMode`. On
+   `error`, init failure, or any timeout, the dispatch records failure
+   and the loop pivots to the next agent.
 
 ---
 
@@ -114,13 +143,12 @@ flowchart LR
   MCPHOST[MCP host agent] --> STDIO[ChanakayaStdioServer<br/>chanakaya-stdio-server.ts]
   STDIO -->|start_run| COORD_I[RunCoordinator.initialize]
   STDIO -->|spawn_agent| SPAWN[RunCoordinator.spawnTask]
-  COORD_E --> DISP[dispatchOneTask]
+  COORD_E --> DISP[dispatchOneTask<br/>SDK-tier loop]
   COORD_I --> SPAWN
   SPAWN --> DISP
-  DISP --> HARN[Harness.run]
-  HARN --> AGENT[CodingAgent.start<br/>gemini / claude / ag / opencode]
-  HARN -.HTTP MCP.-> MCP[ChanakayMCPServer<br/>per-task tools]
-  AGENT -.tool calls.-> MCP
+  DISP --> ADAPTER[AgentAdapter.start<br/>opencode / claude / codex / gemini / antigravity]
+  DISP -.HTTP MCP.-> MCP[ChanakayMCPServer<br/>per-task tools]
+  ADAPTER -.tool calls.-> MCP
 ```
 
 Known asymmetry: MCP-initiated runs do not flow through `orchestrator.ts`,
@@ -210,16 +238,9 @@ completions no longer inflate the warning.
 `token_usage` rows are written by:
 
 - agent `report_tokens` MCP calls
-- harness post-exit parsers (best effort, never throws)
-
-Per-agent parsers in `harness.ts:124`:
-
-| Agent | Parser | Source |
-|-------|--------|--------|
-| gemini | `extractGeminiTokensFromResult` (primary, P41-r4) → `parseGeminiTokens` (fallback) | `RESULT.stats` from stream-json events; falls back to `~/.gemini/tmp/<runId>/chats/*.json` |
-| claude | `parseClaudeTokens` | stdout `result` event |
-| opencode | `parseOpencodeTokens` | stub — returns zeros (audit F-13) |
-| antigravity | none | intentional, ag does not expose tokens |
+- the dispatch loop, on every `usage` event from the adapter
+  (`dispatch-one-task.ts` accumulates `{input, output, cached}` and
+  flushes once per terminal via `insertTokenUsage`)
 
 `chanakya tokens <run-id>` aggregates and displays these.
 
@@ -227,29 +248,10 @@ Per-agent parsers in `harness.ts:124`:
 
 ## Agent backends
 
-Each backend implements the `CodingAgent` interface (`src/agents/index.ts:3`):
-
-```typescript
-interface CodingAgent {
-  name: string
-  readonly model: string
-  available(): Promise<boolean>
-  bootstrap(sandboxRoot: string): Promise<void>
-  start(sessionId: string, mcpUrl: string, intent: string, workdir?: string): Promise<ChildProcess>
-  isOneShot?(): boolean
-  probeQuota?(): Promise<boolean>
-}
-```
-
-For per-agent capabilities and install pointers, see
-[`docs/harness.md`](./harness.md). For adding a new backend, see
-[`docs/adding-an-agent.md`](./adding-an-agent.md).
-
-### Adapter tier (P41, opt-in)
-
-Starting with P41-r3, supported agents can be dispatched through an **in-process
-adapter** instead of the subprocess CLI wrap. Adapters implement `AgentAdapter`
-(`src/agents/adapter.ts`):
+The canonical agent surface is the SDK-tier `AgentAdapter`
+(`src/agents/adapter.ts`). The earlier subprocess `CodingAgent` interface
+and the `--adapter-tier=cli` path were removed in PR #331 — there is no
+longer a CLI tier. SDK is the only path.
 
 ```typescript
 interface AgentAdapter {
@@ -261,35 +263,36 @@ interface AgentAdapter {
 }
 ```
 
-`AgentEvent` is a discriminated union that surfaces structured telemetry — thoughts,
-tool calls, tool results, usage, done, error — giving the harness full observability
-without stdout scraping.
+`AgentEvent` is a discriminated union (`src/agents/adapter.ts:22-32`) —
+`thought | agent_init_started | agent_init_ok | agent_init_failed |
+tool_call | tool_result | message | usage | done | error`. The
+discriminated union is what made the harness prune possible: the
+dispatch loop can drive lifecycle decisions structurally instead of
+scraping stdout.
 
-Pass `--adapter-tier=sdk` on the CLI (or set `adapterTier: 'sdk'` programmatically)
-to route through an adapter instead of the subprocess path. The `cli` tier (subprocess
-wrap) remains the default.
+| Adapter | File | Status |
+|---|---|---|
+| opencode | `src/agents/adapters/opencode.ts` | wired (local server, port 4096 by default) |
+| claude-code | `src/agents/adapters/claude.ts` | wired (`@anthropic-ai/claude-agent-sdk`, OAuth from `~/.claude/`) |
+| gemini | `src/agents/adapters/gemini.ts` | wired (`@google/gemini-cli-core`, ESM dynamic import) |
+| codex | `src/agents/adapters/codex.ts` | wired — listed in `SDK_ONLY_ADAPTERS` (no catalog entry; dispatch bypasses `selectAgent` and uses `adapter.supportedModels()[0]` as default model) |
+| antigravity | `src/agents/adapters/antigravity.ts` | wired (in-process module, flag-based cancel via `_cancelled`) |
 
-| Agent | Adapter | Status |
-|-------|---------|--------|
-| opencode | `OpencodeAgentAdapter` (`src/agents/adapters/opencode.ts`) | Phase 1 (P41-r3) |
-| codex | `CodexAgentAdapter` | Phase 1 (next) |
-| gemini | `GeminiAgentAdapter` | Phase 1 (P41-r2) ✓ — cli (P41-r4) + sdk (P41-r2) |
-| antigravity | `AntigravityModuleAdapter` | Phase 2 |
-| claude-code | `ClaudeSdkAdapter` | Phase 2 |
+`SDK_ONLY_ADAPTERS = ['codex']` is the documented escape hatch in
+`src/agents/adapters/index.ts:19` for adapters without a catalog entry.
 
-See [`docs/harness.md`](./harness.md#adapter-tier-p41--opt-in) and the
-full implementation plan at
-[`docs/p41-arch/03-opencode-adapter-plan.md`](./p41-arch/03-opencode-adapter-plan.md).
+For adding a new backend, see
+[`docs/adding-an-agent.md`](./adding-an-agent.md).
 
 ### Selection cascade
 
 Source: `src/agents/select.ts`, `src/agents/scorers/registry.ts`.
 
 - **Catalog** — `AGENT_CATALOG` in `src/agents/catalog.ts:31` (four
-  built-in agents: gemini, claude-code, antigravity, opencode).
-- **Drop-in extensions** — `~/.chanakya/agents.d/*.json`, loaded by
-  `src/agents/registry.ts`. Currently unvalidated and contribute shell
-  commands (audit F-03).
+  built-in agents: gemini, claude-code, antigravity, opencode). `codex`
+  reaches dispatch via `SDK_ONLY_ADAPTERS`.
+- **Drop-in extensions** — `~/.chanakya/agents.d/*.json`, loaded and
+  zod-validated against `DropInAgentSchema` in `src/agents/registry.ts`.
 - **Seven scorers**, registered in `src/agents/scorers/registry.ts`:
   - hard filters (return `null` to drop a candidate via `HARD_FILTER_WEIGHT`):
     `availability`, `quota`, `constraints`
@@ -299,53 +302,19 @@ Source: `src/agents/select.ts`, `src/agents/scorers/registry.ts`.
   Cache key hashes intent + effort + constraints + agent set + bench
   versions + `stateVersion`. `bumpStateVersion` is called inside
   `RunCoordinator._handleTaskComplete` (on success-with-diff) and
-  `_handleTaskFailed`, so the next selection sees a fresh key.
-- **Expert router** — currently dead in production. The `askExpert` path
-  invokes CLI flags that don't exist, falls through to deterministic
-  fallback silently (audit F-05).
+  `_handleTaskFailed`, so the next selection sees a fresh key. Atomic
+  writes via `atomicWriteJson` cover decision-cache / quota /
+  models-cache.
 
 ---
 
 ## Dispatch lifecycle
 
-Source: `src/core/dispatch-one-task.ts`. The per-task loop runs up to
-`MAX_ATTEMPTS = 3` times before reporting failure:
-
-1. **Sandbox per attempt** — fresh worktree at
-   `.chanakya/worktrees/<runId>-<taskId>[-aN]/`. Branch suffix `-aN` for
-   `attempt > 1` avoids collisions.
-2. **Toolset assembly** — `ToolRegistry.assembleWithCoordination` when bus
-   + graph are present (CLI/MCP runs); `ToolRegistry.assemble` otherwise
-   (test harnesses). The coordination toolset adds `register_task`,
-   `claim_task`, `task_failed`, `get_task_status`, `get_task_result`,
-   `get_run_graph`, `session_read`, `report_tokens`
-   (`src/runtime/tool-registry.ts:117`).
-3. **Agent selection** — `selectAgent` is called with `excludeAgents`
-   accumulated from previous failed attempts.
-4. **`task:decision` event** — emitted with attempt number, agent, model,
-   effort, intentCategory, constraints. Source of truth for
-   `chanakya decisions`.
-5. **Harness run** — both timeouts in play:
-   - wall-clock `CHANAKYA_AGENT_TIMEOUT_MS` (default 600s)
-   - idle watchdog `CHANAKYA_AGENT_IDLE_TIMEOUT_MS` (default 120s; fires
-     when no `tool_call` events for the threshold)
-6. **Termination resolution** in `Harness._waitForSignal`:
-   - `complete` — agent called `task_complete` → success.
-   - `process_exit` — for one-shot agents (antigravity), success if stdout
-     is non-empty or any `tool_call` event was seen; otherwise probe
-     `probeQuota()` and emit `quota_exhausted` or generic failure.
-   - `timeout` / `idle_timeout` — fall through to implicit-complete.
-7. **Implicit complete** (`Harness._detectImplicitComplete`) — looks for a
-   GitHub PR URL in stdout or commits beyond base. On hit, emits a
-   synthetic `task_complete` with `source: 'implicit'`.
-8. **Salvage cascade** (`_trySalvage`) — if the agent failed but the
-   sandbox has commits or uncommitted changes, commit + push + PR them
-   with a `[salvaged from <agent>]` prefix and emit `task_complete` with
-   `source: 'salvaged'`.
-9. **Otherwise** — record failure, exclude this agent, loop.
-
-Both implicit and salvaged completions write `task_complete` events with a
-`source` field so postmortems can filter on them.
+See **Dispatch loop** under [Core concepts](#core-concepts) above for the
+end-to-end SDK-tier sequence. The implicit-complete and salvage cascades
+described in earlier revisions of this document were CLI-tier-only and
+were removed with the harness prune; SDK-tier dispatches rely on the
+adapter's structured `done` / `error` events instead.
 
 ---
 
@@ -369,10 +338,60 @@ when bus + graph are present): `register_task`, `claim_task`, `task_failed`,
 `get_task_status`, `get_task_result`, `get_run_graph`, `session_read`,
 `report_tokens`.
 
-For the host-MCP surface (chanakya-as-server, called by another agent), see
-`ChanakayaStdioServer` in `src/runtime/chanakaya-stdio-server.ts`. It
-exposes `start_run`, `spawn_agent`, `spawn_agents_parallel`,
-`spawn_reviewer`, `get_run_status`, `get_thread_events`.
+### Host-MCP surface (`chanakya serve --stdio`)
+
+`ChanakayaStdioServer` (`src/runtime/chanakaya-stdio-server.ts`) is the
+chanakya-as-MCP-server entrypoint, registered with a Claude Code or
+similar harness via `chanakya install --harness=claude-code`. Tool
+registration uses a `ToolRegistry` (`src/runtime/mcp-tools/registry.ts`)
+so each handler can live in its own file.
+
+**Wave 1 tools (pre-P42):**
+
+- `start_run` — create coordination context; returns `runId`.
+- `spawn_agent` — spawn one sub-agent; blocks until terminal; returns
+  summary/diff/PR. Agent enum sources from
+  `[...listAgents(), ...SDK_ONLY_ADAPTERS]` so drop-ins surface
+  automatically (PR #367).
+- `spawn_agents_parallel` — spawn N concurrent agents.
+- `spawn_reviewer` — run a reviewer agent against a PR URL.
+- `get_run_status` — task tree + states for a run.
+- `get_thread_events` — events for one thread.
+
+**Wave 2 tools (P42, all in `src/runtime/mcp-tools/`):**
+
+- `dispatch` — single-task wrapper around `start_run + spawn_agent`,
+  default `publishMode: 'pr'`. Returns `runId + summary + diff + PR
+  url + cost + duration` in one round-trip.
+- `tail` — cursor-based event stream over
+  `~/.chanakya/events/<runId>.jsonl`. Sets
+  `terminalReached: true` when any of `task_complete`,
+  `task_failed`, `task_failed_max_turns`, `task_cancelled` is observed.
+- `cancel` — aborts the active dispatch via per-task AbortController
+  so `adapter.cancel()` fires and the SDK call / subprocess terminates;
+  then marks targets `cancelled` in graph state. Cascades to dependents.
+- `select` — pure scorer query; returns the `{agent, model, effort,
+  intentCategory}` that `selectAgent` would pick. Side-effect-free.
+
+### Subagent surface (Spec A)
+
+Two Claude Code Agent-tool subagents wrap the host-MCP surface:
+
+| Subagent | Pin | Lifecycle | Indicative cost |
+|---|---|---|---|
+| `chanakya` | `claude-sonnet-4-6` | wait+summarize | $0.05–0.20 / dispatch |
+| `chanakya-fast` | `claude-haiku-4-5` | fire-forget | $0.005–0.02 / dispatch |
+
+Both files live at `.claude/agents/`. They parse `[skill:] [model:]
+[agent:] [effort:]` markers from the natural-language prompt, optionally
+call `mcp__chanakya__select` to seed routing, then dispatch via
+`mcp__chanakya__dispatch`. The deterministic scorer at
+`src/agents/select.ts` is still callable directly via
+`mcp__chanakya__dispatch + select` if zero-cost routing is required —
+the Sonnet wrapper is a convenience tier.
+
+`chanakya install --harness=claude-code` (`src/cli/commands/install.ts`)
+writes the MCP server entry into `~/.claude.json` idempotently.
 
 ---
 
@@ -407,10 +426,11 @@ Two consumers of the event log live alongside the runtime:
   and re-exports partial spans on every JSONL append.
 - **Analyzer** (`src/observability/analysis/analyzer.ts`) — reads JSONL,
   computes deterministic quality metrics (also from `eventToSpan`),
-  persists to `run_reviews`, and optionally invokes an LLM judge.
-  Audit F-06 open: `judge.ts` calls non-existent SDK params
-  (`cache_control`, `output_config`), so `chanakya analysis --judge`
-  throws.
+  persists to `run_reviews`, and optionally invokes an LLM judge
+  (`judge.ts`). The judge uses Claude Haiku 4.5 by default
+  (override via `CHANAKYA_JUDGE_MODEL`) and uses forced tool-use for
+  structured output. SDK shape is verified in
+  `tests/observability/analysis/judge.test.ts`.
 
 ---
 
@@ -436,32 +456,41 @@ Update both files together when an audit item is closed.
 
 ### Open security/correctness items
 
-- **F-01** Shell injection in `Sandbox.create` baseBranch
-  (`src/runtime/sandbox.ts:19`).
 - **F-02** `run_command` blocklist is decorative
   (`src/tools/run-command.ts`).
-- **F-03** `agents.d/*.json` drop-ins unvalidated, contribute exec strings.
-- **F-04** Stderr/stdout buffers — RollingBuffer caps, but the harness
-  still buffers the full final-line tail (`harness.ts:28`).
-- **F-05** Expert router calls non-existent CLI flags — feature is dead.
-- **F-06** `judge.ts` Anthropic SDK params are wrong.
 - **F-08** Phoenix tailer debounce never matches; partial spans re-export.
-- **F-11** Atomic-write missing for `decision-cache`/`quota`/`models-cache`.
 - **F-12** Sandbox cleanup leaks branch refs on partial failure.
-- **F-13** Opencode token parser returns zeros.
+- **F-13** Opencode token parser returns zeros
+  (`src/runtime/token-parser.ts:96`).
 - **F-16** `spawn_reviewer` parses JSON from a free-form `task_complete`
   summary; falls back to denied + raw summary.
 - **F-19** MCP body limit (1 MB) is preventive-flagged.
 
 ### Closed since the audit
 
+- **F-01** `Sandbox.create` and every other shell-callsite in
+  `src/runtime/sandbox.ts` use `execFileSync` with argv arrays —
+  baseBranch can no longer inject shell metacharacters.
+- **F-03** Drop-in JSON validated against `DropInAgentSchema` zod schema
+  (`src/agents/registry.ts:64`); malformed entries reject loudly.
+- **F-04** Moot by deletion — there is no longer a `harness.ts` with
+  unbounded stdout/stderr buffers. The dispatch loop consumes the
+  adapter's `AgentEvent` stream incrementally.
+- **F-05** Expert router file (`src/agents/router-expert.ts`) was
+  deleted; the dead code path is gone.
+- **F-06** `judge.ts` uses the correct Anthropic SDK shape —
+  `cache_control` placed on the system content block (not top-level),
+  no `output_config`, structured output via forced tool-use. Verified
+  by `tests/observability/analysis/judge.test.ts`.
 - **F-07** DAG re-spawn now passes `t.spec.agent ?? 'auto'` and
-  `t.spec.model` (`run-coordinator.ts:392`).
+  `t.spec.model` (`run-coordinator.ts`).
 - **F-09** `Session._complete` is cached on append; no JSONL re-read on
-  poll (`session.ts:89-92`).
+  poll.
 - **F-10** `mcp-server.ts` uses `listen(0, ...)` directly; no port race.
+- **F-11** Atomic-write via `atomicWriteJson` covers
+  `decision-cache.ts`, `quota.ts`, `models-cache.ts`.
 - **F-15** Drift canary counts distinct taskIds.
-- **F-17** `CodingAgent.model` is now `readonly` on the interface.
+- **F-17** Agent `model` is `readonly` on the `AgentAdapter` interface.
 
 ### Producer/coverage gaps
 
