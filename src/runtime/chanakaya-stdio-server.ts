@@ -8,6 +8,7 @@ import type { AgentName } from '../agents/catalog'
 import type { IntentCategory, PublishMode } from '../types/task'
 import { getVersion } from '../util/version'
 import { ToolRegistry } from './mcp-tools'
+import { dispatchTool } from './mcp-tools/dispatch'
 
 const PR_URL_PATTERN = /^https?:\/\//
 const MAX_CRITERIA_LENGTH = 2000
@@ -134,6 +135,8 @@ export class ChanakayaStdioServer {
       },
       async (input) => this._getThreadEvents(input),
     )
+    // Wave 2 tools (P42)
+    this._registry.register(dispatchTool.def, dispatchTool.makeHandler(this))
   }
 
   async handleTool(name: string, input: Record<string, unknown>): Promise<string> {
