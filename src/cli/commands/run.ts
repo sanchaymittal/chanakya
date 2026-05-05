@@ -166,6 +166,10 @@ export async function runCommand(
       await new Promise<void>(r => setTimeout(r, 200))
       await new Promise<void>(r => watcher!.close().then(r).catch(r))
     }
+    // Adapter daemons (e.g. opencode `serve` on port 4800) may keep TCP
+    // sockets alive past run termination, blocking event-loop drain.
+    // Force-exit after a short flush window so the CLI cannot zombie.
+    setTimeout(() => process.exit(process.exitCode ?? 0), 500).unref()
   }
 }
 
