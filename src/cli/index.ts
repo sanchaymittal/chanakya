@@ -21,6 +21,7 @@ import { registerCache } from './commands/cache'
 import { registerAnalysis } from './commands/analysis'
 import { spawnAgentCommand } from './commands/spawn-agent'
 import { SDK_ONLY_ADAPTERS } from '../agents/adapters'
+import { parseToolCallOverrides } from './parse-tool-call-overrides'
 import { preflight } from './preflight'
 import { parseEnum } from './parse-enum'
 import type { Effort, IntentCategory, PublishMode } from '../types/task'
@@ -66,6 +67,7 @@ program
   .option('-q, --quiet', 'suppress live event tail (default: off when stdout is TTY)')
   .option('--publish-mode <mode>', 'Publish mode: "pr" (default for coding intents — commits + opens PR) or "none" (skip commit/push/PR — useful for validation runs).')
   .option('--tool-call-timeout <seconds>', 'Per-tool-call timeout in seconds. If a tool_call has no matching tool_result within this window the run is aborted with reason "tool call exceeded timeout". Default: 60.', parseFiniteFloat('--tool-call-timeout'))
+  .option('--tool-call-timeout-overrides <json>', 'Per-tool timeout overrides as a JSON map (tool-name → seconds). E.g. \'{"Bash":300,"WebSearch":120}\'. Overrides the default for matching tool names; unmapped tools use the default.')
   .action(async (intent: string, opts: {
     skipReview: boolean
     agent?: AgentName | 'auto'
@@ -77,6 +79,7 @@ program
     quiet?: boolean
     publishMode?: 'pr' | 'none'
     toolCallTimeout?: number
+    toolCallTimeoutOverrides?: string
   }) => {
     await preflight()
     if (intent === 'resume') {
@@ -96,20 +99,32 @@ program
       opts.maxInputPrice !== undefined || opts.maxOutputPrice !== undefined
         ? { maxInputPricePerM: opts.maxInputPrice, maxOutputPricePerM: opts.maxOutputPrice }
         : undefined
-    // Per-tool-call timeout — propagate via env var (avoids threading a new
-    // field through DispatchOneTaskInput → run() → orchestrator). The dispatch
-    // loop reads CHANAKYA_TOOL_CALL_TIMEOUT_MS at the start of each attempt.
-    // Multi-dispatch trap: process.env mutation persists for the entire
-    // process lifetime, so multiple dispatchOneTask calls in the same process
-    // (e.g. orchestrator/MCP server) share the same effective timeout. To
-    // give each dispatch a distinct timeout, prefer threading a field
-    // through DispatchOneTaskInput (deferred — see PR #349 follow-up).
+    // Per-tool-call timeout — propagated via process.env so the dispatch loop reads
+    // it through the env fallback path (CHANAKYA_TOOL_CALL_TIMEOUT_MS). The `chanakya
+    // run` path flows through orchestrator → run-coordinator → dispatchOneTask, so
+    // threading the field through that chain would require touching multiple files.
+    // This is safe for the single-shot CLI process; programmatic multi-dispatch callers
+    // should use DispatchOneTaskInput.toolCallTimeoutMs directly to avoid the
+    // process-global mutation trap.
+    // TODO(#356): thread toolCallTimeoutMs and toolCallTimeoutOverrides through the
+    // orchestrator chain so the field path is used end-to-end instead of process.env.
     if (opts.toolCallTimeout !== undefined) {
       if (opts.toolCallTimeout <= 0) {
         console.error('Error: --tool-call-timeout must be > 0')
         process.exit(1)
       }
       process.env.CHANAKYA_TOOL_CALL_TIMEOUT_MS = String(Math.round(opts.toolCallTimeout * 1000))
+    }
+    // Per-tool override map — propagated via process.env for the same reason.
+    // Programmatic callers use DispatchOneTaskInput.toolCallTimeoutOverrides.
+    if (opts.toolCallTimeoutOverrides !== undefined) {
+      try {
+        parseToolCallOverrides(opts.toolCallTimeoutOverrides)
+      } catch (e) {
+        console.error((e as Error).message)
+        process.exit(1)
+      }
+      process.env.CHANAKYA_TOOL_CALL_TIMEOUT_OVERRIDES = opts.toolCallTimeoutOverrides
     }
     await runCommand(intent, {
       skipReview: opts.skipReview,
@@ -241,6 +256,8 @@ program
   .option('--agent <name>', 'Backend agent (default: claude-code)')
   .option('--type <category>', 'Intent category: coding|reasoning|reviewing|text|image (default: coding)', parseEnum(VALID_CATEGORIES, '--type'))
   .option('--publish-mode <mode>', 'Publish mode: pr|none (default: pr; reviewing → none)', parseEnum(['pr', 'none'] as const satisfies readonly PublishMode[], '--publish-mode'))
+  .option('--tool-call-timeout <seconds>', 'Per-tool-call timeout in seconds (default: 60).', parseFiniteFloat('--tool-call-timeout'))
+  .option('--tool-call-timeout-overrides <json>', 'Per-tool timeout overrides as a JSON map (tool-name → seconds). E.g. \'{"Bash":300,"WebSearch":120}\'.')
   .option('--json', 'Machine-readable JSON output', false)
   .action(async (name: string, prompt: string, opts: {
     system?: string
@@ -248,6 +265,8 @@ program
     agent?: string
     type?: IntentCategory
     publishMode?: PublishMode
+    toolCallTimeout?: number
+    toolCallTimeoutOverrides?: string
     json: boolean
   }) => {
     await preflight()
@@ -258,12 +277,32 @@ program
         process.exit(1)
       }
     }
+    if (opts.toolCallTimeout !== undefined && opts.toolCallTimeout <= 0) {
+      console.error('Error: --tool-call-timeout must be > 0')
+      process.exit(1)
+    }
+    let toolCallTimeoutOverrides: Record<string, number> | undefined
+    if (opts.toolCallTimeoutOverrides !== undefined) {
+      try {
+        toolCallTimeoutOverrides = parseToolCallOverrides(opts.toolCallTimeoutOverrides)
+      } catch (e) {
+        console.error((e as Error).message)
+        process.exit(1)
+      }
+    }
     await spawnAgentCommand(name, prompt, {
       system: opts.system,
       model: opts.model,
       agent: opts.agent,
       type: opts.type,
       publishMode: opts.publishMode,
+      // spawn-agent calls dispatchOneTask directly, so we can pass fields
+      // on the input object instead of mutating process.env — programmatic callers
+      // benefit from per-dispatch isolation.
+      toolCallTimeoutMs: opts.toolCallTimeout !== undefined
+        ? Math.round(opts.toolCallTimeout * 1000)
+        : undefined,
+      toolCallTimeoutOverrides,
       json: opts.json,
     })
   })
