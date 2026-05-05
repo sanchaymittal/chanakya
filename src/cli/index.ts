@@ -105,6 +105,8 @@ program
     // This is safe for the single-shot CLI process; programmatic multi-dispatch callers
     // should use DispatchOneTaskInput.toolCallTimeoutMs directly to avoid the
     // process-global mutation trap.
+    // TODO(#356): thread toolCallTimeoutMs and toolCallTimeoutOverrides through the
+    // orchestrator chain so the field path is used end-to-end instead of process.env.
     if (opts.toolCallTimeout !== undefined) {
       if (opts.toolCallTimeout <= 0) {
         console.error('Error: --tool-call-timeout must be > 0')
@@ -115,16 +117,29 @@ program
     // Per-tool override map — propagated via process.env for the same reason.
     // Programmatic callers use DispatchOneTaskInput.toolCallTimeoutOverrides.
     if (opts.toolCallTimeoutOverrides !== undefined) {
+      let parsed: unknown
       try {
-        const parsed = JSON.parse(opts.toolCallTimeoutOverrides)
-        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-          throw new Error('must be a JSON object')
-        }
-        process.env.CHANAKYA_TOOL_CALL_TIMEOUT_OVERRIDES = opts.toolCallTimeoutOverrides
-      } catch (e) {
+        parsed = JSON.parse(opts.toolCallTimeoutOverrides)
+      } catch {
         console.error(`Error: --tool-call-timeout-overrides must be a valid JSON object (e.g. '{"Bash":300}')`)
         process.exit(1)
       }
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        console.error(`Error: --tool-call-timeout-overrides must be a valid JSON object (e.g. '{"Bash":300}')`)
+        process.exit(1)
+      }
+      // Per-value validation: each value must be a finite positive number.
+      // String values ("300") and negative or zero values silently fall back
+      // to the base default in dispatch-one-task, making bugs invisible to
+      // the operator. Reject them here with a clear message naming the offending
+      // key and value so the operator can fix the flag immediately.
+      for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) {
+          console.error(`Error: --tool-call-timeout-overrides: invalid value for "${key}": ${JSON.stringify(val)} (must be a positive number)`)
+          process.exit(1)
+        }
+      }
+      process.env.CHANAKYA_TOOL_CALL_TIMEOUT_OVERRIDES = opts.toolCallTimeoutOverrides
     }
     await runCommand(intent, {
       skipReview: opts.skipReview,

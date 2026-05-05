@@ -75,6 +75,10 @@ export interface DispatchOneTaskInput {
    * call. Falls back to `toolCallTimeoutMs` (or the env default) for unmapped tools.
    *
    * Env fallback: CHANAKYA_TOOL_CALL_TIMEOUT_OVERRIDES (same JSON shape, values in seconds).
+   *
+   * Passing `{}` (empty object) disables env-based overrides for this dispatch — the field is
+   * non-nullish so env fallback is skipped. Pass `undefined` (or omit the field) to fall back
+   * to CHANAKYA_TOOL_CALL_TIMEOUT_OVERRIDES env var.
    */
   toolCallTimeoutOverrides?: Record<string, number>
   // Coordination tools (optional)
