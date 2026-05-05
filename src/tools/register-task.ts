@@ -56,7 +56,10 @@ export function makeRegisterTask(bus: RunBus, graph: TaskGraph, runId: string): 
     createThread(taskId, runId, parentThreadId, spec.agent ?? 'auto')
 
     // Emit registration (SQLite is already consistent)
-    bus.emitTask('task:registered', taskId, { name: spec.name })
+    bus.emitTask('task:registered', taskId, {
+      name: spec.name,
+      ...(parentThreadId ? { parentThreadId } : {})
+    })
 
     // Emit ready if applicable
     if (isReady) {

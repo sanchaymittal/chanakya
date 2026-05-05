@@ -45,7 +45,10 @@ async function cleanupWorktrees(opts: CleanupOptions): Promise<void> {
 
     if (!stats.isDirectory()) continue
 
-    const ageMs = now - stats.mtimeMs
+    // Use birthtimeMs (creation time). Fall back to mtimeMs if birthtime is unsupported (0 or missing).
+    const creationTime = (stats.birthtimeMs && stats.birthtimeMs > 0) ? stats.birthtimeMs : stats.mtimeMs
+    const ageMs = now - creationTime
+
     if (ageMs > maxAgeMs) {
       if (opts.dryRun) {
         console.log(chalk.yellow(`[dry-run] Would remove stale worktree: ${entry} (age: ${Math.round(ageMs / 3600000)}h)`))
@@ -59,8 +62,11 @@ async function cleanupWorktrees(opts: CleanupOptions): Promise<void> {
           console.error(chalk.red(`Failed to remove worktree ${entry}:`), (error as Error).message)
           // Fallback to manual removal if git command fails (e.g. not a valid worktree anymore)
           try {
-            fs.rmSync(fullPath, { recursive: true, force: true })
-            removedCount++
+            // Defense in depth: explicit dry-run check in fallback
+            if (!opts.dryRun) {
+              fs.rmSync(fullPath, { recursive: true, force: true })
+              removedCount++
+            }
           } catch (rmError) {
              console.error(chalk.red(`Manual removal also failed for ${entry}:`), (rmError as Error).message)
           }
@@ -86,7 +92,7 @@ async function killZombies(opts: CleanupOptions): Promise<void> {
 
   try {
     // Looking for processes with PPID 1 that match common chanakya sub-processes
-    // Patterns: opencode serve, ag run, gemini
+    // Anchored patterns to avoid over-matching systems tools or other gemini instances
     const stdout = execSync('ps -eo ppid,pid,args', { encoding: 'utf8' })
     const lines = stdout.split('\n').slice(1)
 
@@ -94,13 +100,16 @@ async function killZombies(opts: CleanupOptions): Promise<void> {
       const parts = line.trim().split(/\s+/)
       if (parts.length < 3) return false
       const ppid = parts[0]
-      const pid = parts[1]
       const args = parts.slice(2).join(' ')
 
       if (ppid !== '1') return false
 
-      const isChanakyaRelated = /opencode serve|ag run|gemini/.test(args)
-      return isChanakyaRelated
+      // Specific signatures to avoid false positives
+      const isOpencodeServe = args.includes('opencode serve') && args.includes('port=NaN')
+      const isAgRun = args.includes('ag run') && args.includes('.chanakya/worktrees/')
+      const isGemini = args.includes('gemini') && args.includes('.chanakya/')
+
+      return isOpencodeServe || isAgRun || isGemini
     })
 
     if (zombies.length === 0) {
