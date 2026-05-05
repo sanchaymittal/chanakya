@@ -11,6 +11,7 @@ import { ToolRegistry } from './mcp-tools'
 import { dispatchTool } from './mcp-tools/dispatch'
 import { tailTool } from './mcp-tools/tail'
 import { cancelTool } from './mcp-tools/cancel'
+import { selectTool } from './mcp-tools/select'
 
 const PR_URL_PATTERN = /^https?:\/\//
 const MAX_CRITERIA_LENGTH = 2000
@@ -141,6 +142,7 @@ export class ChanakayaStdioServer {
     this._registry.register(dispatchTool.def, dispatchTool.makeHandler(this))
     this._registry.register(tailTool.def, tailTool.makeHandler(this))
     this._registry.register(cancelTool.def, cancelTool.makeHandler(this))
+    this._registry.register(selectTool.def, selectTool.makeHandler(this))
   }
 
   async handleTool(name: string, input: Record<string, unknown>): Promise<string> {
