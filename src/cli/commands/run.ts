@@ -23,6 +23,14 @@ function keepFn(t: string): boolean {
   return KEEP.has(t) || t.startsWith('state:')
 }
 
+/** Exit if our parent has died (PPID becomes 1 = adopted by init). Exported for testing. */
+export function _ppidWatcherTick(): void {
+  if (process.ppid === 1) {
+    console.error('[chanakya] parent process died — exiting orphaned CLI')
+    process.exit(2)
+  }
+}
+
 export async function runCommand(
   intent: string,
   opts: {
@@ -59,6 +67,11 @@ export async function runCommand(
   }
 
   const enableTail = process.stdout.isTTY && !opts.quiet
+
+  // Orphan-exit watchdog: if our parent CC/shell dies and init adopts us, exit.
+  // unref() so this interval does not by itself keep the event loop alive.
+  const ppidWatcher = setInterval(_ppidWatcherTick, 60000)
+  ppidWatcher.unref()
 
   let watcher: ReturnType<typeof chokidar.watch> | undefined
 
@@ -147,6 +160,7 @@ export async function runCommand(
     process.exitCode = 1
     return
   } finally {
+    clearInterval(ppidWatcher)
     if (watcher) {
       // Grace period to flush any pending events before closing
       await new Promise<void>(r => setTimeout(r, 200))
