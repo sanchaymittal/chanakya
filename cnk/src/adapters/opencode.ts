@@ -1,0 +1,275 @@
+/**
+ * OpenCode adapter — wraps @opencode-ai/sdk in-process.
+ * Auth: OpenCode providers configured via ~/.opencode or ~/.config/opencode.
+ *
+ * Uses native ESM `await import('@opencode-ai/sdk')` — cnk is "type":"module"
+ * so no CJS/ESM workaround needed (unlike the old chanakya adapter which used
+ * a Function-constructed dynamic import to evade the CommonJS compiler).
+ *
+ * CRITICAL — server shutdown:
+ * createOpencodeServer starts a local HTTP server on a free port. Without an
+ * explicit close() call the server leaks an event-loop handle and pins the Node
+ * process post-terminal. This is the issue PR #372 worked around in old chanakya
+ * via a 500ms unconditional process.exit(); cnk has no such force-exit so the
+ * adapter MUST close the server on every exit path (done / error / cancel).
+ *
+ * The AbortController's signal is passed to createOpencodeServer so that
+ * calling cancel() (→ ac.abort()) also triggers the server's own self-close,
+ * unblocking any in-flight SSE it.next() reliably.
+ */
+
+import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent } from '../adapter.js'
+
+// CI-allow-literal — adapter must pass provider/model strings to the SDK directly.
+const DEFAULT_MODEL = 'anthropic/claude-sonnet-4-6' // CI-allow-literal
+
+// CI-allow-literal
+const DEFAULT_SUPPORTED_MODELS = [
+  'anthropic/claude-sonnet-4-6', // CI-allow-literal
+  'anthropic/claude-haiku-4-5',  // CI-allow-literal
+  'anthropic/claude-opus-4-5',   // CI-allow-literal
+  'openai/gpt-4.1',              // CI-allow-literal
+  'opencode/opencode-zen',       // CI-allow-literal
+] as const
+
+export class OpencodeAgentAdapter implements AgentAdapter {
+  readonly name = 'opencode' as const
+
+  private _abort: AbortController | null = null
+  private _client: any | null = null
+  private _sessionId: string | null = null
+
+  supportedModels(): readonly string[] {
+    return DEFAULT_SUPPORTED_MODELS
+  }
+
+  async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
+    const ac = new AbortController()
+    this._abort = ac
+    this._client = null
+    this._sessionId = null
+
+    // Bridge external signal → internal controller.
+    args.signal?.addEventListener('abort', () => ac.abort(), { once: true })
+
+    yield { type: 'agent_init_started' }
+
+    // Load SDK — dynamic import kept as ESM-native (no Function trick needed).
+    let sdk: typeof import('@opencode-ai/sdk')
+    try {
+      sdk = await import('@opencode-ai/sdk')
+    } catch (err: unknown) {
+      yield {
+        type: 'agent_init_failed',
+        reason: `Failed to load @opencode-ai/sdk: ${err instanceof Error ? err.message : String(err)}`,
+      }
+      return
+    }
+
+    // Tracks whether a terminal event (done/error) has been yielded so the
+    // outer catch block doesn't emit a duplicate on throw-after-terminal.
+    let yieldedTerminal = false
+
+    // server is declared outside the try so finally can always close it.
+    let server: { url: string; close(): void } | null = null
+
+    try {
+      // Boot the local HTTP server. SDK auto-picks a free port.
+      // Passing ac.signal means server self-closes when cancel() aborts the
+      // controller, which unblocks any pending SSE it.next() call.
+      server = await sdk.createOpencodeServer({ signal: ac.signal })
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const client: any = sdk.createOpencodeClient({ baseUrl: server.url } as any)
+      this._client = client
+
+      // Create a fresh session.
+      // SDK 1.14+ wraps responses in { data, request, response }; fall back
+      // to the legacy flat shape just in case.
+      const sessionResult = await client.session.create({})
+      const sid: string = sessionResult?.data?.id ?? sessionResult?.id
+      if (!sid) throw new Error('session.create() did not return a session id')
+      this._sessionId = sid
+
+      // Subscribe to the global event stream and prime the SSE connection
+      // BEFORE firing the prompt. Without priming, createSseClient returns a
+      // lazy generator whose underlying fetch() only runs on the first next()
+      // call — which is too late when promptAsync resolves quickly and the
+      // server emits session.idle in the gap.
+      const { stream: eventStream } = await client.event.subscribe()
+      const it: AsyncIterator<any> = (eventStream as AsyncIterable<any>)[Symbol.asyncIterator]()
+      const firstEvtPromise = it.next()
+      // Suppress unhandled-rejection warnings on the floating promise; any
+      // rejection is re-thrown when we await it below.
+      firstEvtPromise.catch(() => {})
+
+      // Parse model string — expected format: "<provider>/<model>".
+      const modelStr = args.model ?? DEFAULT_MODEL
+      const slashIdx = modelStr.indexOf('/')
+      if (slashIdx < 0) {
+        throw new Error(`Invalid model id "${modelStr}" — expected <provider>/<model>`)
+      }
+      const providerID = modelStr.slice(0, slashIdx)
+      const modelID = modelStr.slice(slashIdx + 1)
+
+      // Fire the prompt asynchronously — SSE is already connected.
+      await client.session.promptAsync({
+        path: { id: sid },
+        body: {
+          model: { providerID, modelID },
+          agent: 'build',
+          parts: [{ type: 'text', text: args.intent }],
+        },
+      })
+
+      yield { type: 'agent_init_ok' }
+
+      // Await the first primed SSE event.
+      let cur: IteratorResult<any>
+      try {
+        cur = await firstEvtPromise
+      } catch (err) {
+        yieldedTerminal = true
+        yield {
+          type: 'error',
+          kind: 'unknown',
+          message: err instanceof Error ? err.message : String(err),
+          retryable: true,
+        }
+        return
+      }
+
+      // Drain the SSE stream, translating SDK events → AgentEvent.
+      while (!cur.done) {
+        // Fallback abort check — the SSE stream may not terminate immediately
+        // when the server self-closes; this ensures we exit promptly.
+        if (ac.signal.aborted) {
+          if (!yieldedTerminal) {
+            yieldedTerminal = true
+            yield { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
+          }
+          break
+        }
+
+        const out = translateEvent(cur.value, sid)
+        if (out) {
+          yieldedTerminal = out.type === 'done' || out.type === 'error'
+          yield out
+          if (yieldedTerminal) break
+        }
+
+        // Advance iterator — catch connection-close errors from server shutdown.
+        try {
+          cur = await it.next()
+        } catch (err) {
+          if (!yieldedTerminal) {
+            yieldedTerminal = true
+            yield ac.signal.aborted
+              ? { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
+              : {
+                  type: 'error',
+                  kind: 'unknown',
+                  message: err instanceof Error ? err.message : String(err),
+                  retryable: false,
+                }
+          }
+          break
+        }
+      }
+    } catch (err: unknown) {
+      // Outer catch — handles throws from boot / session.create / promptAsync.
+      if (!yieldedTerminal) {
+        const msg = err instanceof Error ? err.message : String(err)
+        if (ac.signal.aborted) {
+          yield { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
+        } else if (this._sessionId === null) {
+          yield { type: 'agent_init_failed', reason: msg }
+        } else {
+          yield { type: 'error', kind: 'unknown', message: msg, retryable: false }
+        }
+      }
+    } finally {
+      // CRITICAL: close the local HTTP server on every exit path.
+      // close() is synchronous and safe to call even if the signal already
+      // triggered server self-close (the SDK handles double-close gracefully).
+      // Called at: cnk/src/adapters/opencode.ts — finally block.
+      if (server) {
+        try { server.close() } catch { /* ignore double-close */ }
+        server = null
+      }
+      this._client = null
+      this._sessionId = null
+    }
+  }
+
+  async cancel(): Promise<void> {
+    // Abort the in-flight session so the server stops processing, then abort
+    // the controller. The controller's signal is wired to the server so the
+    // HTTP server self-closes, which unblocks any pending SSE it.next().
+    if (this._client && this._sessionId) {
+      await (this._client as any)
+        .session.abort({ path: { id: this._sessionId } })
+        .catch(() => {})
+    }
+    this._abort?.abort()
+  }
+}
+
+/**
+ * Translate a raw OpenCode SSE event into an AgentEvent.
+ * Events for other sessions are filtered out (sessionID mismatch).
+ * Returns null for unknown / uninteresting event types.
+ */
+export function translateEvent(evt: any, sessionId: string): AgentEvent | null {
+  if (evt?.properties?.sessionID && evt.properties.sessionID !== sessionId) return null
+
+  switch (evt?.type) {
+    case 'message.part.updated': {
+      const part = evt.properties?.part
+      if (!part) return null
+      if (part.type === 'reasoning') return { type: 'thought', text: String(part.text ?? '') }
+      if (part.type === 'text') return { type: 'message', text: String(part.text ?? '') }
+      if (part.type === 'tool') {
+        return {
+          type: 'tool_call',
+          name: String(part.tool ?? ''),
+          args: part.input ?? {},
+          callId: String(part.callID ?? part.id ?? ''),
+        }
+      }
+      return null
+    }
+
+    case 'message.updated': {
+      const tokens = evt.properties?.message?.tokens
+      if (tokens && typeof tokens.input === 'number') {
+        return {
+          type: 'usage',
+          inputTokens: Number(tokens.input ?? 0),
+          outputTokens: Number(tokens.output ?? 0),
+          cachedTokens: Number(tokens.cached ?? 0),
+        }
+      }
+      return null
+    }
+
+    case 'session.idle':
+      return { type: 'done', summary: '' }
+
+    case 'session.error':
+      return {
+        type: 'error',
+        kind: 'unknown',
+        // SDK error shape: { name, data: { message } } — fall back to .message
+        message: String(
+          evt.properties?.error?.data?.message ??
+          evt.properties?.error?.message ??
+          'unknown error',
+        ),
+        retryable: false,
+      }
+
+    default:
+      return null
+  }
+}
