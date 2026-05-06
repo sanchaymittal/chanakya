@@ -72,7 +72,7 @@ export function dispatch(
             // never throw out of the pump
           }
         }
-        if (evt.type === 'done' || evt.type === 'error') break
+        if (evt.type === 'done' || evt.type === 'error' || evt.type === 'agent_init_failed') break
       }
     } catch (err: unknown) {
       try {
