@@ -1,0 +1,247 @@
+/**
+ * Pure-function tests for opencode adapter's translateEvent.
+ * Validates the wire mapping between OpenCode SSE events and cnk AgentEvent.
+ *
+ * Real event shapes captured 2026-05-06 via raw SSE probe against
+ * createOpencodeServer + opencode/hy3-preview-free.
+ */
+
+import { describe, expect, it } from 'vitest'
+import { translateEvent } from '../src/adapters/opencode.js'
+
+const SID = 'ses_xyz'
+
+function freshSeen(): Set<string> {
+  return new Set<string>()
+}
+
+describe('translateEvent (opencode)', () => {
+  it('drops events from other sessions', () => {
+    const out = translateEvent(
+      { type: 'message.part.updated', properties: { sessionID: 'ses_other', part: { type: 'text', text: 'hi' } } },
+      SID,
+      freshSeen(),
+    )
+    expect(out).toEqual([])
+  })
+
+  it('reasoning part → thought', () => {
+    const out = translateEvent(
+      { type: 'message.part.updated', properties: { sessionID: SID, part: { type: 'reasoning', text: 'thinking' } } },
+      SID,
+      freshSeen(),
+    )
+    expect(out).toEqual([{ type: 'thought', text: 'thinking' }])
+  })
+
+  it('text part → message', () => {
+    const out = translateEvent(
+      { type: 'message.part.updated', properties: { sessionID: SID, part: { type: 'text', text: 'hello' } } },
+      SID,
+      freshSeen(),
+    )
+    expect(out).toEqual([{ type: 'message', text: 'hello' }])
+  })
+
+  it('tool part status=pending → dropped (input not yet populated)', () => {
+    const out = translateEvent(
+      {
+        type: 'message.part.updated',
+        properties: {
+          sessionID: SID,
+          part: {
+            type: 'tool',
+            tool: 'write',
+            callID: 'cc-1',
+            state: { status: 'pending', input: {}, raw: '' },
+          },
+        },
+      },
+      SID,
+      freshSeen(),
+    )
+    expect(out).toEqual([])
+  })
+
+  it('tool part status=running → tool_call with state.input (NOT part.input)', () => {
+    const seen = freshSeen()
+    const out = translateEvent(
+      {
+        type: 'message.part.updated',
+        properties: {
+          sessionID: SID,
+          part: {
+            type: 'tool',
+            tool: 'write',
+            callID: 'cc-2',
+            // The bug: previous adapter read part.input, which is undefined.
+            // The real input lives at part.state.input.
+            state: {
+              status: 'running',
+              input: { filePath: '/tmp/raw.txt', content: 'hello-raw' },
+              raw: '',
+            },
+          },
+        },
+      },
+      SID,
+      seen,
+    )
+    expect(out).toEqual([
+      {
+        type: 'tool_call',
+        name: 'write',
+        args: { filePath: '/tmp/raw.txt', content: 'hello-raw' },
+        callId: 'cc-2',
+      },
+    ])
+    expect(seen.has('cc-2')).toBe(true)
+  })
+
+  it('tool part status=completed first sighting → tool_call + tool_result', () => {
+    const seen = freshSeen()
+    const evt = {
+      type: 'message.part.updated',
+      properties: {
+        sessionID: SID,
+        part: {
+          type: 'tool',
+          tool: 'write',
+          callID: 'cc-3',
+          state: {
+            status: 'completed',
+            input: { filePath: '/tmp/x', content: 'hi' },
+            output: 'Wrote file successfully.',
+            metadata: { exists: false },
+          },
+        },
+      },
+    }
+    const out = translateEvent(evt, SID, seen)
+    expect(out).toHaveLength(2)
+    expect(out[0]).toEqual({
+      type: 'tool_call',
+      name: 'write',
+      args: { filePath: '/tmp/x', content: 'hi' },
+      callId: 'cc-3',
+    })
+    expect(out[1]).toEqual({
+      type: 'tool_result',
+      callId: 'cc-3',
+      result: 'Wrote file successfully.',
+    })
+  })
+
+  it('tool dedup: running then completed → tool_call once, tool_result once', () => {
+    const seen = freshSeen()
+    const callID = 'cc-4'
+    const baseInput = { filePath: '/tmp/y', content: 'hey' }
+
+    const runningOut = translateEvent(
+      {
+        type: 'message.part.updated',
+        properties: {
+          sessionID: SID,
+          part: {
+            type: 'tool',
+            tool: 'write',
+            callID,
+            state: { status: 'running', input: baseInput, raw: '' },
+          },
+        },
+      },
+      SID,
+      seen,
+    )
+    expect(runningOut).toEqual([
+      { type: 'tool_call', name: 'write', args: baseInput, callId: callID },
+    ])
+
+    const completedOut = translateEvent(
+      {
+        type: 'message.part.updated',
+        properties: {
+          sessionID: SID,
+          part: {
+            type: 'tool',
+            tool: 'write',
+            callID,
+            state: {
+              status: 'completed',
+              input: baseInput,
+              output: 'ok',
+            },
+          },
+        },
+      },
+      SID,
+      seen,
+    )
+    expect(completedOut).toEqual([
+      { type: 'tool_result', callId: callID, result: 'ok' },
+    ])
+  })
+
+  it('message.updated with token stats → usage', () => {
+    const out = translateEvent(
+      {
+        type: 'message.updated',
+        properties: { sessionID: SID, message: { tokens: { input: 100, output: 50, cached: 20 } } },
+      },
+      SID,
+      freshSeen(),
+    )
+    expect(out).toEqual([
+      { type: 'usage', inputTokens: 100, outputTokens: 50, cachedTokens: 20 },
+    ])
+  })
+
+  it('message.updated without tokens → dropped', () => {
+    const out = translateEvent(
+      { type: 'message.updated', properties: { sessionID: SID, message: {} } },
+      SID,
+      freshSeen(),
+    )
+    expect(out).toEqual([])
+  })
+
+  it('session.idle → done', () => {
+    const out = translateEvent(
+      { type: 'session.idle', properties: { sessionID: SID } },
+      SID,
+      freshSeen(),
+    )
+    expect(out).toEqual([{ type: 'done', summary: '' }])
+  })
+
+  it('session.error data.message → error', () => {
+    const out = translateEvent(
+      {
+        type: 'session.error',
+        properties: { sessionID: SID, error: { name: 'ProviderAuth', data: { message: 'no api key' } } },
+      },
+      SID,
+      freshSeen(),
+    )
+    expect(out).toEqual([
+      { type: 'error', kind: 'unknown', message: 'no api key', retryable: false },
+    ])
+  })
+
+  it('session.error fallback to .message when no data.message', () => {
+    const out = translateEvent(
+      {
+        type: 'session.error',
+        properties: { sessionID: SID, error: { message: 'plain' } },
+      },
+      SID,
+      freshSeen(),
+    )
+    expect(out[0]).toMatchObject({ type: 'error', message: 'plain' })
+  })
+
+  it('unknown event type → dropped', () => {
+    const out = translateEvent({ type: 'storage.write', properties: {} }, SID, freshSeen())
+    expect(out).toEqual([])
+  })
+})

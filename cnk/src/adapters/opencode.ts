@@ -21,15 +21,22 @@
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent } from '../adapter.js'
 
 // CI-allow-literal — adapter must pass provider/model strings to the SDK directly.
-const DEFAULT_MODEL = 'anthropic/claude-sonnet-4-6' // CI-allow-literal
+// Default = opencode/hy3-preview-free: the only model that works out of the box
+// for users with only the zen-bundled `~/.local/share/opencode/auth.json` (no
+// payment method, no provider keys). anthropic/claude-* requires either a paid
+// zen plan OR a direct anthropic key via `opencode auth login`. Override via
+// args.model (or CNK_LIVE_OPENCODE_MODEL in the live test) for paid models.
+const DEFAULT_MODEL = 'opencode/hy3-preview-free' // CI-allow-literal
 
 // CI-allow-literal
+// Free zen-tier models first (no billing required), then paid-tier examples.
 const DEFAULT_SUPPORTED_MODELS = [
-  'anthropic/claude-sonnet-4-6', // CI-allow-literal
-  'anthropic/claude-haiku-4-5',  // CI-allow-literal
-  'anthropic/claude-opus-4-5',   // CI-allow-literal
-  'openai/gpt-4.1',              // CI-allow-literal
-  'opencode/opencode-zen',       // CI-allow-literal
+  'opencode/hy3-preview-free',     // CI-allow-literal — free zen tier
+  'opencode/minimax-m2.5-free',    // CI-allow-literal — free zen tier
+  'anthropic/claude-sonnet-4-6',   // CI-allow-literal — paid zen / direct key
+  'anthropic/claude-haiku-4-5',    // CI-allow-literal — paid zen / direct key
+  'anthropic/claude-opus-4-5',     // CI-allow-literal — paid zen / direct key
+  'openai/gpt-4.1',                // CI-allow-literal — direct key
 ] as const
 
 export class OpencodeAgentAdapter implements AgentAdapter {
@@ -69,6 +76,12 @@ export class OpencodeAgentAdapter implements AgentAdapter {
     // Tracks whether a terminal event (done/error) has been yielded so the
     // outer catch block doesn't emit a duplicate on throw-after-terminal.
     let yieldedTerminal = false
+
+    // Tracks tool callIDs we've already emitted a `tool_call` for. OpenCode
+    // sends three message.part.updated events per tool (status pending → running
+    // → completed); we emit `tool_call` once on first running/completed sighting,
+    // and `tool_result` on completed.
+    const seenCallIds = new Set<string>()
 
     // server is declared outside the try so finally can always close it.
     let server: { url: string; close(): void } | null = null
@@ -167,12 +180,13 @@ export class OpencodeAgentAdapter implements AgentAdapter {
           break
         }
 
-        const out = translateEvent(cur.value, sid)
-        if (out) {
+        const outEvents = translateEvent(cur.value, sid, seenCallIds)
+        for (const out of outEvents) {
           yieldedTerminal = out.type === 'done' || out.type === 'error'
           yield out
           if (yieldedTerminal) break
         }
+        if (yieldedTerminal) break
 
         // Advance iterator — catch connection-close errors from server shutdown.
         try {
@@ -232,48 +246,82 @@ export class OpencodeAgentAdapter implements AgentAdapter {
 }
 
 /**
- * Translate a raw OpenCode SSE event into an AgentEvent.
+ * Translate a raw OpenCode SSE event into zero, one, or two AgentEvents.
  * Events for other sessions are filtered out (sessionID mismatch).
- * Returns null for unknown / uninteresting event types.
+ *
+ * Tool parts: OpenCode emits three message.part.updated events per tool —
+ * status pending (empty input) → running (full input) → completed (output).
+ * We skip pending, emit `tool_call` on first running/completed sighting (the
+ * `seenCallIds` set dedupes), and emit `tool_result` on completed. Tool input
+ * lives at part.state.input (NOT part.input — that path was the original bug).
  */
-export function translateEvent(evt: any, sessionId: string): AgentEvent | null {
-  if (evt?.properties?.sessionID && evt.properties.sessionID !== sessionId) return null
+export function translateEvent(
+  evt: any,
+  sessionId: string,
+  seenCallIds: Set<string>,
+): AgentEvent[] {
+  if (evt?.properties?.sessionID && evt.properties.sessionID !== sessionId) return []
 
   switch (evt?.type) {
     case 'message.part.updated': {
       const part = evt.properties?.part
-      if (!part) return null
-      if (part.type === 'reasoning') return { type: 'thought', text: String(part.text ?? '') }
-      if (part.type === 'text') return { type: 'message', text: String(part.text ?? '') }
+      if (!part) return []
+      if (part.type === 'reasoning') return [{ type: 'thought', text: String(part.text ?? '') }]
+      if (part.type === 'text') return [{ type: 'message', text: String(part.text ?? '') }]
       if (part.type === 'tool') {
-        return {
-          type: 'tool_call',
-          name: String(part.tool ?? ''),
-          args: part.input ?? {},
-          callId: String(part.callID ?? part.id ?? ''),
+        const callId = String(part.callID ?? part.id ?? '')
+        const name = String(part.tool ?? '')
+        const state = part.state ?? {}
+        const status = state.status
+
+        // Skip pending — input is empty placeholder, running carries the args.
+        if (status === 'pending') return []
+
+        const out: AgentEvent[] = []
+
+        // Emit tool_call once on first running/completed sighting per callId.
+        if ((status === 'running' || status === 'completed') && !seenCallIds.has(callId)) {
+          seenCallIds.add(callId)
+          out.push({
+            type: 'tool_call',
+            name,
+            args: (state.input as Record<string, unknown>) ?? {},
+            callId,
+          })
         }
+
+        // Emit tool_result on completed so the protocol state-machine closes.
+        if (status === 'completed') {
+          out.push({
+            type: 'tool_result',
+            callId,
+            result: state.output ?? state.metadata ?? null,
+          })
+        }
+
+        return out
       }
-      return null
+      return []
     }
 
     case 'message.updated': {
       const tokens = evt.properties?.message?.tokens
       if (tokens && typeof tokens.input === 'number') {
-        return {
+        return [{
           type: 'usage',
           inputTokens: Number(tokens.input ?? 0),
           outputTokens: Number(tokens.output ?? 0),
           cachedTokens: Number(tokens.cached ?? 0),
-        }
+        }]
       }
-      return null
+      return []
     }
 
     case 'session.idle':
-      return { type: 'done', summary: '' }
+      return [{ type: 'done', summary: '' }]
 
     case 'session.error':
-      return {
+      return [{
         type: 'error',
         kind: 'unknown',
         // SDK error shape: { name, data: { message } } — fall back to .message
@@ -283,9 +331,9 @@ export function translateEvent(evt: any, sessionId: string): AgentEvent | null {
           'unknown error',
         ),
         retryable: false,
-      }
+      }]
 
     default:
-      return null
+      return []
   }
 }
