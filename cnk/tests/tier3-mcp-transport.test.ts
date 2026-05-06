@@ -145,7 +145,7 @@ describeIfBuilt('tier-3 stdio MCP transport', () => {
   it('dispatch with unsupported agent returns a JSON-encoded error', async () => {
     const res = await client.callTool({
       name: 'dispatch',
-      arguments: { intent: 'x', agent: 'gemini' },
+      arguments: { intent: 'x', agent: 'unsupported' },
     })
     expect(res.isError).toBe(true)
   })

@@ -89,7 +89,7 @@ describe('protocol smoke — dispatch + tail (mock adapter)', () => {
 
   it('dispatch rejects an unsupported agent', () => {
     expect(() =>
-      dispatch({ intent: 'x', agent: 'gemini' as unknown as 'mock' }),
+      dispatch({ intent: 'x', agent: 'unsupported' as unknown as 'mock' }),
     ).toThrow(/unsupported agent/i)
   })
 
