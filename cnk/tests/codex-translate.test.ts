@@ -5,71 +5,150 @@
 
 import { describe, expect, it } from 'vitest'
 import { translateThreadEvent } from '../src/adapters/codex.js'
+import type { AgentEvent } from '../src/adapter.js'
+
+/** Helper: unwrap a single-event result. */
+function single(out: AgentEvent | AgentEvent[] | null): AgentEvent | null {
+  if (out === null) return null
+  if (Array.isArray(out)) throw new Error(`Expected single event but got array of ${out.length}`)
+  return out
+}
+
+/** Helper: unwrap a two-event [tool_call, tool_result] pair. */
+function pair(out: AgentEvent | AgentEvent[] | null): [AgentEvent, AgentEvent] {
+  if (!Array.isArray(out) || out.length !== 2)
+    throw new Error(`Expected [tool_call, tool_result] pair but got ${JSON.stringify(out)}`)
+  return [out[0], out[1]]
+}
 
 describe('translateThreadEvent', () => {
   it('thread.started → thought with thread_id in text', () => {
-    const out = translateThreadEvent({ type: 'thread.started', thread_id: 'ses_abc' })
+    const out = single(translateThreadEvent({ type: 'thread.started', thread_id: 'ses_abc' }))
     expect(out).toEqual({ type: 'thought', text: '[thread ses_abc]' })
   })
 
   it('item.completed agent_message → message', () => {
-    const out = translateThreadEvent({
+    const out = single(translateThreadEvent({
       type: 'item.completed',
       item: { id: 'i1', type: 'agent_message', text: 'hello' },
-    })
+    }))
     expect(out).toEqual({ type: 'message', text: 'hello' })
   })
 
   it('item.completed reasoning → thought', () => {
-    const out = translateThreadEvent({
+    const out = single(translateThreadEvent({
       type: 'item.completed',
       item: { id: 'i2', type: 'reasoning', text: 'thinking...' },
-    })
+    }))
     expect(out).toEqual({ type: 'thought', text: 'thinking...' })
   })
 
-  it('item.completed command_execution → tool_call name=bash', () => {
-    const out = translateThreadEvent({
+  // ── command_execution ────────────────────────────────────────────────────
+
+  it('item.completed command_execution → [tool_call, tool_result] pair', () => {
+    const [tc, tr] = pair(translateThreadEvent({
       type: 'item.completed',
       item: {
         id: 'cmd-1',
         type: 'command_execution',
         command: 'echo hello',
         exit_code: 0,
+        output: 'hello\n',
         status: 'completed',
       },
-    })
-    expect(out).toEqual({
+    }))
+    expect(tc).toEqual({
       type: 'tool_call',
       name: 'bash',
       args: { command: 'echo hello', exit_code: 0, status: 'completed' },
       callId: 'cmd-1',
     })
+    expect(tr.type).toBe('tool_result')
+    expect((tr as { callId: string }).callId).toBe('cmd-1')
+    const result = (tr as { result: Record<string, unknown> }).result
+    expect(result.exit_code).toBe(0)
+    expect(result.output).toBe('hello\n')
+    expect(result.isError).toBe(false)
   })
 
-  it('item.completed file_change → tool_call name=file_change', () => {
-    const out = translateThreadEvent({
+  it('command_execution exit_code !== 0 → tool_result.result.isError = true', () => {
+    const [, tr] = pair(translateThreadEvent({
       type: 'item.completed',
       item: {
-        id: 'fc-1',
-        type: 'file_change',
-        changes: [{ path: 'src/a.ts', kind: 'update' }],
+        id: 'cmd-2',
+        type: 'command_execution',
+        command: 'false',
+        exit_code: 1,
+        output: '',
+        stderr: 'error message',
         status: 'completed',
       },
-    })
-    expect(out).toEqual({
-      type: 'tool_call',
-      name: 'file_change',
-      args: {
-        changes: [{ path: 'src/a.ts', kind: 'update' }],
-        status: 'completed',
-      },
-      callId: 'fc-1',
-    })
+    }))
+    const result = (tr as { result: Record<string, unknown> }).result
+    expect(result.isError).toBe(true)
+    expect(result.exit_code).toBe(1)
+    expect(result.stderr).toBe('error message')
   })
 
-  it('item.completed mcp_tool_call → tool_call name=<server>.<tool>', () => {
-    const out = translateThreadEvent({
+  it('command_execution tool_call and tool_result share same callId', () => {
+    const [tc, tr] = pair(translateThreadEvent({
+      type: 'item.completed',
+      item: { id: 'cmd-3', type: 'command_execution', command: 'ls', exit_code: 0, status: 'completed' },
+    }))
+    expect((tc as { callId: string }).callId).toBe('cmd-3')
+    expect((tr as { callId: string }).callId).toBe('cmd-3')
+  })
+
+  it('command_execution missing id → stable fallback callId shared by pair', () => {
+    const item = { type: 'command_execution', command: 'pwd', exit_code: 0, status: 'completed' }
+    const [tc, tr] = pair(translateThreadEvent({ type: 'item.completed', item }))
+    expect((tc as { callId: string }).callId).toBe((tr as { callId: string }).callId)
+    expect((tc as { callId: string }).callId).toMatch(/^item-[0-9a-f]+$/)
+  })
+
+  // ── file_change ──────────────────────────────────────────────────────────
+
+  it('item.completed file_change → [tool_call, tool_result] pair', () => {
+    const changes = [{ path: 'src/a.ts', kind: 'update' }]
+    const [tc, tr] = pair(translateThreadEvent({
+      type: 'item.completed',
+      item: { id: 'fc-1', type: 'file_change', changes, status: 'completed' },
+    }))
+    expect(tc).toEqual({
+      type: 'tool_call',
+      name: 'file_change',
+      args: { changes, status: 'completed' },
+      callId: 'fc-1',
+    })
+    const result = (tr as { result: Record<string, unknown> }).result
+    expect(result.status).toBe('completed')
+    expect(result.files).toEqual(changes)
+    expect(result.isError).toBe(false)
+  })
+
+  it('file_change status=failed → tool_result.result.isError = true', () => {
+    const [, tr] = pair(translateThreadEvent({
+      type: 'item.completed',
+      item: { id: 'fc-2', type: 'file_change', changes: [], status: 'failed' },
+    }))
+    const result = (tr as { result: Record<string, unknown> }).result
+    expect(result.isError).toBe(true)
+    expect(result.status).toBe('failed')
+  })
+
+  it('file_change tool_call and tool_result share same callId', () => {
+    const [tc, tr] = pair(translateThreadEvent({
+      type: 'item.completed',
+      item: { id: 'fc-3', type: 'file_change', changes: [], status: 'completed' },
+    }))
+    expect((tc as { callId: string }).callId).toBe('fc-3')
+    expect((tr as { callId: string }).callId).toBe('fc-3')
+  })
+
+  // ── mcp_tool_call ────────────────────────────────────────────────────────
+
+  it('item.completed mcp_tool_call → [tool_call, tool_result] pair', () => {
+    const [tc, tr] = pair(translateThreadEvent({
       type: 'item.completed',
       item: {
         id: 'mcp-1',
@@ -77,35 +156,130 @@ describe('translateThreadEvent', () => {
         server: 'cnk',
         tool: 'tail',
         arguments: { subagentId: 'x', since: 0 },
+        result: { events: [{ type: 'thought' }] },
+        is_error: false,
         status: 'completed',
       },
-    })
-    expect(out).toEqual({
+    }))
+    expect(tc).toEqual({
       type: 'tool_call',
       name: 'cnk.tail',
       args: { subagentId: 'x', since: 0 },
       callId: 'mcp-1',
     })
+    expect((tr as { callId: string }).callId).toBe('mcp-1')
+    const result = (tr as { result: Record<string, unknown> }).result
+    expect(result.isError).toBe(false)
   })
 
-  it('item.completed web_search → tool_call name=web_search', () => {
-    const out = translateThreadEvent({
+  it('mcp_tool_call is_error=true → tool_result.result.isError = true', () => {
+    const [, tr] = pair(translateThreadEvent({
       type: 'item.completed',
-      item: { id: 'ws-1', type: 'web_search', query: 'how to ship MVP' },
-    })
-    expect(out).toEqual({
+      item: {
+        id: 'mcp-2',
+        type: 'mcp_tool_call',
+        server: 'fs',
+        tool: 'read',
+        arguments: {},
+        result: { error: 'not found' },
+        is_error: true,
+        status: 'completed',
+      },
+    }))
+    const result = (tr as { result: Record<string, unknown> }).result
+    expect(result.isError).toBe(true)
+  })
+
+  it('mcp_tool_call tool_call and tool_result share same callId', () => {
+    const [tc, tr] = pair(translateThreadEvent({
+      type: 'item.completed',
+      item: {
+        id: 'mcp-3',
+        type: 'mcp_tool_call',
+        server: 'a',
+        tool: 'b',
+        arguments: {},
+        result: null,
+        is_error: false,
+      },
+    }))
+    expect((tc as { callId: string }).callId).toBe('mcp-3')
+    expect((tr as { callId: string }).callId).toBe('mcp-3')
+  })
+
+  // ── web_search ───────────────────────────────────────────────────────────
+
+  it('item.completed web_search → [tool_call, tool_result] pair', () => {
+    const [tc, tr] = pair(translateThreadEvent({
+      type: 'item.completed',
+      item: {
+        id: 'ws-1',
+        type: 'web_search',
+        query: 'how to ship MVP',
+        url: 'https://example.com',
+        title: 'Ship fast',
+        snippet: 'Tips for shipping MVPs quickly.',
+      },
+    }))
+    expect(tc).toEqual({
       type: 'tool_call',
       name: 'web_search',
       args: { query: 'how to ship MVP' },
       callId: 'ws-1',
     })
+    expect((tr as { callId: string }).callId).toBe('ws-1')
+    const result = (tr as { result: Record<string, unknown> }).result
+    expect(result.url).toBe('https://example.com')
+    expect(result.title).toBe('Ship fast')
+    expect(result.snippet).toBe('Tips for shipping MVPs quickly.')
+    expect(result.isError).toBe(false)
   })
 
-  it('item.completed error → error event', () => {
-    const out = translateThreadEvent({
+  it('web_search tool_call and tool_result share same callId', () => {
+    const [tc, tr] = pair(translateThreadEvent({
+      type: 'item.completed',
+      item: { id: 'ws-2', type: 'web_search', query: 'test' },
+    }))
+    expect((tc as { callId: string }).callId).toBe('ws-2')
+    expect((tr as { callId: string }).callId).toBe('ws-2')
+  })
+
+  // ── todo_list ────────────────────────────────────────────────────────────
+
+  it('item.completed todo_list → [tool_call, tool_result] pair (not dropped)', () => {
+    const todos = [{ text: 'first', completed: true }]
+    const [tc, tr] = pair(translateThreadEvent({
+      type: 'item.completed',
+      item: { id: 't1', type: 'todo_list', items: todos },
+    }))
+    expect(tc).toEqual({
+      type: 'tool_call',
+      name: 'todo_list',
+      args: { items: todos },
+      callId: 't1',
+    })
+    expect((tr as { callId: string }).callId).toBe('t1')
+    const result = (tr as { result: Record<string, unknown> }).result
+    expect(result.todos).toEqual(todos)
+    expect(result.isError).toBe(false)
+  })
+
+  it('todo_list tool_call and tool_result share same callId', () => {
+    const [tc, tr] = pair(translateThreadEvent({
+      type: 'item.completed',
+      item: { id: 't2', type: 'todo_list', items: [] },
+    }))
+    expect((tc as { callId: string }).callId).toBe('t2')
+    expect((tr as { callId: string }).callId).toBe('t2')
+  })
+
+  // ── error ────────────────────────────────────────────────────────────────
+
+  it('item.completed error → error event (single, not pair)', () => {
+    const out = single(translateThreadEvent({
       type: 'item.completed',
       item: { id: 'e1', type: 'error', message: 'something broke' },
-    })
+    }))
     expect(out).toEqual({
       type: 'error',
       kind: 'unknown',
@@ -114,20 +288,10 @@ describe('translateThreadEvent', () => {
     })
   })
 
-  it('item.completed todo_list → null (dropped)', () => {
-    const out = translateThreadEvent({
-      type: 'item.completed',
-      item: {
-        id: 't1',
-        type: 'todo_list',
-        items: [{ text: 'first', completed: true }],
-      },
-    })
-    expect(out).toBeNull()
-  })
+  // ── turn / top-level ─────────────────────────────────────────────────────
 
   it('turn.completed → usage with cached_input_tokens mapped to cachedTokens', () => {
-    const out = translateThreadEvent({
+    const out = single(translateThreadEvent({
       type: 'turn.completed',
       usage: {
         input_tokens: 1234,
@@ -135,7 +299,7 @@ describe('translateThreadEvent', () => {
         cached_input_tokens: 100,
         reasoning_output_tokens: 200,
       },
-    })
+    }))
     expect(out).toEqual({
       type: 'usage',
       inputTokens: 1234,
@@ -145,10 +309,10 @@ describe('translateThreadEvent', () => {
   })
 
   it('turn.failed → error event', () => {
-    const out = translateThreadEvent({
+    const out = single(translateThreadEvent({
       type: 'turn.failed',
       error: { message: 'turn died' },
-    })
+    }))
     expect(out).toEqual({
       type: 'error',
       kind: 'unknown',
@@ -158,7 +322,7 @@ describe('translateThreadEvent', () => {
   })
 
   it('top-level error → error event', () => {
-    const out = translateThreadEvent({ type: 'error', message: 'fatal' })
+    const out = single(translateThreadEvent({ type: 'error', message: 'fatal' }))
     expect(out).toEqual({
       type: 'error',
       kind: 'unknown',
@@ -168,24 +332,21 @@ describe('translateThreadEvent', () => {
   })
 
   it('turn.started → null (dropped)', () => {
-    const out = translateThreadEvent({ type: 'turn.started' })
-    expect(out).toBeNull()
+    expect(translateThreadEvent({ type: 'turn.started' })).toBeNull()
   })
 
   it('item.started → null (only item.completed surfaces)', () => {
-    const out = translateThreadEvent({
+    expect(translateThreadEvent({
       type: 'item.started',
       item: { id: 'x', type: 'agent_message', text: '' },
-    })
-    expect(out).toBeNull()
+    })).toBeNull()
   })
 
   it('item.updated → null (only item.completed surfaces)', () => {
-    const out = translateThreadEvent({
+    expect(translateThreadEvent({
       type: 'item.updated',
       item: { id: 'x', type: 'command_execution', command: 'echo', status: 'in_progress' },
-    })
-    expect(out).toBeNull()
+    })).toBeNull()
   })
 
   it('null / non-object input → null', () => {
