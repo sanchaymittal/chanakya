@@ -22,58 +22,58 @@ const DEFAULT_MODELS = [
 
 type GeminiChildProcess = ChildProcessByStdio<null, Readable, Readable>
 
+// Real gemini --output-format stream-json emits lowercase `type` strings and
+// snake_case keys. Verified empirically against gemini 0.38.1 on 2026-05-06.
+
 type GeminiStreamJsonEvent =
   | GeminiInitEvent
   | GeminiMessageEvent
   | GeminiToolUseEvent
   | GeminiToolResultEvent
-  | GeminiErrorEvent
   | GeminiResultEvent
 
 interface GeminiInitEvent {
-  type: 'INIT'
-  sessionId: string
-  [key: string]: unknown
+  type: 'init'
+  session_id: string
+  model?: string
+  timestamp?: string
 }
 
 interface GeminiMessageEvent {
-  type: 'MESSAGE'
+  type: 'message'
   role: 'user' | 'assistant' | 'system'
   content: string
+  delta?: boolean
+  timestamp?: string
 }
 
 interface GeminiToolUseEvent {
-  type: 'TOOL_USE'
-  toolName: string
-  toolId: string
+  type: 'tool_use'
+  tool_name: string
+  tool_id: string
   parameters: Record<string, unknown>
+  timestamp?: string
 }
 
 interface GeminiToolResultEvent {
-  type: 'TOOL_RESULT'
-  toolId: string
-  status: string
-  output: unknown
-}
-
-interface GeminiErrorEvent {
-  type: 'ERROR'
-  severity: string
-  message: string
-  code?: string
+  type: 'tool_result'
+  tool_id: string
+  status: 'success' | 'error' | string
+  output?: unknown
+  error?: { type?: string; message?: string }
+  timestamp?: string
 }
 
 interface GeminiResultEvent {
-  type: 'RESULT'
+  type: 'result'
   status: string
-  summary?: string
-  result?: string
   stats?: {
-    inputTokens?: number
-    outputTokens?: number
-    cachedTokens?: number
-    totalTokens?: number
+    total_tokens?: number
+    input_tokens?: number
+    output_tokens?: number
+    cached?: number
   }
+  timestamp?: string
 }
 
 type GeminiEventListener = (event: GeminiStreamJsonEvent) => void
@@ -136,7 +136,7 @@ class GeminiStreamJsonParser {
       return
     }
 
-    this._onEvent(parsed as GeminiStreamJsonEvent)
+    this._onEvent(parsed as unknown as GeminiStreamJsonEvent)
   }
 }
 
@@ -199,7 +199,9 @@ export class GeminiAgentAdapter implements AgentAdapter {
 
     yield { type: 'agent_init_started' }
 
-    const spawnArgs = ['--output-format', 'stream-json']
+    // --yolo enables write-capable tools (write_file, run_shell_command) in
+    // headless mode. Without it the agent loop has read-only tools only.
+    const spawnArgs = ['--output-format', 'stream-json', '--yolo']
     if (args.model) {
       spawnArgs.push('--model', args.model)
     }
@@ -292,13 +294,11 @@ export class GeminiAgentAdapter implements AgentAdapter {
       abortChild()
     })
 
+    // Buffer stderr — gemini writes non-fatal text here (e.g. "YOLO mode is
+    // enabled."). Only treat as fatal once the child exits non-zero.
     child.stderr.on('data', (chunk: Buffer | string) => {
-      if (terminalQueued) return
       const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8')
-      if (!text.trim()) return
-      stderrChunks.push(text)
-      emitError(text.trim(), { message: text })
-      abortChild()
+      if (text) stderrChunks.push(text)
     })
 
     child.stderr.on('error', (err: Error) => {
@@ -361,18 +361,22 @@ export class GeminiAgentAdapter implements AgentAdapter {
 
 /**
  * Translate one Gemini stream-json event into zero or more cnk AgentEvents.
- * Exported for unit tests.
+ * Exported for unit tests. Event shapes verified against gemini 0.38.1.
  */
 export function translateGeminiEvent(raw: unknown): AgentEvent[] {
   if (!isRecord(raw) || typeof raw.type !== 'string') return []
 
   switch (raw.type) {
-    case 'INIT':
+    case 'init':
       return []
 
-    case 'MESSAGE': {
+    case 'message': {
       const text = typeof raw.content === 'string' ? raw.content : ''
       if (!text) return []
+      // role:'user' is just the prompt echo — skip to avoid noise.
+      if (raw.role === 'user') return []
+      // delta:true chunks are streaming partials; emit each so the caller
+      // can stream. Non-delta finals are also `message` events.
       return [
         raw.role === 'assistant'
           ? { type: 'message', text }
@@ -380,9 +384,9 @@ export function translateGeminiEvent(raw: unknown): AgentEvent[] {
       ]
     }
 
-    case 'TOOL_USE': {
-      const name = typeof raw.toolName === 'string' ? raw.toolName : ''
-      const callId = typeof raw.toolId === 'string' ? raw.toolId : ''
+    case 'tool_use': {
+      const name = typeof raw.tool_name === 'string' ? raw.tool_name : ''
+      const callId = typeof raw.tool_id === 'string' ? raw.tool_id : ''
       if (!name || !callId) return []
       return [
         {
@@ -394,42 +398,49 @@ export function translateGeminiEvent(raw: unknown): AgentEvent[] {
       ]
     }
 
-    case 'TOOL_RESULT': {
-      const callId = typeof raw.toolId === 'string' ? raw.toolId : ''
+    case 'tool_result': {
+      const callId = typeof raw.tool_id === 'string' ? raw.tool_id : ''
       if (!callId) return []
+      const status = typeof raw.status === 'string' ? raw.status : ''
+      const errBlock = isRecord(raw.error) ? raw.error : null
+      // Gemini surfaces tool errors via tool_result with status='error' +
+      // error.{type,message}. There is no standalone ERROR event.
+      if (status === 'error') {
+        const message =
+          (errBlock && typeof errBlock.message === 'string'
+            ? errBlock.message
+            : '') ||
+          (typeof raw.output === 'string'
+            ? raw.output
+            : `tool ${callId} failed`)
+        return [
+          {
+            type: 'tool_result',
+            callId,
+            result: { status, output: raw.output, error: errBlock },
+          },
+          buildErrorEvent(message, errBlock ?? {}),
+        ]
+      }
       return [
         {
           type: 'tool_result',
           callId,
-          result: {
-            status: typeof raw.status === 'string' ? raw.status : '',
-            output: raw.output,
-          },
+          result: { status, output: raw.output },
         },
       ]
     }
 
-    case 'ERROR': {
-      const message = typeof raw.message === 'string' ? raw.message : 'gemini error'
-      return [buildErrorEvent(message, raw)]
-    }
-
-    case 'RESULT': {
+    case 'result': {
       const stats = isRecord(raw.stats) ? raw.stats : {}
-      const summary =
-        typeof raw.summary === 'string'
-          ? raw.summary
-          : typeof raw.result === 'string'
-            ? raw.result
-            : typeof raw.status === 'string' && raw.status !== 'success'
-              ? `status=${raw.status}`
-              : ''
+      const status = typeof raw.status === 'string' ? raw.status : ''
+      const summary = status && status !== 'success' ? `status=${status}` : ''
       return [
         {
           type: 'usage',
-          inputTokens: toTokenCount(stats.inputTokens),
-          outputTokens: toTokenCount(stats.outputTokens),
-          cachedTokens: toTokenCount(stats.cachedTokens),
+          inputTokens: toTokenCount(stats.input_tokens),
+          outputTokens: toTokenCount(stats.output_tokens),
+          cachedTokens: toTokenCount(stats.cached),
         },
         { type: 'done', summary },
       ]

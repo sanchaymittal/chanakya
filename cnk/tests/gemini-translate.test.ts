@@ -1,22 +1,27 @@
 /**
  * Pure-function tests for translateGeminiEvent — no CLI call, no spawn.
- * Validates the wire mapping between Gemini stream-json events and cnk AgentEvent.
+ * Validates the wire mapping between real Gemini stream-json events and cnk
+ * AgentEvent. Event shapes verified against gemini 0.38.1 on 2026-05-06.
  */
 
 import { describe, expect, it } from 'vitest'
 import { translateGeminiEvent } from '../src/adapters/gemini.js'
 
 describe('translateGeminiEvent', () => {
-  it('INIT → []', () => {
+  it('init → []', () => {
     expect(
-      translateGeminiEvent({ type: 'INIT', sessionId: 'session-1' }),
+      translateGeminiEvent({
+        type: 'init',
+        session_id: 'session-1',
+        model: 'auto-gemini-3',
+      }),
     ).toEqual([])
   })
 
-  it('MESSAGE → message for assistant and thought for non-assistant roles', () => {
+  it('message role:assistant → message event (delta or non-delta)', () => {
     expect(
       translateGeminiEvent({
-        type: 'MESSAGE',
+        type: 'message',
         role: 'assistant',
         content: 'hello from gemini',
       }),
@@ -24,89 +29,145 @@ describe('translateGeminiEvent', () => {
 
     expect(
       translateGeminiEvent({
-        type: 'MESSAGE',
+        type: 'message',
+        role: 'assistant',
+        content: 'streaming chunk',
+        delta: true,
+      }),
+    ).toEqual([{ type: 'message', text: 'streaming chunk' }])
+  })
+
+  it('message role:system → thought event', () => {
+    expect(
+      translateGeminiEvent({
+        type: 'message',
         role: 'system',
         content: 'internal note',
       }),
     ).toEqual([{ type: 'thought', text: 'internal note' }])
   })
 
-  it('TOOL_USE → tool_call', () => {
+  it('message role:user → [] (prompt echo, not user-facing)', () => {
     expect(
       translateGeminiEvent({
-        type: 'TOOL_USE',
-        toolName: 'bash',
-        toolId: 'tool-1',
-        parameters: { command: 'pwd' },
+        type: 'message',
+        role: 'user',
+        content: 'do the thing',
+      }),
+    ).toEqual([])
+  })
+
+  it('message with empty content → []', () => {
+    expect(
+      translateGeminiEvent({
+        type: 'message',
+        role: 'assistant',
+        content: '',
+      }),
+    ).toEqual([])
+  })
+
+  it('tool_use → tool_call (snake_case fields)', () => {
+    expect(
+      translateGeminiEvent({
+        type: 'tool_use',
+        tool_name: 'write_file',
+        tool_id: 'write_file_1778034840196_0',
+        parameters: { file_path: '/x.txt', content: 'hi' },
       }),
     ).toEqual([
       {
         type: 'tool_call',
-        name: 'bash',
-        args: { command: 'pwd' },
-        callId: 'tool-1',
+        name: 'write_file',
+        args: { file_path: '/x.txt', content: 'hi' },
+        callId: 'write_file_1778034840196_0',
       },
     ])
   })
 
-  it('TOOL_RESULT → tool_result', () => {
+  it('tool_use without tool_name → []', () => {
     expect(
       translateGeminiEvent({
-        type: 'TOOL_RESULT',
-        toolId: 'tool-1',
+        type: 'tool_use',
+        tool_id: 't-1',
+        parameters: {},
+      }),
+    ).toEqual([])
+  })
+
+  it('tool_result status:success → tool_result', () => {
+    expect(
+      translateGeminiEvent({
+        type: 'tool_result',
+        tool_id: 'write_file_1',
         status: 'success',
-        output: 'ok',
       }),
     ).toEqual([
       {
         type: 'tool_result',
-        callId: 'tool-1',
-        result: { status: 'success', output: 'ok' },
+        callId: 'write_file_1',
+        result: { status: 'success', output: undefined },
       },
     ])
   })
 
-  it('ERROR → error event', () => {
-    expect(
-      translateGeminiEvent({
-        type: 'ERROR',
-        severity: 'error',
-        message: 'fatal issue',
-      }),
-    ).toEqual([
-      {
-        type: 'error',
-        kind: 'unknown',
-        message: 'fatal issue',
-        retryable: false,
-      },
-    ])
+  it('tool_result status:error → tool_result + error event', () => {
+    const events = translateGeminiEvent({
+      type: 'tool_result',
+      tool_id: 'write_file_1',
+      status: 'error',
+      output: 'Path not in workspace',
+      error: { type: 'invalid_tool_params', message: 'Path not in workspace' },
+    })
+    expect(events).toHaveLength(2)
+    expect(events[0]).toMatchObject({ type: 'tool_result', callId: 'write_file_1' })
+    expect(events[1]).toMatchObject({
+      type: 'error',
+      message: 'Path not in workspace',
+      retryable: false,
+    })
   })
 
-  it('RESULT → usage and done', () => {
+  it('result → usage and done (snake_case stats)', () => {
     expect(
       translateGeminiEvent({
-        type: 'RESULT',
+        type: 'result',
         status: 'success',
-        summary: 'task complete',
         stats: {
-          inputTokens: 123,
-          outputTokens: 45,
-          cachedTokens: 6,
+          total_tokens: 168,
+          input_tokens: 120,
+          output_tokens: 45,
+          cached: 60,
         },
       }),
     ).toEqual([
       {
         type: 'usage',
-        inputTokens: 123,
+        inputTokens: 120,
         outputTokens: 45,
-        cachedTokens: 6,
+        cachedTokens: 60,
       },
-      {
-        type: 'done',
-        summary: 'task complete',
-      },
+      { type: 'done', summary: '' },
     ])
+  })
+
+  it('result with non-success status → done.summary reflects status', () => {
+    const events = translateGeminiEvent({
+      type: 'result',
+      status: 'failure',
+    })
+    expect(events).toHaveLength(2)
+    expect(events[1]).toEqual({ type: 'done', summary: 'status=failure' })
+  })
+
+  it('result without stats → usage with zeros', () => {
+    const events = translateGeminiEvent({ type: 'result', status: 'success' })
+    expect(events[0]).toEqual({
+      type: 'usage',
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+    })
   })
 
   it('returns [] for null', () => {
