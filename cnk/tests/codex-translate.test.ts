@@ -68,10 +68,10 @@ describe('translateThreadEvent', () => {
     const result = (tr as { result: Record<string, unknown> }).result
     expect(result.exit_code).toBe(0)
     expect(result.output).toBe('hello\n')
-    expect(result.isError).toBe(false)
+    expect((tr as { isError?: boolean }).isError).toBe(false)
   })
 
-  it('command_execution exit_code !== 0 → tool_result.result.isError = true', () => {
+  it('command_execution exit_code !== 0 → tool_result.isError = true (top-level)', () => {
     const [, tr] = pair(translateThreadEvent({
       type: 'item.completed',
       item: {
@@ -84,8 +84,8 @@ describe('translateThreadEvent', () => {
         status: 'completed',
       },
     }))
+    expect((tr as { isError?: boolean }).isError).toBe(true)
     const result = (tr as { result: Record<string, unknown> }).result
-    expect(result.isError).toBe(true)
     expect(result.exit_code).toBe(1)
     expect(result.stderr).toBe('error message')
   })
@@ -123,16 +123,16 @@ describe('translateThreadEvent', () => {
     const result = (tr as { result: Record<string, unknown> }).result
     expect(result.status).toBe('completed')
     expect(result.files).toEqual(changes)
-    expect(result.isError).toBe(false)
+    expect((tr as { isError?: boolean }).isError).toBe(false)
   })
 
-  it('file_change status=failed → tool_result.result.isError = true', () => {
+  it('file_change status=failed → tool_result.isError = true (top-level)', () => {
     const [, tr] = pair(translateThreadEvent({
       type: 'item.completed',
       item: { id: 'fc-2', type: 'file_change', changes: [], status: 'failed' },
     }))
+    expect((tr as { isError?: boolean }).isError).toBe(true)
     const result = (tr as { result: Record<string, unknown> }).result
-    expect(result.isError).toBe(true)
     expect(result.status).toBe('failed')
   })
 
@@ -168,11 +168,10 @@ describe('translateThreadEvent', () => {
       callId: 'mcp-1',
     })
     expect((tr as { callId: string }).callId).toBe('mcp-1')
-    const result = (tr as { result: Record<string, unknown> }).result
-    expect(result.isError).toBe(false)
+    expect((tr as { isError?: boolean }).isError).toBe(false)
   })
 
-  it('mcp_tool_call is_error=true → tool_result.result.isError = true', () => {
+  it('mcp_tool_call is_error=true → tool_result.isError = true (top-level)', () => {
     const [, tr] = pair(translateThreadEvent({
       type: 'item.completed',
       item: {
@@ -186,8 +185,7 @@ describe('translateThreadEvent', () => {
         status: 'completed',
       },
     }))
-    const result = (tr as { result: Record<string, unknown> }).result
-    expect(result.isError).toBe(true)
+    expect((tr as { isError?: boolean }).isError).toBe(true)
   })
 
   it('mcp_tool_call tool_call and tool_result share same callId', () => {
@@ -232,7 +230,7 @@ describe('translateThreadEvent', () => {
     expect(result.url).toBe('https://example.com')
     expect(result.title).toBe('Ship fast')
     expect(result.snippet).toBe('Tips for shipping MVPs quickly.')
-    expect(result.isError).toBe(false)
+    expect((tr as { isError?: boolean }).isError).toBe(false)
   })
 
   it('web_search tool_call and tool_result share same callId', () => {
@@ -261,7 +259,7 @@ describe('translateThreadEvent', () => {
     expect((tr as { callId: string }).callId).toBe('t1')
     const result = (tr as { result: Record<string, unknown> }).result
     expect(result.todos).toEqual(todos)
-    expect(result.isError).toBe(false)
+    expect((tr as { isError?: boolean }).isError).toBe(false)
   })
 
   it('todo_list tool_call and tool_result share same callId', () => {

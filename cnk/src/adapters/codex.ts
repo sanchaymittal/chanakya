@@ -188,13 +188,13 @@ export function translateThreadEvent(evt: unknown): AgentEvent | AgentEvent[] | 
           const resultPayload: Record<string, unknown> = {
             exit_code: item.exit_code,
             output: item.output,
-            isError: exitCode !== 0,
           }
           if (item.stderr !== undefined) resultPayload.stderr = item.stderr
           const toolResult: AgentEvent = {
             type: 'tool_result',
             callId,
             result: resultPayload,
+            isError: exitCode !== 0,
           }
           return [toolCall, toolResult]
         }
@@ -214,8 +214,8 @@ export function translateThreadEvent(evt: unknown): AgentEvent | AgentEvent[] | 
             result: {
               status,
               files: item.changes ?? [],
-              isError: status === 'failed',
             },
+            isError: status === 'failed',
           }
           return [toolCall, toolResult]
         }
@@ -231,12 +231,10 @@ export function translateThreadEvent(evt: unknown): AgentEvent | AgentEvent[] | 
           const toolResult: AgentEvent = {
             type: 'tool_result',
             callId,
-            result: {
-              ...(item.result !== null && typeof item.result === 'object'
-                ? (item.result as Record<string, unknown>)
-                : { value: item.result }),
-              isError: item.is_error === true,
-            },
+            result: item.result !== null && typeof item.result === 'object'
+              ? (item.result as Record<string, unknown>)
+              : { value: item.result },
+            isError: item.is_error === true,
           }
           return [toolCall, toolResult]
         }
@@ -256,8 +254,8 @@ export function translateThreadEvent(evt: unknown): AgentEvent | AgentEvent[] | 
               url: item.url,
               title: item.title,
               snippet: item.snippet,
-              isError: false,
             },
+            isError: false,
           }
           return [toolCall, toolResult]
         }
@@ -275,8 +273,8 @@ export function translateThreadEvent(evt: unknown): AgentEvent | AgentEvent[] | 
             callId,
             result: {
               todos: item.items ?? [],
-              isError: false,
             },
+            isError: false,
           }
           return [toolCall, toolResult]
         }
