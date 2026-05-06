@@ -1,13 +1,14 @@
 /**
- * Pure-function tests for opencode adapter's translateEvent.
- * Validates the wire mapping between OpenCode SSE events and cnk AgentEvent.
+ * Pure-function tests for opencode adapter's translateEvent and permissionGates.
+ * Validates the wire mapping between OpenCode SSE events and cnk AgentEvent,
+ * and the permissionMode → gate config mapping.
  *
  * Real event shapes captured 2026-05-06 via raw SSE probe against
  * createOpencodeServer + opencode/hy3-preview-free.
  */
 
 import { describe, expect, it } from 'vitest'
-import { translateEvent } from '../src/adapters/opencode.js'
+import { translateEvent, permissionGates } from '../src/adapters/opencode.js'
 
 const SID = 'ses_xyz'
 
@@ -243,5 +244,60 @@ describe('translateEvent (opencode)', () => {
   it('unknown event type → dropped', () => {
     const out = translateEvent({ type: 'storage.write', properties: {} }, SID, freshSeen())
     expect(out).toEqual([])
+  })
+})
+
+// ── permissionGates — permissionMode → opencode gate config ─────────────────
+
+describe('permissionGates — opencode permission gate mapping', () => {
+  it('opts unset → all gates allow (regression guard)', () => {
+    expect(permissionGates()).toEqual({
+      edit: 'allow',
+      bash: 'allow',
+      webfetch: 'allow',
+      external_directory: 'allow',
+    })
+  })
+
+  it('bypassPermissions → all gates allow', () => {
+    expect(permissionGates('bypassPermissions')).toEqual({
+      edit: 'allow',
+      bash: 'allow',
+      webfetch: 'allow',
+      external_directory: 'allow',
+    })
+  })
+
+  it('plan → edit/bash ask, webfetch/external_directory allow', () => {
+    expect(permissionGates('plan')).toEqual({
+      edit: 'ask',
+      bash: 'ask',
+      webfetch: 'allow',
+      external_directory: 'allow',
+    })
+  })
+
+  it('default → same as plan (edit/bash ask, webfetch/external_directory allow)', () => {
+    expect(permissionGates('default')).toEqual({
+      edit: 'ask',
+      bash: 'ask',
+      webfetch: 'allow',
+      external_directory: 'allow',
+    })
+  })
+
+  it('acceptEdits → edit allow, bash ask, webfetch/external_directory allow', () => {
+    expect(permissionGates('acceptEdits')).toEqual({
+      edit: 'allow',
+      bash: 'ask',
+      webfetch: 'allow',
+      external_directory: 'allow',
+    })
+  })
+
+  it('external_directory is always allow regardless of mode (macOS symlink guard)', () => {
+    for (const mode of ['default', 'plan', 'acceptEdits', 'bypassPermissions', undefined] as const) {
+      expect(permissionGates(mode).external_directory).toBe('allow')
+    }
   })
 })

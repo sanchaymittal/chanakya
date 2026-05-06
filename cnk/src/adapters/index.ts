@@ -1,10 +1,10 @@
 import type { AgentAdapter } from '../adapter.js'
 import { AntigravityAgentAdapter } from './antigravity.js'
-import { ClaudeAgentAdapter } from './claude.js'
+import { ClaudeAgentAdapter, type ClaudeAdapterOptions } from './claude.js'
 import { CodexAgentAdapter, type CodexAdapterOptions } from './codex.js'
 import { GeminiAgentAdapter } from './gemini.js'
 import { MockAdapter, type MockAdapterOptions } from './mock.js'
-import { OpencodeAgentAdapter } from './opencode.js'
+import { OpencodeAgentAdapter, type OpencodeAdapterOptions } from './opencode.js'
 
 export type AdapterName = 'antigravity' | 'claude-code' | 'codex' | 'gemini' | 'mock' | 'opencode'
 
@@ -20,6 +20,18 @@ export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
 export interface GetAdapterOptions {
   codex?: CodexAdapterOptions
   mock?: MockAdapterOptions
+  /**
+   * Permission mode forwarded to claude-code and opencode adapters.
+   * Codex ignores this field (use sandboxMode instead).
+   * Default per adapter: 'bypassPermissions' (no regression when unset).
+   */
+  permissionMode?: ClaudeAdapterOptions['permissionMode']
+  /**
+   * Sandbox mode forwarded to the codex adapter.
+   * Claude-code and opencode ignore this field (use permissionMode instead).
+   * Default: 'workspace-write' (no regression when unset).
+   */
+  sandboxMode?: CodexAdapterOptions['sandboxMode']
 }
 
 export function getAdapter(
@@ -30,15 +42,23 @@ export function getAdapter(
     case 'antigravity':
       return new AntigravityAgentAdapter()
     case 'claude-code':
-      return new ClaudeAgentAdapter()
+      return new ClaudeAgentAdapter(
+        options.permissionMode !== undefined ? { permissionMode: options.permissionMode } : {},
+      )
     case 'codex':
-      return new CodexAgentAdapter(options.codex)
+      return new CodexAgentAdapter({
+        ...options.codex,
+        // Top-level sandboxMode wins over nested codex.sandboxMode when both set.
+        ...(options.sandboxMode !== undefined ? { sandboxMode: options.sandboxMode } : {}),
+      })
     case 'gemini':
       return new GeminiAgentAdapter()
     case 'mock':
       return new MockAdapter(options.mock)
     case 'opencode':
-      return new OpencodeAgentAdapter()
+      return new OpencodeAgentAdapter(
+        options.permissionMode !== undefined ? { permissionMode: options.permissionMode } : {},
+      )
     default: {
       const _exhaustive: never = name
       throw new Error(`unknown adapter: ${String(_exhaustive)}`)

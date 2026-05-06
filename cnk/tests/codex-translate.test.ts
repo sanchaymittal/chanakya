@@ -1,10 +1,10 @@
 /**
- * Pure-function tests for translateThreadEvent — no SDK call, no spawn.
- * Validates the wire mapping between Codex ThreadEvent and cnk AgentEvent.
+ * Pure-function tests for translateThreadEvent and buildCodexStartOptions.
+ * No SDK call, no spawn.
  */
 
 import { describe, expect, it } from 'vitest'
-import { translateThreadEvent } from '../src/adapters/codex.js'
+import { translateThreadEvent, buildCodexStartOptions } from '../src/adapters/codex.js'
 import type { AgentEvent } from '../src/adapter.js'
 
 /** Helper: unwrap a single-event result. */
@@ -356,5 +356,35 @@ describe('translateThreadEvent', () => {
 
   it('unknown event type → null', () => {
     expect(translateThreadEvent({ type: 'unknown.event' })).toBeNull()
+  })
+})
+
+// ── buildCodexStartOptions — sandboxMode plumbing ───────────────────────────
+
+describe('buildCodexStartOptions — sandboxMode', () => {
+  it('opts unset → sandboxMode workspace-write (regression guard)', () => {
+    const result = buildCodexStartOptions()
+    expect(result.sandboxMode).toBe('workspace-write')
+  })
+
+  it('opts.sandboxMode=read-only → sandboxMode read-only', () => {
+    const result = buildCodexStartOptions({ sandboxMode: 'read-only' })
+    expect(result.sandboxMode).toBe('read-only')
+  })
+
+  it('opts.sandboxMode=danger-full-access → sandboxMode danger-full-access', () => {
+    const result = buildCodexStartOptions({ sandboxMode: 'danger-full-access' })
+    expect(result.sandboxMode).toBe('danger-full-access')
+  })
+
+  it('opts.sandboxMode=workspace-write → sandboxMode workspace-write', () => {
+    const result = buildCodexStartOptions({ sandboxMode: 'workspace-write' })
+    expect(result.sandboxMode).toBe('workspace-write')
+  })
+
+  it('defaults: approvalPolicy never, skipGitRepoCheck false', () => {
+    const result = buildCodexStartOptions()
+    expect(result.approvalPolicy).toBe('never')
+    expect(result.skipGitRepoCheck).toBe(false)
   })
 })

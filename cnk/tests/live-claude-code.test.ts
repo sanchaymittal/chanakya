@@ -79,6 +79,42 @@ describeIfLive('tier-2 live claude-code smoke', () => {
     expect(content).toMatch(/hello cnk/)
   }, 200_000)
 
+  it('permissionMode=plan reaches terminal (plan mode rejects / refuses writes)', async () => {
+    // Note: In plan mode the SDK prompts for approval before edits. In headless
+    // dispatch the agent may refuse the write, produce an isError tool_result,
+    // or emit a refusal message — all are acceptable terminal outcomes.
+    const planFile = join(tmpCwd, 'cnk-plan-mode-test.txt')
+    const { subagentId } = dispatch({
+      intent: `Write the exact text 'plan-test' to the absolute path ${planFile} using the Write tool.`,
+      agent: 'claude-code',
+      cwd: tmpCwd,
+      permissionMode: 'plan',
+    })
+    expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
+
+    const { events, terminalReached } = await pollUntilTerminal(subagentId, 180_000)
+    expect(terminalReached).toBe(true)
+
+    const types = events.map((e) => e.event.type)
+    expect(types).toContain('agent_init_ok')
+
+    // In plan mode the agent either:
+    // (a) writes with approval → file exists (unexpected in headless, but allowed)
+    // (b) refuses or errors → file absent, and events contain isError or message
+    const fileWritten = existsSync(planFile)
+    if (!fileWritten) {
+      // At least one of: isError tool_result, an error event, or a refusal message
+      const hasIsError = events.some(
+        (e) => e.event.type === 'tool_result' && (e.event as { isError?: boolean }).isError === true,
+      )
+      const hasError = types.some((t) => t === 'error')
+      const hasMessage = events.some(
+        (e) => e.event.type === 'message',
+      )
+      expect(hasIsError || hasError || hasMessage).toBe(true)
+    }
+  }, 200_000)
+
   it('emits paired tool_call + tool_result events with matching callId', async () => {
     const { subagentId } = dispatch({
       intent: `List files in the current directory using the Bash tool with command "ls -la". Do not write any files. Do not commit.`,

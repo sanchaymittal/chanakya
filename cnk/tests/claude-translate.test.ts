@@ -1,10 +1,10 @@
 /**
- * Pure-function tests for translateSDKMessage — no SDK call, no spawn.
- * Validates the wire mapping between claude-agent-sdk SDKMessage and cnk AgentEvent.
+ * Pure-function tests for translateSDKMessage and buildClaudeQueryOptions.
+ * No SDK call, no spawn.
  */
 
 import { describe, expect, it } from 'vitest'
-import { translateSDKMessage } from '../src/adapters/claude.js'
+import { translateSDKMessage, buildClaudeQueryOptions } from '../src/adapters/claude.js'
 
 describe('translateSDKMessage — user message / tool_result blocks', () => {
   it('single tool_result block → one cnk tool_result event', () => {
@@ -118,5 +118,52 @@ describe('translateSDKMessage — user message / tool_result blocks', () => {
       result: contentArray,
       isError: false,
     })
+  })
+})
+
+// ── buildClaudeQueryOptions — permissionMode plumbing ───────────────────────
+
+describe('buildClaudeQueryOptions — permissionMode', () => {
+  const baseArgs = { cwd: '/tmp/test', model: undefined as string | undefined }
+
+  it('opts unset → bypassPermissions + allowDangerouslySkipPermissions true (regression guard)', () => {
+    const result = buildClaudeQueryOptions({}, baseArgs)
+    expect(result.permissionMode).toBe('bypassPermissions')
+    expect(result.allowDangerouslySkipPermissions).toBe(true)
+  })
+
+  it('opts.permissionMode=bypassPermissions → allowDangerouslySkipPermissions true', () => {
+    const result = buildClaudeQueryOptions({ permissionMode: 'bypassPermissions' }, baseArgs)
+    expect(result.permissionMode).toBe('bypassPermissions')
+    expect(result.allowDangerouslySkipPermissions).toBe(true)
+  })
+
+  it('opts.permissionMode=plan → permissionMode plan, allowDangerouslySkipPermissions false', () => {
+    const result = buildClaudeQueryOptions({ permissionMode: 'plan' }, baseArgs)
+    expect(result.permissionMode).toBe('plan')
+    expect(result.allowDangerouslySkipPermissions).toBe(false)
+  })
+
+  it('opts.permissionMode=acceptEdits → permissionMode acceptEdits, allowDangerouslySkipPermissions false', () => {
+    const result = buildClaudeQueryOptions({ permissionMode: 'acceptEdits' }, baseArgs)
+    expect(result.permissionMode).toBe('acceptEdits')
+    expect(result.allowDangerouslySkipPermissions).toBe(false)
+  })
+
+  it('opts.permissionMode=default → permissionMode default, allowDangerouslySkipPermissions false', () => {
+    const result = buildClaudeQueryOptions({ permissionMode: 'default' }, baseArgs)
+    expect(result.permissionMode).toBe('default')
+    expect(result.allowDangerouslySkipPermissions).toBe(false)
+  })
+
+  it('cwd and model forwarded from args', () => {
+    const result = buildClaudeQueryOptions({}, { cwd: '/my/dir', model: 'claude-haiku-4-5-20251001' })
+    expect(result.cwd).toBe('/my/dir')
+    expect(result.model).toBe('claude-haiku-4-5-20251001')
+  })
+
+  it('model defaults to claude-sonnet-4-6 when args.model undefined', () => {
+    const result = buildClaudeQueryOptions({}, { cwd: '/tmp', model: undefined })
+    expect(result.model).toBe('claude-sonnet-4-6')
   })
 })

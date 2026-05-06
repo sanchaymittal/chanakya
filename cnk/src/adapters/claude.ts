@@ -12,6 +12,31 @@ import type {
   AgentEvent,
 } from '../adapter.js'
 
+export interface ClaudeAdapterOptions {
+  permissionMode?: 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions'
+}
+
+/**
+ * Build the options bag passed to sdk.query() (excluding abortController which
+ * is a live object). Extracted for unit tests — callers should spread the result
+ * and add `abortController` themselves.
+ */
+export function buildClaudeQueryOptions(
+  opts: ClaudeAdapterOptions,
+  args: Pick<AgentAdapterStartArgs, 'cwd' | 'model'>,
+): { cwd: string; model: string; permissionMode: NonNullable<ClaudeAdapterOptions['permissionMode']>; allowDangerouslySkipPermissions: boolean } {
+  const mode = opts.permissionMode ?? 'bypassPermissions'
+  return {
+    cwd: args.cwd,
+    model: args.model || 'claude-sonnet-4-6',
+    permissionMode: mode,
+    // Only skip permission prompts when bypassing all permissions.
+    // Other modes (plan, acceptEdits, default) must NOT set this or they get
+    // silently overridden to full-bypass.
+    allowDangerouslySkipPermissions: mode === 'bypassPermissions',
+  }
+}
+
 const DEFAULT_MODELS = [
   'claude-haiku-4-5-20251001',
   'claude-sonnet-4-6',
@@ -22,6 +47,8 @@ export class ClaudeAgentAdapter implements AgentAdapter {
   readonly name = 'claude-code' as const
 
   private _abort: AbortController | null = null
+
+  constructor(private readonly _options: ClaudeAdapterOptions = {}) {}
 
   supportedModels(): readonly string[] {
     return DEFAULT_MODELS
@@ -40,11 +67,8 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       q = sdk.query({
         prompt: args.intent,
         options: {
-          cwd: args.cwd,
-          model: args.model || 'claude-sonnet-4-6',
+          ...buildClaudeQueryOptions(this._options, args),
           abortController: ac,
-          permissionMode: 'bypassPermissions',
-          allowDangerouslySkipPermissions: true,
         },
       })
       yield { type: 'agent_init_ok' }
