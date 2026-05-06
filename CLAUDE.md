@@ -38,15 +38,10 @@ Diagnosis: `gemini -p "hi" 2>&1 | grep quota`. When quota is out:
 
 ## Skills Index
 
-All skills live in `skills/`. Load them in the relevant agent session:
-
-| Skill | Path | Purpose |
-|-------|------|---------|
-| `chanakya` | `skills/chanakya/SKILL.md` | Lean harness discipline — orchestrator delegates ALL impl to sub-agents |
-| `spawn-agent` | `skills/spawn-agent.md` | Model catalog + how to dispatch a sub-agent run |
-| `chanakya-usage` | `skills/chanakya-usage/SKILL.md` | Token burn / run cost queries |
-
-GEMINI.md uses `@./skills/...` syntax to auto-load skills into Gemini sessions.
+`chanakya` skill (lean harness discipline) is **DECOMMISSIONED**. Active product is `cnk/`.
+Dispatch via `mcp__cnk__dispatch` (programmatic) — no orchestrator wrapper, no spawn-agent catalog.
+Legacy skill files retained at `skills/{chanakya,chanakya-usage,spawn-agent.md}` for history;
+symlinks in `.claude/skills/` removed so Skill tool no longer surfaces them.
 
 ## Worker Discipline
 
