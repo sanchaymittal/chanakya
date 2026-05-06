@@ -4,8 +4,9 @@ import { ClaudeAgentAdapter } from './claude.js'
 import { CodexAgentAdapter, type CodexAdapterOptions } from './codex.js'
 import { GeminiAgentAdapter } from './gemini.js'
 import { MockAdapter, type MockAdapterOptions } from './mock.js'
+import { OpencodeAgentAdapter } from './opencode.js'
 
-export type AdapterName = 'antigravity' | 'claude-code' | 'codex' | 'gemini' | 'mock'
+export type AdapterName = 'antigravity' | 'claude-code' | 'codex' | 'gemini' | 'mock' | 'opencode'
 
 export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
   'antigravity',
@@ -13,6 +14,7 @@ export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
   'codex',
   'gemini',
   'mock',
+  'opencode',
 ]
 
 export interface GetAdapterOptions {
@@ -35,6 +37,8 @@ export function getAdapter(
       return new GeminiAgentAdapter()
     case 'mock':
       return new MockAdapter(options.mock)
+    case 'opencode':
+      return new OpencodeAgentAdapter()
     default: {
       const _exhaustive: never = name
       throw new Error(`unknown adapter: ${String(_exhaustive)}`)
