@@ -135,6 +135,28 @@ export function translateSDKMessage(msg: unknown): AgentEvent[] {
     return events
   }
 
+  if (m.type === 'user') {
+    const events: AgentEvent[] = []
+    const userMsg = m.message as Record<string, unknown> | undefined
+    const content = ((userMsg?.content ?? m.content) as unknown[]) ?? []
+    for (const block of content) {
+      if (!block || typeof block !== 'object') continue
+      const b = block as Record<string, unknown>
+      if (b.type === 'text') {
+        const text = String(b.text ?? '')
+        if (text) events.push({ type: 'message', text })
+      } else if (b.type === 'tool_result') {
+        events.push({
+          type: 'tool_result',
+          callId: String(b.tool_use_id ?? ''),
+          result: b.content,
+          isError: b.is_error === true,
+        })
+      }
+    }
+    return events
+  }
+
   if (m.type === 'result') {
     const events: AgentEvent[] = []
     const usage = m.usage as Record<string, unknown> | undefined
