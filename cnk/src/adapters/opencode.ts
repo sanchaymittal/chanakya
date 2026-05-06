@@ -80,7 +80,7 @@ export class OpencodeAgentAdapter implements AgentAdapter {
       server = await sdk.createOpencodeServer({ signal: ac.signal })
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const client: any = sdk.createOpencodeClient({ baseUrl: server.url } as any)
+      const client: any = sdk.createOpencodeClient({ baseUrl: server.url, directory: args.cwd } as any)
       this._client = client
 
       // Create a fresh session.
