@@ -74,10 +74,16 @@ async function pollUntilTerminal(
 
 describeIfLive('tier-2 live opencode smoke', () => {
   it('dispatches a real opencode turn and writes the requested file', async () => {
+    // Default model = anthropic/claude-sonnet-4-6 in the adapter, which only
+    // works if the user has an anthropic-direct key in opencode auth. For
+    // opencode-zen-only users, override via CNK_LIVE_OPENCODE_MODEL (e.g.
+    // opencode/hy3-preview-free or opencode/claude-sonnet-4-6).
+    const model = process.env.CNK_LIVE_OPENCODE_MODEL
     const { subagentId } = dispatch({
       intent: `Write the exact text 'hello cnk-oc' (no quotes, no newline padding) to the absolute path ${outputFile}. After writing, verify by reading the file back. Do not modify any other files. Do not commit. Do not create a PR.`,
       agent: 'opencode',
       cwd: tmpCwd,
+      ...(model ? { model } : {}),
     })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
 

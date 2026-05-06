@@ -77,7 +77,23 @@ export class OpencodeAgentAdapter implements AgentAdapter {
       // Boot the local HTTP server. SDK auto-picks a free port.
       // Passing ac.signal means server self-closes when cancel() aborts the
       // controller, which unblocks any pending SSE it.next() call.
-      server = await sdk.createOpencodeServer({ signal: ac.signal })
+      // Pre-allow every permission gate the server can ask for. Without these
+      // the server emits a `permission.asked` SSE event and stalls the tool
+      // call indefinitely waiting for a TUI reply that never arrives in
+      // headless cnk dispatch. external_directory matters specifically because
+      // macOS /var/folders/... resolves to /private/var/folders/... — opencode
+      // treats this as an out-of-tree path even when args.cwd is set.
+      server = await sdk.createOpencodeServer({
+        signal: ac.signal,
+        config: {
+          permission: {
+            edit: 'allow',
+            bash: 'allow',
+            webfetch: 'allow',
+            external_directory: 'allow',
+          },
+        },
+      })
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const client: any = sdk.createOpencodeClient({ baseUrl: server.url, directory: args.cwd } as any)
