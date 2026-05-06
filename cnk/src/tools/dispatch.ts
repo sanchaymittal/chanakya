@@ -17,6 +17,16 @@ export interface DispatchInput {
   agent: AdapterName
   model?: string
   cwd?: string
+  /**
+   * Permission mode forwarded to claude-code and opencode adapters.
+   * Default: 'bypassPermissions' (current hardcoded posture — no regression).
+   */
+  permissionMode?: 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions'
+  /**
+   * Sandbox mode forwarded to the codex adapter.
+   * Default: 'workspace-write' (current hardcoded posture — no regression).
+   */
+  sandboxMode?: 'read-only' | 'workspace-write' | 'danger-full-access'
   /** Test-only — forwarded to adapter factory for the mock backend. */
   _adapterOptions?: GetAdapterOptions
 }
@@ -66,7 +76,13 @@ export function dispatch(
   }
 
   const subagentId = uuidv4()
-  const adapter = getAdapter(input.agent, input._adapterOptions ?? {})
+  // Top-level permissionMode/sandboxMode win over _adapterOptions fields.
+  const adapterOpts: GetAdapterOptions = {
+    ...(input._adapterOptions ?? {}),
+    ...(input.permissionMode !== undefined ? { permissionMode: input.permissionMode } : {}),
+    ...(input.sandboxMode !== undefined ? { sandboxMode: input.sandboxMode } : {}),
+  }
+  const adapter = getAdapter(input.agent, adapterOpts)
   const ac = new AbortController()
 
   // H3: wrap registerAborter + first appendEvent together so a failure in

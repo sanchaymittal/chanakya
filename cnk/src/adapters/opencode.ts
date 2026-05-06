@@ -20,6 +20,37 @@
 
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent } from '../adapter.js'
 
+export interface OpencodeAdapterOptions {
+  permissionMode?: 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions'
+}
+
+/**
+ * Map a permissionMode to the 4-gate opencode server config.
+ *
+ * Rules (per reference_opencode_sdk_headless_permission_gates):
+ * - external_directory MUST always be 'allow' to avoid macOS /var/folders
+ *   symlink stall regardless of permissionMode.
+ * - bypassPermissions (or unset) → all 4 gates allow (current behaviour).
+ * - default / plan → edit/bash ask (approval required), webfetch/external_directory allow.
+ * - acceptEdits → edit allow, bash ask, webfetch/external_directory allow.
+ *
+ * Exported for unit tests.
+ */
+export function permissionGates(
+  mode?: 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions',
+): { edit: 'allow' | 'ask'; bash: 'allow' | 'ask'; webfetch: 'allow'; external_directory: 'allow' } {
+  switch (mode) {
+    case 'default':
+    case 'plan':
+      return { edit: 'ask', bash: 'ask', webfetch: 'allow', external_directory: 'allow' }
+    case 'acceptEdits':
+      return { edit: 'allow', bash: 'ask', webfetch: 'allow', external_directory: 'allow' }
+    case 'bypassPermissions':
+    default:
+      return { edit: 'allow', bash: 'allow', webfetch: 'allow', external_directory: 'allow' }
+  }
+}
+
 // CI-allow-literal — adapter must pass provider/model strings to the SDK directly.
 // Default = opencode/hy3-preview-free: the only model that works out of the box
 // for users with only the zen-bundled `~/.local/share/opencode/auth.json` (no
@@ -45,6 +76,8 @@ export class OpencodeAgentAdapter implements AgentAdapter {
   private _abort: AbortController | null = null
   private _client: any | null = null
   private _sessionId: string | null = null
+
+  constructor(private readonly _options: OpencodeAdapterOptions = {}) {}
 
   supportedModels(): readonly string[] {
     return DEFAULT_SUPPORTED_MODELS
@@ -99,12 +132,7 @@ export class OpencodeAgentAdapter implements AgentAdapter {
       server = await sdk.createOpencodeServer({
         signal: ac.signal,
         config: {
-          permission: {
-            edit: 'allow',
-            bash: 'allow',
-            webfetch: 'allow',
-            external_directory: 'allow',
-          },
+          permission: permissionGates(this._options.permissionMode),
         },
       })
 

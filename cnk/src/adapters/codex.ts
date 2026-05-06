@@ -45,6 +45,22 @@ export interface CodexAdapterOptions {
   skipGitRepoCheck?: boolean
 }
 
+/**
+ * Build the options passed to codex.startThread(). Extracted for unit tests.
+ * Default values mirror the previous hardcoded posture (no regression).
+ */
+export function buildCodexStartOptions(opts: CodexAdapterOptions = {}): {
+  sandboxMode: 'read-only' | 'workspace-write' | 'danger-full-access'
+  approvalPolicy: 'never' | 'on-request' | 'on-failure' | 'untrusted'
+  skipGitRepoCheck: boolean
+} {
+  return {
+    sandboxMode: opts.sandboxMode ?? 'workspace-write',
+    approvalPolicy: opts.approvalPolicy ?? 'never',
+    skipGitRepoCheck: opts.skipGitRepoCheck ?? false,
+  }
+}
+
 export class CodexAgentAdapter implements AgentAdapter {
   readonly name = 'codex' as const
 
@@ -71,12 +87,13 @@ export class CodexAgentAdapter implements AgentAdapter {
         baseUrl: this._options.baseUrl,
         codexPathOverride: this._options.codexPathOverride,
       })
+      const startOpts = buildCodexStartOptions(this._options)
       codexThread = codex.startThread({
         model: args.model,
         workingDirectory: args.cwd,
-        skipGitRepoCheck: this._options.skipGitRepoCheck ?? false,
-        sandboxMode: this._options.sandboxMode ?? 'workspace-write',
-        approvalPolicy: this._options.approvalPolicy ?? 'never',
+        skipGitRepoCheck: startOpts.skipGitRepoCheck,
+        sandboxMode: startOpts.sandboxMode,
+        approvalPolicy: startOpts.approvalPolicy,
       }) as unknown as typeof codexThread
       yield { type: 'agent_init_ok' }
     } catch (err: unknown) {

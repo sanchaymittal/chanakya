@@ -41,6 +41,16 @@ const TOOL_DEFS = [
           type: 'string',
           description: 'Working directory for the worker. Default: server cwd.',
         },
+        permissionMode: {
+          type: 'string',
+          enum: ['default', 'plan', 'acceptEdits', 'bypassPermissions'],
+          description: 'Permission mode for claude-code and opencode adapters. Default: bypassPermissions.',
+        },
+        sandboxMode: {
+          type: 'string',
+          enum: ['read-only', 'workspace-write', 'danger-full-access'],
+          description: 'Sandbox mode for the codex adapter. Default: workspace-write.',
+        },
       },
       required: ['intent', 'agent'],
     },
