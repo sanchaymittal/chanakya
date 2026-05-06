@@ -75,12 +75,20 @@ export function dispatch(
         if (evt.type === 'done' || evt.type === 'error') break
       }
     } catch (err: unknown) {
-      appendEvent(subagentId, {
-        type: 'error',
-        kind: 'unknown',
-        message: err instanceof Error ? err.message : String(err),
-        retryable: false,
-      })
+      try {
+        appendEvent(subagentId, {
+          type: 'error',
+          kind: 'unknown',
+          message: err instanceof Error ? err.message : String(err),
+          retryable: false,
+        })
+      } catch (appendErr: unknown) {
+        console.error(
+          'dispatch detached pump failed to append terminal error event',
+          err,
+          appendErr,
+        )
+      }
     } finally {
       deregisterAborter(subagentId)
     }

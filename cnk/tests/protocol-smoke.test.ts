@@ -18,6 +18,8 @@ import { _resetForTests } from '../src/subagent-store.js'
 import { MockAdapter } from '../src/adapters/mock.js'
 import type { AgentEvent } from '../src/adapter.js'
 
+const UNKNOWN_SUBAGENT_ID = '00000000-0000-4000-8000-000000000000'
+
 let tmpHome: string
 
 beforeEach(() => {
@@ -81,8 +83,8 @@ describe('protocol smoke — dispatch + tail (mock adapter)', () => {
     expect(past.events).toHaveLength(0)
   })
 
-  it('tail on unknown subagentId returns an empty result, not an error', () => {
-    const r = tail({ subagentId: 'no-such-id', since: 0 })
+  it('tail on an unknown but well-formed subagentId returns an empty result, not an error', () => {
+    const r = tail({ subagentId: UNKNOWN_SUBAGENT_ID, since: 0 })
     expect(r.events).toEqual([])
     expect(r.terminalReached).toBe(false)
   })
@@ -99,8 +101,8 @@ describe('protocol smoke — dispatch + tail (mock adapter)', () => {
 })
 
 describe('protocol smoke — cancel', () => {
-  it('cancel on unknown subagentId returns ok=false, alreadyTerminal=true', () => {
-    const r = cancel({ subagentId: 'nope' })
+  it('cancel on an unknown but well-formed subagentId returns ok=false, alreadyTerminal=true', () => {
+    const r = cancel({ subagentId: UNKNOWN_SUBAGENT_ID })
     expect(r.ok).toBe(false)
     expect(r.alreadyTerminal).toBe(true)
   })

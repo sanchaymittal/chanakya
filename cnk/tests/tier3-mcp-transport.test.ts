@@ -24,6 +24,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 const CLI_PATH = resolve(__dirname, '..', 'dist', 'cli.js')
 const HAS_BUILD = existsSync(CLI_PATH)
 const describeIfBuilt = HAS_BUILD ? describe : describe.skip
+const UNKNOWN_SUBAGENT_ID = '00000000-0000-4000-8000-000000000000'
 
 let tmpHome: string
 let client: Client
@@ -122,8 +123,8 @@ describeIfBuilt('tier-3 stdio MCP transport', () => {
     expect(types).toContain('done')
   })
 
-  it('cancel on unknown subagentId surfaces ok=false through the transport', async () => {
-    const r = (await callTool('cancel', { subagentId: 'nope' })) as {
+  it('cancel on an unknown but well-formed subagentId surfaces ok=false through the transport', async () => {
+    const r = (await callTool('cancel', { subagentId: UNKNOWN_SUBAGENT_ID })) as {
       ok: boolean
       alreadyTerminal?: boolean
     }
