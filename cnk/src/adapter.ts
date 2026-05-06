@@ -24,7 +24,7 @@ export type AgentEvent =
   | { type: 'agent_init_ok' }
   | { type: 'agent_init_failed'; reason: string }
   | { type: 'tool_call'; name: string; args: Record<string, unknown>; callId: string }
-  | { type: 'tool_result'; callId: string; result: unknown }
+  | { type: 'tool_result'; callId: string; result: unknown; isError?: boolean }
   | { type: 'message'; text: string }
   | { type: 'usage'; inputTokens: number; outputTokens: number; cachedTokens: number }
   | { type: 'done'; summary: string }

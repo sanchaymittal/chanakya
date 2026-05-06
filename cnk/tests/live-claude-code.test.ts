@@ -78,4 +78,53 @@ describeIfLive('tier-2 live claude-code smoke', () => {
     const content = readFileSync(outputFile, 'utf8')
     expect(content).toMatch(/hello cnk/)
   }, 200_000)
+
+  it('emits paired tool_call + tool_result events with matching callId', async () => {
+    const { subagentId } = dispatch({
+      intent: `List files in the current directory using the Bash tool with command "ls -la". Do not write any files. Do not commit.`,
+      agent: 'claude-code',
+      cwd: tmpCwd,
+    })
+    expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
+
+    const { events, terminalReached } = await pollUntilTerminal(subagentId)
+    expect(terminalReached).toBe(true)
+
+    const toolCalls = events
+      .filter((e) => e.event.type === 'tool_call')
+      .map((e) => e.event as { type: 'tool_call'; callId: string; name: string; args: Record<string, unknown> })
+
+    const toolResults = events
+      .filter((e) => e.event.type === 'tool_result')
+      .map((e) => e.event as { type: 'tool_result'; callId: string; result: unknown; isError?: boolean })
+
+    // At least one tool_call must be present
+    expect(toolCalls.length).toBeGreaterThanOrEqual(1)
+
+    // At least one tool_result must be present
+    expect(toolResults.length).toBeGreaterThanOrEqual(1)
+
+    // Counts roughly paired (within 1)
+    expect(Math.abs(toolCalls.length - toolResults.length)).toBeLessThanOrEqual(1)
+
+    // Each tool_result must have a callId that matches a tool_call
+    const callIds = new Set(toolCalls.map((e) => e.callId))
+    for (const tr of toolResults) {
+      expect(tr.callId).toBeTruthy()
+      expect(callIds.has(tr.callId)).toBe(true)
+    }
+
+    // tool_result.result must be non-empty
+    for (const tr of toolResults) {
+      const r = tr.result
+      if (typeof r === 'string') {
+        expect(r.length).toBeGreaterThan(0)
+      } else if (Array.isArray(r)) {
+        expect(r.length).toBeGreaterThan(0)
+      } else {
+        // result is neither string nor array — fail with context
+        expect(typeof r).toMatch(/^(string|object)$/)
+      }
+    }
+  }, 200_000)
 })
