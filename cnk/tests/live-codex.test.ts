@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import { dispatch } from '../src/tools/dispatch.js'
 import { tail } from '../src/tools/tail.js'
 import { _resetForTests } from '../src/subagent-store.js'
+import type { AgentEvent } from '../src/adapter.js'
 
 const LIVE = process.env.CNK_LIVE_SMOKE === '1'
 const HAS_AUTH =
@@ -46,6 +47,26 @@ afterEach(() => {
   delete process.env.CNK_HOME
 })
 
+/** Patterns that indicate quota exhaustion or auth failure — live tests skip on these. */
+const QUOTA_OR_AUTH_PATTERNS = [
+  /usage limit/i,
+  /upgrade to plus/i,
+  /quota/i,
+  /unauthorized/i,
+  /api key/i,
+  /authentication/i,
+]
+
+function isQuotaOrAuthError(events: ReturnType<typeof tail>['events']): string | null {
+  for (const e of events) {
+    const ev = e.event as AgentEvent
+    if (ev.type === 'error' && QUOTA_OR_AUTH_PATTERNS.some((p) => p.test(ev.message))) {
+      return ev.message
+    }
+  }
+  return null
+}
+
 async function pollUntilTerminal(
   subagentId: string,
   timeoutMs = 180_000,
@@ -76,6 +97,12 @@ describeIfLive('tier-2 live codex smoke', () => {
     const { events, terminalReached } = await pollUntilTerminal(subagentId)
     expect(terminalReached).toBe(true)
 
+    const quotaMsg = isQuotaOrAuthError(events)
+    if (quotaMsg) {
+      console.warn(`[SKIP] codex quota/auth error — live assertions skipped: ${quotaMsg}`)
+      return
+    }
+
     const types = events.map((e) => e.event.type)
     expect(types[0]).toBe('subagent_started')
     expect(types).toContain('agent_init_ok')
@@ -85,5 +112,57 @@ describeIfLive('tier-2 live codex smoke', () => {
     expect(existsSync(outputFile)).toBe(true)
     const content = readFileSync(outputFile, 'utf8')
     expect(content).toMatch(/hello cnk/)
+  }, 200_000)
+
+  it('command_execution intent emits paired tool_call + tool_result with matching callId', async () => {
+    const { subagentId } = dispatch({
+      intent: `Run the shell command: echo hello-cnk-tool-result
+Output the result and stop. Do not create any files. Do not commit.`,
+      agent: 'codex',
+      cwd: tmpCwd,
+    })
+    expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
+
+    const { events, terminalReached } = await pollUntilTerminal(subagentId)
+    expect(terminalReached).toBe(true)
+
+    const quotaMsg = isQuotaOrAuthError(events)
+    if (quotaMsg) {
+      console.warn(`[SKIP] codex quota/auth error — live assertions skipped: ${quotaMsg}`)
+      return
+    }
+
+    const agentEvents = events.map((e) => e.event as AgentEvent)
+    const toolCalls = agentEvents.filter(
+      (e): e is Extract<AgentEvent, { type: 'tool_call' }> => e.type === 'tool_call',
+    )
+    const toolResults = agentEvents.filter(
+      (e): e is Extract<AgentEvent, { type: 'tool_result' }> => e.type === 'tool_result',
+    )
+
+    // Must have at least one tool_call emitted
+    expect(toolCalls.length).toBeGreaterThanOrEqual(1)
+
+    // Must have at least one paired tool_result
+    expect(toolResults.length).toBeGreaterThanOrEqual(1)
+
+    // Every tool_result must have a matching tool_call with same callId
+    const callIds = new Set(toolCalls.map((e) => e.callId))
+    for (const tr of toolResults) {
+      expect(callIds.has(tr.callId), `tool_result callId ${tr.callId} has no matching tool_call`).toBe(true)
+    }
+
+    // Counts roughly paired: at least as many tool_results as tool_calls / 2
+    expect(toolResults.length).toBeGreaterThanOrEqual(Math.floor(toolCalls.length / 2))
+
+    // At least one tool_result result contains the expected output string
+    const bashResults = toolResults.filter((tr) => {
+      const r = tr.result as Record<string, unknown> | null
+      return typeof r?.output === 'string' && (r.output as string).includes('hello-cnk-tool-result')
+    })
+    expect(
+      bashResults.length,
+      'Expected at least one tool_result with output containing "hello-cnk-tool-result"',
+    ).toBeGreaterThanOrEqual(1)
   }, 200_000)
 })

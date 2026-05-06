@@ -8,12 +8,12 @@
  *   item.completed:
  *     agent_message    → message
  *     reasoning        → thought
- *     command_execution→ tool_call (name='bash')
- *     file_change      → tool_call (name='file_change')
- *     mcp_tool_call    → tool_call (name='<server>.<tool>')
- *     web_search       → tool_call (name='web_search')
+ *     command_execution→ tool_call (name='bash') + tool_result
+ *     file_change      → tool_call (name='file_change') + tool_result
+ *     mcp_tool_call    → tool_call (name='<server>.<tool>') + tool_result
+ *     web_search       → tool_call (name='web_search') + tool_result
+ *     todo_list        → tool_call (name='todo_list') + tool_result
  *     error            → error
- *     todo_list        → dropped
  *   turn.completed     → usage
  *   turn.failed        → error
  *   error              → error
@@ -113,8 +113,11 @@ export class CodexAgentAdapter implements AgentAdapter {
         }
         const out = translateThreadEvent(evt)
         if (!out) continue
-        yield out
-        if (out.type === 'done' || out.type === 'error') return
+        const events = Array.isArray(out) ? out : [out]
+        for (const e of events) {
+          yield e
+          if (e.type === 'done' || e.type === 'error') return
+        }
       }
       // Stream ended without explicit terminal — synthesize one so the
       // subagent-store sees a terminal event and tail.terminalReached flips.
@@ -135,10 +138,25 @@ export class CodexAgentAdapter implements AgentAdapter {
 }
 
 /**
- * Translate one Codex ThreadEvent into a single AgentEvent (or null to drop).
+ * Generate a stable fallback id when an item lacks one. Uses a simple
+ * djb2-style hash over the JSON-serialised item fields.
+ */
+function stableId(item: Record<string, unknown>): string {
+  const str = JSON.stringify(item)
+  let hash = 5381
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) + hash + str.charCodeAt(i)) | 0
+  }
+  return `item-${Math.abs(hash).toString(16)}`
+}
+
+/**
+ * Translate one Codex ThreadEvent into one or two AgentEvents (or null to
+ * drop). Each item.completed tool subtype emits a paired tool_call +
+ * tool_result so downstream consumers can correlate call → result.
  * Exported for unit tests.
  */
-export function translateThreadEvent(evt: unknown): AgentEvent | null {
+export function translateThreadEvent(evt: unknown): AgentEvent | AgentEvent[] | null {
   if (!evt || typeof evt !== 'object') return null
   const e = evt as Record<string, unknown>
 
@@ -153,8 +171,11 @@ export function translateThreadEvent(evt: unknown): AgentEvent | null {
           return { type: 'message', text: String(item.text ?? '') }
         case 'reasoning':
           return { type: 'thought', text: String(item.text ?? '') }
-        case 'command_execution':
-          return {
+
+        case 'command_execution': {
+          const callId = String(item.id ?? stableId(item))
+          const exitCode = typeof item.exit_code === 'number' ? item.exit_code : 0
+          const toolCall: AgentEvent = {
             type: 'tool_call',
             name: 'bash',
             args: {
@@ -162,29 +183,102 @@ export function translateThreadEvent(evt: unknown): AgentEvent | null {
               exit_code: item.exit_code,
               status: item.status,
             },
-            callId: String(item.id ?? ''),
+            callId,
           }
-        case 'file_change':
-          return {
+          const resultPayload: Record<string, unknown> = {
+            exit_code: item.exit_code,
+            output: item.output,
+          }
+          if (item.stderr !== undefined) resultPayload.stderr = item.stderr
+          const toolResult: AgentEvent = {
+            type: 'tool_result',
+            callId,
+            result: resultPayload,
+            isError: exitCode !== 0,
+          }
+          return [toolCall, toolResult]
+        }
+
+        case 'file_change': {
+          const callId = String(item.id ?? stableId(item))
+          const status = String(item.status ?? '')
+          const toolCall: AgentEvent = {
             type: 'tool_call',
             name: 'file_change',
-            args: { changes: item.changes ?? [], status: item.status },
-            callId: String(item.id ?? ''),
+            args: { changes: item.changes ?? [], status },
+            callId,
           }
-        case 'mcp_tool_call':
-          return {
+          const toolResult: AgentEvent = {
+            type: 'tool_result',
+            callId,
+            result: {
+              status,
+              files: item.changes ?? [],
+            },
+            isError: status === 'failed',
+          }
+          return [toolCall, toolResult]
+        }
+
+        case 'mcp_tool_call': {
+          const callId = String(item.id ?? stableId(item))
+          const toolCall: AgentEvent = {
             type: 'tool_call',
             name: `${String(item.server ?? '')}.${String(item.tool ?? '')}`,
             args: (item.arguments as Record<string, unknown>) ?? {},
-            callId: String(item.id ?? ''),
+            callId,
           }
-        case 'web_search':
-          return {
+          const toolResult: AgentEvent = {
+            type: 'tool_result',
+            callId,
+            result: item.result !== null && typeof item.result === 'object'
+              ? (item.result as Record<string, unknown>)
+              : { value: item.result },
+            isError: item.is_error === true,
+          }
+          return [toolCall, toolResult]
+        }
+
+        case 'web_search': {
+          const callId = String(item.id ?? stableId(item))
+          const toolCall: AgentEvent = {
             type: 'tool_call',
             name: 'web_search',
             args: { query: item.query },
-            callId: String(item.id ?? ''),
+            callId,
           }
+          const toolResult: AgentEvent = {
+            type: 'tool_result',
+            callId,
+            result: {
+              url: item.url,
+              title: item.title,
+              snippet: item.snippet,
+            },
+            isError: false,
+          }
+          return [toolCall, toolResult]
+        }
+
+        case 'todo_list': {
+          const callId = String(item.id ?? stableId(item))
+          const toolCall: AgentEvent = {
+            type: 'tool_call',
+            name: 'todo_list',
+            args: { items: item.items ?? [] },
+            callId,
+          }
+          const toolResult: AgentEvent = {
+            type: 'tool_result',
+            callId,
+            result: {
+              todos: item.items ?? [],
+            },
+            isError: false,
+          }
+          return [toolCall, toolResult]
+        }
+
         case 'error':
           return {
             type: 'error',
@@ -192,9 +286,7 @@ export function translateThreadEvent(evt: unknown): AgentEvent | null {
             message: String(item.message ?? ''),
             retryable: false,
           }
-        case 'todo_list':
-          // Plan updates are dropped today; chanakya logs only terminal items.
-          return null
+
         default:
           return null
       }
