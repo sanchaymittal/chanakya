@@ -60,7 +60,7 @@ async function pollUntilTerminal(
 describeIfLive('tier-2 live claude-code smoke', () => {
   it('dispatches a real claude-code turn and writes the requested file', async () => {
     const { subagentId } = dispatch({
-      intent: `Write the exact text 'hello cnk' (no quotes, no newline padding) to a file named cnk-claude-smoke.txt in the current working directory using the Write tool. Do not modify any other files. Do not commit. Do not create a PR. Then exit.`,
+      intent: `Write the exact text 'hello cnk' (no quotes, no newline padding) to the absolute path ${outputFile} using the Write tool. After writing, verify by reading the file back with the Read tool. Do not modify any other files. Do not commit. Do not create a PR.`,
       agent: 'claude-code',
       cwd: tmpCwd,
     })
