@@ -1,0 +1,138 @@
+/**
+ * Unit tests for H3 (registerAborter ordering) and H7 (single terminal event).
+ *
+ * H3: If appendEvent throws during dispatch() init, the aborter must be
+ *     deregistered — no stale entry in the aborter map.
+ *
+ * H7: Exactly one terminal event (done|error|agent_init_failed) must appear in
+ *     the JSONL regardless of whether cancel() or the adapter races to write it.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { cancel } from '../../src/tools/cancel.js'
+import { _resetTerminalEmittedForTests, dispatch } from '../../src/tools/dispatch.js'
+import * as store from '../../src/subagent-store.js'
+import type { StoredEvent } from '../../src/subagent-store.js'
+
+let tmpHome: string
+
+beforeEach(() => {
+  tmpHome = mkdtempSync(join(tmpdir(), 'cnk-h3h7-'))
+  process.env.CNK_HOME = tmpHome
+  store._resetForTests()
+  _resetTerminalEmittedForTests()
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  rmSync(tmpHome, { recursive: true, force: true })
+  delete process.env.CNK_HOME
+})
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function readJsonl(subagentId: string): StoredEvent[] {
+  const path = join(tmpHome, 'subagents', `${subagentId}.jsonl`)
+  const raw = readFileSync(path, 'utf8')
+  return raw
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as StoredEvent)
+}
+
+const TERMINAL_TYPES = new Set(['done', 'error', 'agent_init_failed'])
+
+function countTerminals(events: StoredEvent[]): number {
+  return events.filter((e) => TERMINAL_TYPES.has(e.event.type)).length
+}
+
+// ---------------------------------------------------------------------------
+// H3: aborter must not leak when first appendEvent throws
+// ---------------------------------------------------------------------------
+
+describe('H3: aborter deregistered on init appendEvent failure', () => {
+  it('H3a: appendEvent ENOSPC → deregisterAborter called, no stale aborter', () => {
+    const deregSpy = vi.spyOn(store, 'deregisterAborter')
+    vi.spyOn(store, 'appendEvent').mockImplementationOnce(() => {
+      throw new Error('ENOSPC: no space left on device, write')
+    })
+
+    expect(() => dispatch({ intent: 'test', agent: 'mock' })).toThrow('ENOSPC')
+    expect(deregSpy).toHaveBeenCalledOnce()
+  })
+
+  it('H3b: appendEvent EPERM (mkdirSync failure) → deregisterAborter called', () => {
+    const deregSpy = vi.spyOn(store, 'deregisterAborter')
+    vi.spyOn(store, 'appendEvent').mockImplementationOnce(() => {
+      const err: NodeJS.ErrnoException = new Error(
+        'EPERM: operation not permitted, mkdir',
+      )
+      err.code = 'EPERM'
+      throw err
+    })
+
+    expect(() => dispatch({ intent: 'test', agent: 'mock' })).toThrow()
+    expect(deregSpy).toHaveBeenCalledOnce()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// H7: exactly one terminal event in JSONL per subagent
+// ---------------------------------------------------------------------------
+
+describe('H7: exactly one terminal event regardless of cancel timing', () => {
+  it('H7a: cancel mid-run → exactly 1 terminal event in JSONL', async () => {
+    const { subagentId } = dispatch({
+      intent: 'test',
+      agent: 'mock',
+      // delayMs ensures the adapter is mid-stream when cancel() fires
+      _adapterOptions: { mock: { delayMs: 100 } },
+    })
+
+    // Wait until the adapter is in the middle of its first delay, then cancel
+    await new Promise((r) => setTimeout(r, 30))
+    cancel({ subagentId })
+
+    // Wait for the pump to fully unwind (abort clears timers → microtasks drain)
+    await new Promise((r) => setTimeout(r, 50))
+
+    expect(countTerminals(readJsonl(subagentId))).toBe(1)
+  })
+
+  it('H7b: natural completion → exactly 1 terminal event in JSONL', async () => {
+    const { subagentId } = dispatch({
+      intent: 'test',
+      agent: 'mock',
+      _adapterOptions: { mock: { events: [{ type: 'done', summary: 'all good' }] } },
+    })
+
+    // No cancel — let adapter run to completion
+    await new Promise((r) => setTimeout(r, 50))
+
+    expect(countTerminals(readJsonl(subagentId))).toBe(1)
+  })
+
+  it('H7c: cancel before adapter emits init → exactly 1 terminal event in JSONL', async () => {
+    const { subagentId } = dispatch({
+      intent: 'test',
+      agent: 'mock',
+      // delayMs keeps the adapter in its first wait so cancel wins the race
+      _adapterOptions: { mock: { delayMs: 100 } },
+    })
+
+    // Cancel synchronously — pump has not executed any adapter iteration yet
+    cancel({ subagentId })
+
+    // Allow pump microtasks to settle (abort signal fires synchronously,
+    // so all remaining generator steps complete before the next timer tick)
+    await new Promise((r) => setTimeout(r, 30))
+
+    expect(countTerminals(readJsonl(subagentId))).toBe(1)
+  })
+})

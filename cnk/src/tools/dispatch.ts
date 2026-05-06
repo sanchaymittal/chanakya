@@ -26,6 +26,28 @@ export interface DispatchOutput {
 }
 
 /**
+ * Module-level set of subagent IDs for which a terminal event has already been
+ * written. Prevents double-terminal when cancel() races with the adapter's own
+ * abort-path terminal event. Single-threaded JS: Set.has + Set.add is atomic.
+ */
+const _terminalEmitted = new Set<string>()
+
+/** Used by cancel.ts to check before writing its synthetic terminal. */
+export function _hasTerminalEmitted(subagentId: string): boolean {
+  return _terminalEmitted.has(subagentId)
+}
+
+/** Used by cancel.ts to claim the terminal slot before writing. */
+export function _markTerminalEmitted(subagentId: string): void {
+  _terminalEmitted.add(subagentId)
+}
+
+/** Test-only: reset terminal-emitted state between tests. */
+export function _resetTerminalEmittedForTests(): void {
+  _terminalEmitted.clear()
+}
+
+/**
  * Spawn a subagent. Returns immediately with an id. The adapter runs in a
  * detached promise; events stream into the JSONL store. Caller polls via
  * tail until terminalReached.
@@ -46,14 +68,22 @@ export function dispatch(
   const subagentId = uuidv4()
   const adapter = getAdapter(input.agent, input._adapterOptions ?? {})
   const ac = new AbortController()
-  registerAborter(subagentId, ac)
 
-  appendEvent(subagentId, {
-    type: 'subagent_started',
-    agent: input.agent,
-    model: input.model,
-    cwd: input.cwd ?? process.cwd(),
-  })
+  // H3: wrap registerAborter + first appendEvent together so a failure in
+  // appendEvent (ENOSPC, EPERM, mkdirSync failure) doesn't leave a stale
+  // aborter in the map. Deregister on any throw, then re-throw.
+  try {
+    registerAborter(subagentId, ac)
+    appendEvent(subagentId, {
+      type: 'subagent_started',
+      agent: input.agent,
+      model: input.model,
+      cwd: input.cwd ?? process.cwd(),
+    })
+  } catch (err) {
+    deregisterAborter(subagentId)
+    throw err
+  }
 
   // Detached pump. Errors are surfaced as terminal `error` events in the JSONL.
   void (async () => {
@@ -64,6 +94,21 @@ export function dispatch(
         cwd: input.cwd ?? process.cwd(),
         signal: ac.signal,
       })) {
+        if (evt.type === 'done' || evt.type === 'error' || evt.type === 'agent_init_failed') {
+          // H7: exactly one terminal per subagent — cancel() may have already written one.
+          if (!_terminalEmitted.has(subagentId)) {
+            _terminalEmitted.add(subagentId)
+            const stored = appendEvent(subagentId, evt)
+            if (onProgress) {
+              try {
+                onProgress(stored)
+              } catch {
+                // never throw out of the pump
+              }
+            }
+          }
+          break
+        }
         const stored = appendEvent(subagentId, evt)
         if (onProgress) {
           try {
@@ -72,16 +117,19 @@ export function dispatch(
             // never throw out of the pump
           }
         }
-        if (evt.type === 'done' || evt.type === 'error' || evt.type === 'agent_init_failed') break
       }
     } catch (err: unknown) {
       try {
-        appendEvent(subagentId, {
-          type: 'error',
-          kind: 'unknown',
-          message: err instanceof Error ? err.message : String(err),
-          retryable: false,
-        })
+        // H7: skip if cancel() already wrote the terminal event.
+        if (!_terminalEmitted.has(subagentId)) {
+          _terminalEmitted.add(subagentId)
+          appendEvent(subagentId, {
+            type: 'error',
+            kind: 'unknown',
+            message: err instanceof Error ? err.message : String(err),
+            retryable: false,
+          })
+        }
       } catch (appendErr: unknown) {
         console.error(
           'dispatch detached pump failed to append terminal error event',
