@@ -1,0 +1,548 @@
+/**
+ * Gemini CLI adapter — wraps the installed `gemini` binary in
+ * `--output-format stream-json` mode and translates each line-delimited event
+ * into cnk's canonical AgentEvent surface.
+ */
+
+import { spawn, type ChildProcessByStdio } from 'node:child_process'
+import type { Readable } from 'node:stream'
+import type {
+  AgentAdapter,
+  AgentAdapterStartArgs,
+  AgentErrorKind,
+  AgentEvent,
+} from '../adapter.js'
+
+const DEFAULT_MODELS = [
+  'gemini-2.5-pro',
+  'gemini-2.5-flash',
+  'gemini-3.1-pro-preview',
+  'gemini-3.1-flash',
+] as const
+
+type GeminiChildProcess = ChildProcessByStdio<null, Readable, Readable>
+
+// Real gemini --output-format stream-json emits lowercase `type` strings and
+// snake_case keys. Verified empirically against gemini 0.38.1 on 2026-05-06.
+
+type GeminiStreamJsonEvent =
+  | GeminiInitEvent
+  | GeminiMessageEvent
+  | GeminiToolUseEvent
+  | GeminiToolResultEvent
+  | GeminiResultEvent
+
+interface GeminiInitEvent {
+  type: 'init'
+  session_id: string
+  model?: string
+  timestamp?: string
+}
+
+interface GeminiMessageEvent {
+  type: 'message'
+  role: 'user' | 'assistant' | 'system'
+  content: string
+  delta?: boolean
+  timestamp?: string
+}
+
+interface GeminiToolUseEvent {
+  type: 'tool_use'
+  tool_name: string
+  tool_id: string
+  parameters: Record<string, unknown>
+  timestamp?: string
+}
+
+interface GeminiToolResultEvent {
+  type: 'tool_result'
+  tool_id: string
+  status: 'success' | 'error' | string
+  output?: unknown
+  error?: { type?: string; message?: string }
+  timestamp?: string
+}
+
+interface GeminiResultEvent {
+  type: 'result'
+  status: string
+  stats?: {
+    total_tokens?: number
+    input_tokens?: number
+    output_tokens?: number
+    cached?: number
+  }
+  timestamp?: string
+}
+
+type GeminiEventListener = (event: GeminiStreamJsonEvent) => void
+type GeminiParseErrorListener = (line: string, err: Error) => void
+
+class GeminiStreamJsonParser {
+  private _residual = ''
+  private _ended = false
+
+  constructor(
+    private readonly _onEvent: GeminiEventListener,
+    private readonly _onParseError: GeminiParseErrorListener = () => {},
+  ) {}
+
+  feed(chunk: Buffer | string): void {
+    if (this._ended) return
+    const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+    const combined = this._residual + text
+    const lines = combined.split('\n')
+    this._residual = lines.pop() ?? ''
+    for (const line of lines) {
+      this._consumeLine(line)
+    }
+  }
+
+  end(): void {
+    if (this._ended) return
+    this._ended = true
+    if (this._residual.length > 0) {
+      this._consumeLine(this._residual)
+      this._residual = ''
+    }
+  }
+
+  private _consumeLine(line: string): void {
+    const trimmed = line.trim()
+    if (!trimmed) return
+
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(trimmed)
+    } catch (err: unknown) {
+      const braceIdx = trimmed.indexOf('{')
+      if (braceIdx > 0) {
+        const tail = trimmed.slice(braceIdx)
+        try {
+          parsed = JSON.parse(tail)
+        } catch {
+          this._onParseError(trimmed, toError(err))
+          return
+        }
+      } else {
+        this._onParseError(trimmed, toError(err))
+        return
+      }
+    }
+
+    if (!isRecord(parsed) || typeof parsed.type !== 'string') {
+      this._onParseError(trimmed, new Error('event missing string `type` field'))
+      return
+    }
+
+    this._onEvent(parsed as unknown as GeminiStreamJsonEvent)
+  }
+}
+
+class AsyncQueue<T> implements AsyncIterable<T>, AsyncIterator<T> {
+  private _values: T[] = []
+  private _resolvers: Array<(result: IteratorResult<T>) => void> = []
+  private _ended = false
+
+  push(value: T): void {
+    if (this._ended) return
+    const resolve = this._resolvers.shift()
+    if (resolve) {
+      resolve({ value, done: false })
+      return
+    }
+    this._values.push(value)
+  }
+
+  end(): void {
+    if (this._ended) return
+    this._ended = true
+    for (const resolve of this._resolvers) {
+      resolve({ value: undefined as T, done: true })
+    }
+    this._resolvers = []
+  }
+
+  async next(): Promise<IteratorResult<T>> {
+    if (this._values.length > 0) {
+      const value = this._values.shift() as T
+      return { value, done: false }
+    }
+    if (this._ended) {
+      return { value: undefined as T, done: true }
+    }
+    return await new Promise<IteratorResult<T>>((resolve) => {
+      this._resolvers.push(resolve)
+    })
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<T> {
+    return this
+  }
+}
+
+export class GeminiAgentAdapter implements AgentAdapter {
+  readonly name = 'gemini' as const
+
+  private _abort: AbortController | null = null
+  private _child: GeminiChildProcess | null = null
+
+  supportedModels(): readonly string[] {
+    return DEFAULT_MODELS
+  }
+
+  async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
+    this._abort = new AbortController()
+    const ac = this._abort
+    args.signal?.addEventListener('abort', () => ac.abort(), { once: true })
+
+    yield { type: 'agent_init_started' }
+
+    // --yolo enables write-capable tools (write_file, run_shell_command) in
+    // headless mode. Without it the agent loop has read-only tools only.
+    const spawnArgs = ['--output-format', 'stream-json', '--yolo']
+    if (args.model) {
+      spawnArgs.push('--model', args.model)
+    }
+    spawnArgs.push('-p', args.intent)
+
+    let child: GeminiChildProcess
+    try {
+      child = spawn('gemini', spawnArgs, {
+        cwd: args.cwd,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      this._child = child
+    } catch (err: unknown) {
+      yield {
+        type: 'agent_init_failed',
+        reason: toErrorMessage(err),
+      }
+      return
+    }
+
+    const abortChild = () => {
+      if (child.killed) return
+      child.kill('SIGTERM')
+    }
+    ac.signal.addEventListener('abort', abortChild, { once: true })
+
+    try {
+      await waitForChildSpawn(child)
+      yield { type: 'agent_init_ok' }
+    } catch (err: unknown) {
+      this._child = null
+      yield {
+        type: 'agent_init_failed',
+        reason: toErrorMessage(err),
+      }
+      return
+    }
+
+    const queue = new AsyncQueue<AgentEvent>()
+    const stderrChunks: string[] = []
+    let terminalQueued = false
+    let sawResult = false
+
+    const emitError = (
+      message: string,
+      raw: Record<string, unknown> = {},
+    ): void => {
+      if (terminalQueued) return
+      terminalQueued = true
+      queue.push(buildErrorEvent(message, raw))
+      queue.end()
+    }
+
+    const parser = new GeminiStreamJsonParser(
+      (raw) => {
+        if (terminalQueued) return
+        const translated = translateGeminiEvent(raw)
+        for (const evt of translated) {
+          if (evt.type === 'done') {
+            sawResult = true
+            terminalQueued = true
+          } else if (evt.type === 'error') {
+            terminalQueued = true
+          }
+          queue.push(evt)
+        }
+        if (terminalQueued) {
+          queue.end()
+        }
+      },
+      (line, err) => {
+        emitError(`failed to parse gemini stream-json output: ${err.message}`, {
+          message: line,
+        })
+        abortChild()
+      },
+    )
+
+    child.stdout.on('data', (chunk: Buffer | string) => {
+      if (terminalQueued) return
+      parser.feed(chunk)
+    })
+
+    child.stdout.on('end', () => {
+      parser.end()
+    })
+
+    child.stdout.on('error', (err: Error) => {
+      emitError(`gemini stdout error: ${err.message}`)
+      abortChild()
+    })
+
+    // Buffer stderr — gemini writes non-fatal text here (e.g. "YOLO mode is
+    // enabled."). Only treat as fatal once the child exits non-zero.
+    child.stderr.on('data', (chunk: Buffer | string) => {
+      const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+      if (text) stderrChunks.push(text)
+    })
+
+    child.stderr.on('error', (err: Error) => {
+      emitError(`gemini stderr error: ${err.message}`)
+      abortChild()
+    })
+
+    child.on('error', (err: Error) => {
+      emitError(toErrorMessage(err))
+    })
+
+    void waitForChildClose(child)
+      .then(({ code, signal }) => {
+        parser.end()
+        this._child = null
+        if (terminalQueued) {
+          queue.end()
+          return
+        }
+        if (ac.signal.aborted) {
+          emitError('cancelled')
+          return
+        }
+        if (code !== 0) {
+          const message =
+            stderrChunks.join('').trim() ||
+            `gemini exited with code ${String(code)}${signal ? ` (signal ${signal})` : ''}`
+          emitError(message)
+          return
+        }
+        if (!sawResult) {
+          terminalQueued = true
+          queue.push({ type: 'done', summary: '' })
+          queue.end()
+          return
+        }
+        queue.end()
+      })
+      .catch((err: unknown) => {
+        this._child = null
+        emitError(toErrorMessage(err))
+      })
+      .finally(() => {
+        ac.signal.removeEventListener('abort', abortChild)
+      })
+
+    for await (const evt of queue) {
+      yield evt
+      if (evt.type === 'done' || evt.type === 'error') return
+    }
+  }
+
+  async cancel(): Promise<void> {
+    this._abort?.abort()
+    if (this._child && !this._child.killed) {
+      this._child.kill('SIGTERM')
+    }
+  }
+}
+
+/**
+ * Translate one Gemini stream-json event into zero or more cnk AgentEvents.
+ * Exported for unit tests. Event shapes verified against gemini 0.38.1.
+ */
+export function translateGeminiEvent(raw: unknown): AgentEvent[] {
+  if (!isRecord(raw) || typeof raw.type !== 'string') return []
+
+  switch (raw.type) {
+    case 'init':
+      return []
+
+    case 'message': {
+      const text = typeof raw.content === 'string' ? raw.content : ''
+      if (!text) return []
+      // role:'user' is just the prompt echo — skip to avoid noise.
+      if (raw.role === 'user') return []
+      // delta:true chunks are streaming partials; emit each so the caller
+      // can stream. Non-delta finals are also `message` events.
+      return [
+        raw.role === 'assistant'
+          ? { type: 'message', text }
+          : { type: 'thought', text },
+      ]
+    }
+
+    case 'tool_use': {
+      const name = typeof raw.tool_name === 'string' ? raw.tool_name : ''
+      const callId = typeof raw.tool_id === 'string' ? raw.tool_id : ''
+      if (!name || !callId) return []
+      return [
+        {
+          type: 'tool_call',
+          name,
+          args: isRecord(raw.parameters) ? raw.parameters : {},
+          callId,
+        },
+      ]
+    }
+
+    case 'tool_result': {
+      const callId = typeof raw.tool_id === 'string' ? raw.tool_id : ''
+      if (!callId) return []
+      const status = typeof raw.status === 'string' ? raw.status : ''
+      const errBlock = isRecord(raw.error) ? raw.error : null
+      // Gemini surfaces tool errors via tool_result with status='error' +
+      // error.{type,message}. There is no standalone ERROR event.
+      if (status === 'error') {
+        const message =
+          (errBlock && typeof errBlock.message === 'string'
+            ? errBlock.message
+            : '') ||
+          (typeof raw.output === 'string'
+            ? raw.output
+            : `tool ${callId} failed`)
+        return [
+          {
+            type: 'tool_result',
+            callId,
+            result: { status, output: raw.output, error: errBlock },
+          },
+          buildErrorEvent(message, errBlock ?? {}),
+        ]
+      }
+      return [
+        {
+          type: 'tool_result',
+          callId,
+          result: { status, output: raw.output },
+        },
+      ]
+    }
+
+    case 'result': {
+      const stats = isRecord(raw.stats) ? raw.stats : {}
+      const status = typeof raw.status === 'string' ? raw.status : ''
+      const summary = status && status !== 'success' ? `status=${status}` : ''
+      return [
+        {
+          type: 'usage',
+          inputTokens: toTokenCount(stats.input_tokens),
+          outputTokens: toTokenCount(stats.output_tokens),
+          cachedTokens: toTokenCount(stats.cached),
+        },
+        { type: 'done', summary },
+      ]
+    }
+
+    default:
+      return []
+  }
+}
+
+function waitForChildSpawn(child: GeminiChildProcess): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const onSpawn = () => {
+      cleanup()
+      resolve()
+    }
+    const onError = (err: Error) => {
+      cleanup()
+      reject(err)
+    }
+    const cleanup = () => {
+      child.off('spawn', onSpawn)
+      child.off('error', onError)
+    }
+    child.once('spawn', onSpawn)
+    child.once('error', onError)
+  })
+}
+
+function waitForChildClose(
+  child: GeminiChildProcess,
+): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
+  return new Promise((resolve) => {
+    child.once('close', (code, signal) => resolve({ code, signal }))
+  })
+}
+
+function classifyGeminiError(
+  raw: Record<string, unknown>,
+  message: string,
+): { kind: AgentErrorKind; retryable: boolean; retryAfterMs?: number } {
+  const code = typeof raw.code === 'string' ? raw.code.toLowerCase() : ''
+  const normalizedMessage = message.toLowerCase()
+
+  if (
+    code.includes('rate') ||
+    code.includes('quota') ||
+    code.includes('resource_exhausted') ||
+    normalizedMessage.includes('rate limit') ||
+    normalizedMessage.includes('quota')
+  ) {
+    return { kind: 'rate_limit', retryable: true, retryAfterMs: 60_000 }
+  }
+
+  if (
+    code.includes('auth') ||
+    code.includes('permission') ||
+    code.includes('unauth') ||
+    normalizedMessage.includes('authentication') ||
+    normalizedMessage.includes('unauthorized') ||
+    normalizedMessage.includes('permission denied')
+  ) {
+    return { kind: 'auth', retryable: false }
+  }
+
+  return { kind: 'unknown', retryable: false }
+}
+
+function buildErrorEvent(
+  message: string,
+  raw: Record<string, unknown> = {},
+): Extract<AgentEvent, { type: 'error' }> {
+  const classified = classifyGeminiError(raw, message)
+  if (classified.retryAfterMs !== undefined) {
+    return {
+      type: 'error',
+      kind: classified.kind,
+      message,
+      retryable: classified.retryable,
+      retryAfterMs: classified.retryAfterMs,
+    }
+  }
+  return {
+    type: 'error',
+    kind: classified.kind,
+    message,
+    retryable: classified.retryable,
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function toTokenCount(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+function toError(err: unknown): Error {
+  return err instanceof Error ? err : new Error(String(err))
+}
+
+function toErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
