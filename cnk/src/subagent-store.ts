@@ -28,7 +28,7 @@ export interface StoredEvent {
   event: StoredPayload
 }
 
-const TERMINAL_TYPES = new Set(['done', 'error'])
+const TERMINAL_TYPES = new Set(['done', 'error', 'agent_init_failed'])
 const SUBAGENT_ID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const SUBAGENT_ID_PREVIEW_LIMIT = 64
@@ -62,9 +62,34 @@ function subagentPath(subagentId: string): string {
   return join(subagentDir(), `${subagentId}.jsonl`)
 }
 
+export const HOT_EVENTS_CAP = 64
+const IDLE_SWEEP_MS = 10 * 60 * 1000
+
 const _aborters = new Map<string, AbortController>()
 const _eventCounters = new Map<string, number>()
 const _hotEvents = new Map<string, StoredEvent[]>()
+const _hotLastAccess = new Map<string, number>()
+
+/** Move entry to end of Map so it's the most-recently-used. */
+function touchHot(subagentId: string): void {
+  const events = _hotEvents.get(subagentId)
+  if (events !== undefined) {
+    _hotEvents.delete(subagentId)
+    _hotEvents.set(subagentId, events)
+  }
+  _hotLastAccess.set(subagentId, Date.now())
+}
+
+/** Evict entries with no registered aborter that have been idle > IDLE_SWEEP_MS. */
+function sweepIdle(): void {
+  const now = Date.now()
+  for (const [id, lastAccess] of _hotLastAccess) {
+    if (!_aborters.has(id) && now - lastAccess > IDLE_SWEEP_MS) {
+      _hotEvents.delete(id)
+      _hotLastAccess.delete(id)
+    }
+  }
+}
 
 function readAllEvents(path: string): StoredEvent[] {
   const all: StoredEvent[] = []
@@ -81,15 +106,26 @@ function readAllEvents(path: string): StoredEvent[] {
 }
 
 function cacheEvent(subagentId: string, stored: StoredEvent): void {
+  sweepIdle()
+
   const cached = _hotEvents.get(subagentId)
   if (cached) {
     cached.push(stored)
+    touchHot(subagentId)
   } else {
+    // Evict LRU entry when at cap
+    if (_hotEvents.size >= HOT_EVENTS_CAP) {
+      const lruKey = _hotEvents.keys().next().value!
+      _hotEvents.delete(lruKey)
+      _hotLastAccess.delete(lruKey)
+    }
     _hotEvents.set(subagentId, [stored])
+    _hotLastAccess.set(subagentId, Date.now())
   }
 
   if (TERMINAL_TYPES.has(stored.event.type)) {
     _hotEvents.delete(subagentId)
+    _hotLastAccess.delete(subagentId)
   }
 }
 
@@ -139,6 +175,9 @@ export function readEventsAfter(
 ): TailResult {
   assertValidSubagentId(subagentId)
   const cached = _hotEvents.get(subagentId)
+  if (cached) {
+    touchHot(subagentId)
+  }
   let all = cached
   if (!all) {
     const path = subagentPath(subagentId)
@@ -169,4 +208,5 @@ export function _resetForTests(): void {
   _aborters.clear()
   _eventCounters.clear()
   _hotEvents.clear()
+  _hotLastAccess.clear()
 }
