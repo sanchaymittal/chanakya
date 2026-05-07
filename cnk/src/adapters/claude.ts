@@ -94,6 +94,11 @@ export class ClaudeAgentAdapter implements AgentAdapter {
         }
         for (const evt of translateSDKMessage(msg)) {
           if (evt.type === 'usage' && evt.messageId) {
+            // SDK emits multiple `assistant` messages per turn sharing one messageId
+            // (message_start → deltas → message_stop). Only message_stop carries the
+            // final output_tokens + stop_reason. Skip non-final emits to avoid
+            // truncating output_tokens to ~0 on first-writer dedup.
+            if (!evt.stopReason) continue
             if (emittedUsageMessageIds.has(evt.messageId)) continue
             emittedUsageMessageIds.add(evt.messageId)
           }

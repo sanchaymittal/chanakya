@@ -211,6 +211,42 @@ describe('translateSDKMessage — assistant usage event', () => {
   })
 })
 
+describe('translateSDKMessage — message_start (no stop_reason) usage shape', () => {
+  it('assistant w/o stop_reason emits usage WITHOUT stopReason — dedup gate skips this', () => {
+    const msg = {
+      type: 'assistant',
+      message: {
+        id: 'msg_01start',
+        model: 'claude-sonnet-4-6',
+        stop_reason: null,
+        usage: {
+          input_tokens: 3,
+          output_tokens: 0,
+          cache_read_input_tokens: 11531,
+          cache_creation_input_tokens: 17537,
+          cache_creation: {
+            ephemeral_5m_input_tokens: 0,
+            ephemeral_1h_input_tokens: 17537,
+          },
+          service_tier: 'standard',
+        },
+        content: [],
+      },
+    }
+    const events = translateSDKMessage(msg)
+    const usage = events.filter((e) => e.type === 'usage')
+    expect(usage).toHaveLength(1)
+    expect(usage[0]).toMatchObject({
+      type: 'usage',
+      messageId: 'msg_01start',
+      outputTokens: 0,
+    })
+    // stopReason MUST be undefined for message_start so the start() loop's
+    // `if (!evt.stopReason) continue` gate skips it and waits for message_stop.
+    expect((usage[0] as { stopReason?: string }).stopReason).toBeUndefined()
+  })
+})
+
 describe('translateSDKMessage — result message no longer emits usage (dedup fix)', () => {
   it('result w/ usage emits done ONLY, no usage event', () => {
     const msg = {
