@@ -26,7 +26,22 @@ export type AgentEvent =
   | { type: 'tool_call'; name: string; args: Record<string, unknown>; callId: string }
   | { type: 'tool_result'; callId: string; result: unknown; isError?: boolean }
   | { type: 'message'; text: string }
-  | { type: 'usage'; inputTokens: number; outputTokens: number; cachedTokens: number }
+  | {
+      type: 'usage'
+      inputTokens: number
+      outputTokens: number
+      cachedTokens: number
+      cacheCreationInputTokens?: number
+      ephemeral5mInputTokens?: number
+      ephemeral1hInputTokens?: number
+      reasoningOutputTokens?: number
+      model?: string
+      messageId?: string
+      stopReason?: string
+      serviceTier?: string
+      speed?: string
+      serverToolUse?: { web_search_requests?: number; web_fetch_requests?: number }
+    }
   | { type: 'done'; summary: string }
   | { type: 'error'; kind: AgentErrorKind; message: string; retryable: boolean; retryAfterMs?: number }
 

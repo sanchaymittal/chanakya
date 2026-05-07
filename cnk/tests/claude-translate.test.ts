@@ -167,3 +167,65 @@ describe('buildClaudeQueryOptions — permissionMode', () => {
     expect(result.model).toBe('claude-sonnet-4-6')
   })
 })
+
+// ── translateSDKMessage — usage event shape (Step B) ────────────────────────
+
+describe('translateSDKMessage — assistant usage event', () => {
+  it('assistant w/ usage emits ONE usage event tagged with messageId + rich fields', () => {
+    const msg = {
+      type: 'assistant',
+      message: {
+        id: 'msg_01abc',
+        model: 'claude-sonnet-4-6',
+        stop_reason: 'end_turn',
+        usage: {
+          input_tokens: 12,
+          output_tokens: 100,
+          cache_read_input_tokens: 50_000,
+          cache_creation_input_tokens: 8000,
+          cache_creation: {
+            ephemeral_5m_input_tokens: 6000,
+            ephemeral_1h_input_tokens: 2000,
+          },
+          service_tier: 'standard',
+        },
+        content: [],
+      },
+    }
+    const events = translateSDKMessage(msg)
+    const usage = events.filter((e) => e.type === 'usage')
+    expect(usage).toHaveLength(1)
+    expect(usage[0]).toMatchObject({
+      type: 'usage',
+      messageId: 'msg_01abc',
+      model: 'claude-sonnet-4-6',
+      stopReason: 'end_turn',
+      inputTokens: 12,
+      outputTokens: 100,
+      cachedTokens: 50_000,
+      cacheCreationInputTokens: 8000,
+      ephemeral5mInputTokens: 6000,
+      ephemeral1hInputTokens: 2000,
+      serviceTier: 'standard',
+    })
+  })
+})
+
+describe('translateSDKMessage — result message no longer emits usage (dedup fix)', () => {
+  it('result w/ usage emits done ONLY, no usage event', () => {
+    const msg = {
+      type: 'result',
+      result: 'final summary text',
+      usage: {
+        input_tokens: 1,
+        output_tokens: 50,
+        cache_read_input_tokens: 100_000,
+        cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 5000 },
+      },
+    }
+    const events = translateSDKMessage(msg)
+    expect(events.filter((e) => e.type === 'usage')).toHaveLength(0)
+    expect(events.filter((e) => e.type === 'done')).toHaveLength(1)
+    expect(events[0]).toEqual({ type: 'done', summary: 'final summary text' })
+  })
+})

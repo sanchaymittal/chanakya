@@ -80,6 +80,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       return
     }
 
+    const emittedUsageMessageIds = new Set<string>()
     try {
       for await (const msg of q) {
         if (ac.signal.aborted) {
@@ -92,6 +93,10 @@ export class ClaudeAgentAdapter implements AgentAdapter {
           return
         }
         for (const evt of translateSDKMessage(msg)) {
+          if (evt.type === 'usage' && evt.messageId) {
+            if (emittedUsageMessageIds.has(evt.messageId)) continue
+            emittedUsageMessageIds.add(evt.messageId)
+          }
           yield evt
           if (evt.type === 'done' || evt.type === 'error') return
         }
@@ -132,11 +137,21 @@ export function translateSDKMessage(msg: unknown): AgentEvent[] {
 
     const usage = betaMsg.usage as Record<string, unknown> | undefined
     if (usage) {
+      const cc = (usage.cache_creation as Record<string, unknown> | undefined) ?? undefined
       events.push({
         type: 'usage',
         inputTokens: Number(usage.input_tokens ?? 0),
         outputTokens: Number(usage.output_tokens ?? 0),
         cachedTokens: Number(usage.cache_read_input_tokens ?? 0),
+        cacheCreationInputTokens: Number(usage.cache_creation_input_tokens ?? 0),
+        ephemeral5mInputTokens: cc ? Number(cc.ephemeral_5m_input_tokens ?? 0) : 0,
+        ephemeral1hInputTokens: cc ? Number(cc.ephemeral_1h_input_tokens ?? 0) : 0,
+        model: typeof betaMsg.model === 'string' ? betaMsg.model : undefined,
+        messageId: typeof betaMsg.id === 'string' ? betaMsg.id : undefined,
+        stopReason: typeof betaMsg.stop_reason === 'string' ? betaMsg.stop_reason : undefined,
+        serviceTier: typeof usage.service_tier === 'string' ? usage.service_tier : undefined,
+        speed: typeof usage.speed === 'string' ? usage.speed : undefined,
+        serverToolUse: usage.server_tool_use as { web_search_requests?: number; web_fetch_requests?: number } | undefined,
       })
     }
 
@@ -182,19 +197,11 @@ export function translateSDKMessage(msg: unknown): AgentEvent[] {
   }
 
   if (m.type === 'result') {
-    const events: AgentEvent[] = []
-    const usage = m.usage as Record<string, unknown> | undefined
-    if (usage) {
-      events.push({
-        type: 'usage',
-        inputTokens: Number(usage.input_tokens ?? 0),
-        outputTokens: Number(usage.output_tokens ?? 0),
-        cachedTokens: Number(usage.cache_read_input_tokens ?? 0),
-      })
-    }
+    // Per-turn `assistant` SDK messages already carry usage tagged with messageId.
+    // The `result` SDK message is a session-aggregate that re-reports the last turn's
+    // usage WITHOUT a messageId — emitting it would double-bill the last call. Drop it.
     const summary = String(m.result ?? '')
-    events.push({ type: 'done', summary })
-    return events
+    return [{ type: 'done', summary }]
   }
 
   if (m.type === 'auth_status') {
