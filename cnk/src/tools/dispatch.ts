@@ -52,6 +52,17 @@ export function _markTerminalEmitted(subagentId: string): void {
   _terminalEmitted.add(subagentId)
 }
 
+/**
+ * Used by cancel.ts ONLY when its appendEvent throws — rolls back the slot
+ * claim so the dispatch pump can write its own terminal. Do not call from
+ * non-rollback paths or H7 single-terminal invariant breaks.
+ */
+export function _unmarkTerminalEmittedForCancelRollback(
+  subagentId: string,
+): void {
+  _terminalEmitted.delete(subagentId)
+}
+
 /** Test-only: reset terminal-emitted state between tests. */
 export function _resetTerminalEmittedForTests(): void {
   _terminalEmitted.clear()
