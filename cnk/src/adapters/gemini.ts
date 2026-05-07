@@ -223,8 +223,7 @@ export class GeminiAgentAdapter implements AgentAdapter {
     }
 
     const abortChild = () => {
-      if (child.killed) return
-      child.kill('SIGTERM')
+      terminateChildWithGrace(child)
     }
     ac.signal.addEventListener('abort', abortChild, { once: true })
 
@@ -241,7 +240,7 @@ export class GeminiAgentAdapter implements AgentAdapter {
     }
 
     const queue = new AsyncQueue<AgentEvent>()
-    const stderrChunks: string[] = []
+    const stderrBuf = new BoundedTextBuffer(STDERR_CAP_BYTES)
     let terminalQueued = false
     let sawResult = false
 
@@ -298,7 +297,7 @@ export class GeminiAgentAdapter implements AgentAdapter {
     // enabled."). Only treat as fatal once the child exits non-zero.
     child.stderr.on('data', (chunk: Buffer | string) => {
       const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8')
-      if (text) stderrChunks.push(text)
+      stderrBuf.push(text)
     })
 
     child.stderr.on('error', (err: Error) => {
@@ -324,7 +323,7 @@ export class GeminiAgentAdapter implements AgentAdapter {
         }
         if (code !== 0) {
           const message =
-            stderrChunks.join('').trim() ||
+            stderrBuf.text().trim() ||
             `gemini exited with code ${String(code)}${signal ? ` (signal ${signal})` : ''}`
           emitError(message)
           return
@@ -353,8 +352,8 @@ export class GeminiAgentAdapter implements AgentAdapter {
 
   async cancel(): Promise<void> {
     this._abort?.abort()
-    if (this._child && !this._child.killed) {
-      this._child.kill('SIGTERM')
+    if (this._child) {
+      terminateChildWithGrace(this._child)
     }
   }
 }
@@ -403,52 +402,105 @@ export function translateGeminiEvent(raw: unknown): AgentEvent[] {
       if (!callId) return []
       const status = typeof raw.status === 'string' ? raw.status : ''
       const errBlock = isRecord(raw.error) ? raw.error : null
-      // Gemini surfaces tool errors via tool_result with status='error' +
-      // error.{type,message}. There is no standalone ERROR event.
-      if (status === 'error') {
-        const message =
-          (errBlock && typeof errBlock.message === 'string'
-            ? errBlock.message
-            : '') ||
-          (typeof raw.output === 'string'
-            ? raw.output
-            : `tool ${callId} failed`)
-        return [
-          {
-            type: 'tool_result',
-            callId,
-            result: { status, output: raw.output, error: errBlock },
-          },
-          buildErrorEvent(message, errBlock ?? {}),
-        ]
-      }
-      return [
-        {
-          type: 'tool_result',
-          callId,
-          result: { status, output: raw.output },
-        },
-      ]
+      // tool_result with status='error' is a per-call failure the model is
+      // expected to recover from. Surface it as a tool_result and let the
+      // agent loop continue; do NOT emit a session-level error event.
+      const result: Record<string, unknown> = { status, output: raw.output }
+      if (errBlock) result.error = errBlock
+      return [{ type: 'tool_result', callId, result }]
     }
 
     case 'result': {
       const stats = isRecord(raw.stats) ? raw.stats : {}
       const status = typeof raw.status === 'string' ? raw.status : ''
-      const summary = status && status !== 'success' ? `status=${status}` : ''
-      return [
-        {
-          type: 'usage',
-          inputTokens: toTokenCount(stats.input_tokens),
-          outputTokens: toTokenCount(stats.output_tokens),
-          cachedTokens: toTokenCount(stats.cached),
-        },
-        { type: 'done', summary },
-      ]
+      const usage: AgentEvent = {
+        type: 'usage',
+        inputTokens: toTokenCount(stats.input_tokens),
+        outputTokens: toTokenCount(stats.output_tokens),
+        cachedTokens: toTokenCount(stats.cached),
+      }
+      // Only status='success' is a successful terminal. Any other status
+      // (error/failure/cancelled/partial) must surface as a terminal `error`
+      // so callers can distinguish failure from success.
+      if (status && status !== 'success') {
+        return [usage, buildErrorEvent(`gemini result status=${status}`)]
+      }
+      return [usage, { type: 'done', summary: '' }]
     }
 
     default:
       return []
   }
+}
+
+const STDERR_CAP_BYTES = 1_048_576 // 1 MB
+
+/**
+ * Bounded FIFO of UTF-8 strings. push() evicts oldest chunks (and trims the
+ * head chunk if needed) to stay under capBytes. Used to bound stderr buffer
+ * for chatty children (verbose/debug builds).
+ */
+export class BoundedTextBuffer {
+  private _chunks: string[] = []
+  private _bytes = 0
+
+  constructor(private readonly _capBytes: number) {}
+
+  push(text: string): void {
+    if (!text) return
+    this._chunks.push(text)
+    this._bytes += text.length
+    while (this._bytes > this._capBytes && this._chunks.length > 0) {
+      const head = this._chunks[0] as string
+      const overflow = this._bytes - this._capBytes
+      if (head.length <= overflow) {
+        this._chunks.shift()
+        this._bytes -= head.length
+      } else {
+        this._chunks[0] = head.slice(overflow)
+        this._bytes -= overflow
+      }
+    }
+  }
+
+  text(): string {
+    return this._chunks.join('')
+  }
+
+  bytes(): number {
+    return this._bytes
+  }
+}
+
+/**
+ * Killable surface used by terminateChildWithGrace. Real ChildProcess
+ * satisfies this; tests pass a fake.
+ */
+export interface KillableChild {
+  readonly killed: boolean
+  kill(signal?: NodeJS.Signals | number): boolean
+  once(event: 'close', cb: () => void): unknown
+}
+
+const SIGKILL_GRACE_MS = 5000
+
+/**
+ * Send SIGTERM, wait `graceMs` for the child to close, then escalate to
+ * SIGKILL if still alive. No-op if the child is already killed.
+ */
+export function terminateChildWithGrace(
+  child: KillableChild,
+  graceMs: number = SIGKILL_GRACE_MS,
+): void {
+  if (child.killed) return
+  let exited = false
+  child.once('close', () => {
+    exited = true
+  })
+  child.kill('SIGTERM')
+  setTimeout(() => {
+    if (!exited && !child.killed) child.kill('SIGKILL')
+  }, graceMs)
 }
 
 function waitForChildSpawn(child: GeminiChildProcess): Promise<void> {

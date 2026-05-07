@@ -4,8 +4,12 @@
  * AgentEvent. Event shapes verified against gemini 0.38.1 on 2026-05-06.
  */
 
-import { describe, expect, it } from 'vitest'
-import { translateGeminiEvent } from '../src/adapters/gemini.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  translateGeminiEvent,
+  terminateChildWithGrace,
+  BoundedTextBuffer,
+} from '../src/adapters/gemini.js'
 
 describe('translateGeminiEvent', () => {
   it('init → []', () => {
@@ -111,7 +115,11 @@ describe('translateGeminiEvent', () => {
     ])
   })
 
-  it('tool_result status:error → tool_result + error event', () => {
+  it('tool_result status:error → tool_result only (no session-terminal error)', () => {
+    // Model must be able to recover from a failed tool call. Emitting a
+    // session-level `error` event terminates the entire run on first tool
+    // failure, which is wrong — Gemini designs tool_result(error) for
+    // model-side recovery.
     const events = translateGeminiEvent({
       type: 'tool_result',
       tool_id: 'write_file_1',
@@ -119,12 +127,15 @@ describe('translateGeminiEvent', () => {
       output: 'Path not in workspace',
       error: { type: 'invalid_tool_params', message: 'Path not in workspace' },
     })
-    expect(events).toHaveLength(2)
-    expect(events[0]).toMatchObject({ type: 'tool_result', callId: 'write_file_1' })
-    expect(events[1]).toMatchObject({
-      type: 'error',
-      message: 'Path not in workspace',
-      retryable: false,
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      type: 'tool_result',
+      callId: 'write_file_1',
+      result: {
+        status: 'error',
+        output: 'Path not in workspace',
+        error: { type: 'invalid_tool_params', message: 'Path not in workspace' },
+      },
     })
   })
 
@@ -151,13 +162,32 @@ describe('translateGeminiEvent', () => {
     ])
   })
 
-  it('result with non-success status → done.summary reflects status', () => {
+  it('result with non-success status → usage + error (terminal)', () => {
+    // status='error'/'failure'/'cancelled' must surface as a terminal `error`
+    // event so the orchestrator can distinguish failure from success. The
+    // prior behavior (done with summary='status=X') silently misclassified
+    // failures as successful completion.
     const events = translateGeminiEvent({
       type: 'result',
       status: 'failure',
     })
     expect(events).toHaveLength(2)
-    expect(events[1]).toEqual({ type: 'done', summary: 'status=failure' })
+    expect(events[0]).toMatchObject({ type: 'usage' })
+    expect(events[1]).toMatchObject({
+      type: 'error',
+      message: 'gemini result status=failure',
+      retryable: false,
+    })
+  })
+
+  it('result with status=error → usage + error (terminal)', () => {
+    const events = translateGeminiEvent({ type: 'result', status: 'error' })
+    expect(events[1]).toMatchObject({ type: 'error', retryable: false })
+  })
+
+  it('result with status=success → usage + done (no regression)', () => {
+    const events = translateGeminiEvent({ type: 'result', status: 'success' })
+    expect(events[1]).toEqual({ type: 'done', summary: '' })
   })
 
   it('result without stats → usage with zeros', () => {
@@ -176,5 +206,105 @@ describe('translateGeminiEvent', () => {
 
   it('returns [] for unknown type', () => {
     expect(translateGeminiEvent({ type: 'UNKNOWN' })).toEqual([])
+  })
+})
+
+describe('terminateChildWithGrace', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function fakeChild(opts: { ignoreSigterm: boolean }) {
+    const calls: string[] = []
+    let closed = false
+    let closeHandler: (() => void) | null = null
+    return {
+      get killed() {
+        return closed
+      },
+      kill(signal: string): boolean {
+        calls.push(signal)
+        if (signal === 'SIGKILL' || (signal === 'SIGTERM' && !opts.ignoreSigterm)) {
+          closed = true
+          if (closeHandler) {
+            const h = closeHandler
+            closeHandler = null
+            queueMicrotask(h)
+          }
+        }
+        return true
+      },
+      once(event: string, cb: () => void): void {
+        if (event === 'close') closeHandler = cb
+      },
+      _calls: calls,
+    }
+  }
+
+  it('SIGTERM only when child exits within grace', async () => {
+    const child = fakeChild({ ignoreSigterm: false })
+    terminateChildWithGrace(child as any, 5000)
+    await vi.runAllTimersAsync()
+    expect(child._calls).toEqual(['SIGTERM'])
+  })
+
+  it('escalates to SIGKILL after grace if child ignores SIGTERM', async () => {
+    const child = fakeChild({ ignoreSigterm: true })
+    terminateChildWithGrace(child as any, 5000)
+    expect(child._calls).toEqual(['SIGTERM'])
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(child._calls).toEqual(['SIGTERM'])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(child._calls).toEqual(['SIGTERM', 'SIGKILL'])
+  })
+
+  it('no-op when child already killed', () => {
+    const child = fakeChild({ ignoreSigterm: false })
+    child.kill('SIGTERM')
+    child._calls.length = 0
+    terminateChildWithGrace(child as any, 5000)
+    expect(child._calls).toEqual([])
+  })
+})
+
+describe('BoundedTextBuffer', () => {
+  it('keeps content under cap untouched', () => {
+    const buf = new BoundedTextBuffer(100)
+    buf.push('hello ')
+    buf.push('world')
+    expect(buf.text()).toBe('hello world')
+  })
+
+  it('drops oldest bytes when cap exceeded (trims head chunk)', () => {
+    const buf = new BoundedTextBuffer(10)
+    buf.push('aaaa') // 4 bytes total
+    buf.push('bbbb') // 8 bytes total
+    buf.push('cccc') // 12 -> trim head 'aaaa' by 2 -> 'aa' + 'bbbb' + 'cccc'
+    expect(buf.text()).toBe('aabbbbcccc')
+    expect(buf.bytes()).toBeLessThanOrEqual(10)
+  })
+
+  it('evicts entire chunk when overflow >= chunk size', () => {
+    const buf = new BoundedTextBuffer(8)
+    buf.push('aaaa') // 4
+    buf.push('bbbb') // 8
+    buf.push('cccccccc') // 16 -> evict aaaa (-4=12), trim bbbb by 4 → 'bbbb' becomes ''/dropped
+    expect(buf.bytes()).toBeLessThanOrEqual(8)
+    expect(buf.text().endsWith('cccccccc')).toBe(true)
+  })
+
+  it('drops a single oversize chunk down to a tail of cap bytes', () => {
+    const buf = new BoundedTextBuffer(4)
+    buf.push('xxxxxxxxxx') // 10 bytes, cap 4
+    expect(buf.text().length).toBeLessThanOrEqual(4)
+  })
+
+  it('reports total stored bytes', () => {
+    const buf = new BoundedTextBuffer(100)
+    buf.push('abc')
+    expect(buf.bytes()).toBe(3)
   })
 })
