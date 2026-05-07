@@ -80,10 +80,21 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       return
     }
 
-    const emittedUsageMessageIds = new Set<string>()
+    // SDK emits multiple `assistant` SDKMessages per turn sharing one messageId
+    // (message_start, deltas, message_stop). Only the final emit carries the full
+    // output_tokens + stop_reason. Buffer last-seen usage per messageId; flush
+    // when a new messageId arrives or on done/error. This avoids both the
+    // first-writer dedup bug (truncates output_tokens to ~0) and the strict
+    // stopReason gate bug (silently drops all usage if SDK omits stop_reason).
+    const lastUsageByMessageId = new Map<string, AgentEvent>()
+    const flushUsage = function* (this: void): Generator<AgentEvent> {
+      for (const u of lastUsageByMessageId.values()) yield u
+      lastUsageByMessageId.clear()
+    }
     try {
       for await (const msg of q) {
         if (ac.signal.aborted) {
+          yield* flushUsage()
           yield {
             type: 'error',
             kind: 'unknown',
@@ -94,20 +105,23 @@ export class ClaudeAgentAdapter implements AgentAdapter {
         }
         for (const evt of translateSDKMessage(msg)) {
           if (evt.type === 'usage' && evt.messageId) {
-            // SDK emits multiple `assistant` messages per turn sharing one messageId
-            // (message_start → deltas → message_stop). Only message_stop carries the
-            // final output_tokens + stop_reason. Skip non-final emits to avoid
-            // truncating output_tokens to ~0 on first-writer dedup.
-            if (!evt.stopReason) continue
-            if (emittedUsageMessageIds.has(evt.messageId)) continue
-            emittedUsageMessageIds.add(evt.messageId)
+            // Keep-last-writer per messageId. Final SDKMessage for that msgId
+            // overwrites earlier partials so we record the full output_tokens.
+            lastUsageByMessageId.set(evt.messageId, evt)
+            continue
+          }
+          if (evt.type === 'done' || evt.type === 'error') {
+            yield* flushUsage()
+            yield evt
+            return
           }
           yield evt
-          if (evt.type === 'done' || evt.type === 'error') return
         }
       }
+      yield* flushUsage()
       yield { type: 'done', summary: '' }
     } catch (err: unknown) {
+      yield* flushUsage()
       yield {
         type: 'error',
         kind: 'unknown',
