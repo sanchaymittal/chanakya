@@ -52,6 +52,7 @@ export function buildClaudeQueryOptions(
     tools: string[]
     permissionMode: NonNullable<ClaudeAdapterOptions['permissionMode']>
   }>
+  thinking: { type: 'disabled' }
   env: { [k: string]: string | undefined }
 } {
   const mode = opts.permissionMode ?? 'bypassPermissions'
@@ -78,6 +79,15 @@ export function buildClaudeQueryOptions(
         permissionMode: mode,
       },
     },
+    // Disable adaptive thinking to match CC Agent-tool subagent setup
+    // (which runs thinking-OFF by default — see r25 empirical: SDK `agent`
+    // query option does NOT inherit that default, so we set it explicitly).
+    // r25 cost regression root cause was thinking still ON despite subagent
+    // shape: output 46938 vs r24 5464 (8.6× at same numTurns 21) — the gap
+    // was silent thinking blocks billed but not emitted as JSONL events.
+    // Disabling here pins the cnk worker to text-only output, target cost
+    // <$0.30/run.
+    thinking: { type: 'disabled' },
     // Force 5m prompt-cache tier on cnk worker. The bundled `claude` binary's
     // 1h-allowlist contains "sdk" — without this var, cnk worker gets the 1h
     // tier ($6/Mtok write) automatically. cnk runs are one-shot audits/impls

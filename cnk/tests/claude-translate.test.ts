@@ -188,6 +188,11 @@ describe('buildClaudeQueryOptions — permissionMode', () => {
     expect(plan.agents['cnk-default'].permissionMode).toBe('plan')
   })
 
+  it('thinking → { type: "disabled" } (match CC Agent-tool subagent thinking-OFF default)', () => {
+    const result = buildClaudeQueryOptions({}, baseArgs)
+    expect(result.thinking).toEqual({ type: 'disabled' })
+  })
+
   it('env → FORCE_PROMPT_CACHING_5M=1 (force 5m cache tier, save 1h premium)', () => {
     const result = buildClaudeQueryOptions({}, baseArgs)
     expect(result.env.FORCE_PROMPT_CACHING_5M).toBe('1')
