@@ -24,7 +24,13 @@ export interface ClaudeAdapterOptions {
 export function buildClaudeQueryOptions(
   opts: ClaudeAdapterOptions,
   args: Pick<AgentAdapterStartArgs, 'cwd' | 'model'>,
-): { cwd: string; model: string; permissionMode: NonNullable<ClaudeAdapterOptions['permissionMode']>; allowDangerouslySkipPermissions: boolean } {
+): {
+  cwd: string
+  model: string
+  permissionMode: NonNullable<ClaudeAdapterOptions['permissionMode']>
+  allowDangerouslySkipPermissions: boolean
+  systemPrompt: { type: 'preset'; preset: 'claude_code'; excludeDynamicSections: true }
+} {
   const mode = opts.permissionMode ?? 'bypassPermissions'
   return {
     cwd: args.cwd,
@@ -34,6 +40,12 @@ export function buildClaudeQueryOptions(
     // Other modes (plan, acceptEdits, default) must NOT set this or they get
     // silently overridden to full-bypass.
     allowDangerouslySkipPermissions: mode === 'bypassPermissions',
+    // Strip per-user dynamic sysprompt sections (working-dir, auto-memory
+    // MEMORY.md, git-status). cnk worker is a focused subagent — auto-memory
+    // priors bias the audit toward known-bad files and skip the adapter being
+    // wrapped (claude.ts self-audit blind spot). The caveman SessionStart hook
+    // in ~/.claude/settings.json is unaffected and still fires for compression.
+    systemPrompt: { type: 'preset', preset: 'claude_code', excludeDynamicSections: true },
   }
 }
 

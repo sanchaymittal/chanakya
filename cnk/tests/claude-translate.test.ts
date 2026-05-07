@@ -166,6 +166,15 @@ describe('buildClaudeQueryOptions — permissionMode', () => {
     const result = buildClaudeQueryOptions({}, { cwd: '/tmp', model: undefined })
     expect(result.model).toBe('claude-sonnet-4-6')
   })
+
+  it('systemPrompt → claude_code preset with excludeDynamicSections=true (drop auto-memory + working-dir + git-status from sysprompt)', () => {
+    const result = buildClaudeQueryOptions({}, baseArgs)
+    expect(result.systemPrompt).toEqual({
+      type: 'preset',
+      preset: 'claude_code',
+      excludeDynamicSections: true,
+    })
+  })
 })
 
 // ── translateSDKMessage — usage emit comes from `result` only ───────────────
