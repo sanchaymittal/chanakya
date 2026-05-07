@@ -167,13 +167,42 @@ describe('buildClaudeQueryOptions — permissionMode', () => {
     expect(result.model).toBe('claude-sonnet-4-6')
   })
 
-  it('systemPrompt → claude_code preset with excludeDynamicSections=true (drop auto-memory + working-dir + git-status from sysprompt)', () => {
+  it('agent + agents → run main thread AS cnk-default subagent (no claude_code preset)', () => {
     const result = buildClaudeQueryOptions({}, baseArgs)
-    expect(result.systemPrompt).toEqual({
-      type: 'preset',
-      preset: 'claude_code',
-      excludeDynamicSections: true,
-    })
+    expect(result.agent).toBe('cnk-default')
+    expect(result.agents['cnk-default']).toBeDefined()
+    expect(result.agents['cnk-default'].description).toMatch(/cnk worker/)
+    expect(result.agents['cnk-default'].prompt).toMatch(/cnk worker/)
+    expect(result.agents['cnk-default'].tools).toContain('Skill')
+    expect(result.agents['cnk-default'].tools).toContain('Read')
+    expect(result.agents['cnk-default'].tools).toContain('Bash')
+    // No claude_code preset — subagent shape replaces it
+    expect((result as unknown as { systemPrompt?: unknown }).systemPrompt).toBeUndefined()
+  })
+
+  it('agents.cnk-default.permissionMode → matches query-level permissionMode', () => {
+    const bypass = buildClaudeQueryOptions({ permissionMode: 'bypassPermissions' }, baseArgs)
+    expect(bypass.agents['cnk-default'].permissionMode).toBe('bypassPermissions')
+
+    const plan = buildClaudeQueryOptions({ permissionMode: 'plan' }, baseArgs)
+    expect(plan.agents['cnk-default'].permissionMode).toBe('plan')
+  })
+
+  it('env → FORCE_PROMPT_CACHING_5M=1 (force 5m cache tier, save 1h premium)', () => {
+    const result = buildClaudeQueryOptions({}, baseArgs)
+    expect(result.env.FORCE_PROMPT_CACHING_5M).toBe('1')
+  })
+
+  it('env → preserves process.env (auth/HOME/PATH inherited via spread)', () => {
+    // Set a sentinel on process.env to verify spread copies it through.
+    const sentinel = '__cnk_env_spread_sentinel__'
+    process.env[sentinel] = 'preserved'
+    try {
+      const result = buildClaudeQueryOptions({}, baseArgs)
+      expect(result.env[sentinel]).toBe('preserved')
+    } finally {
+      delete process.env[sentinel]
+    }
   })
 })
 

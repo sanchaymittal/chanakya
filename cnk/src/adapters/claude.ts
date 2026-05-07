@@ -16,6 +16,22 @@ export interface ClaudeAdapterOptions {
   permissionMode?: 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions'
 }
 
+// Default cnk worker subagent. Runs in subagent shape (not top-level) — the
+// claude_code preset (~30-50K tok of skill catalog + hook plumbing + CC
+// instructions) is replaced by this minimal task-focused prompt. Empirical
+// r22-r24 evidence: cnk top-level cache_create 80-95K tok vs CC subagent
+// total 79K tok, i.e. cnk's sysprompt overhead alone exceeded a CC subagent's
+// entire run. Subagent shape closes that gap.
+const CNK_AGENT_NAME = 'cnk-default'
+
+const CNK_AGENT_PROMPT = `You are a cnk worker dispatched to complete one specific task in an isolated workspace.
+
+Investigate with Read/Glob/Grep/Bash. Modify with Edit/Write. The Skill tool is available — invoke it when the task benefits from a known persona or methodology (systematic-debugging, test-driven-development, etc.).
+
+Output exactly what the task brief asks for — no extra prose, no summaries, no memory writes. Do not write to ~/.claude/ or ~/.cnk/ paths.
+
+When done, stop.`
+
 /**
  * Build the options bag passed to sdk.query() (excluding abortController which
  * is a live object). Extracted for unit tests — callers should spread the result
@@ -29,7 +45,14 @@ export function buildClaudeQueryOptions(
   model: string
   permissionMode: NonNullable<ClaudeAdapterOptions['permissionMode']>
   allowDangerouslySkipPermissions: boolean
-  systemPrompt: { type: 'preset'; preset: 'claude_code'; excludeDynamicSections: true }
+  agent: string
+  agents: Record<string, {
+    description: string
+    prompt: string
+    tools: string[]
+    permissionMode: NonNullable<ClaudeAdapterOptions['permissionMode']>
+  }>
+  env: { [k: string]: string | undefined }
 } {
   const mode = opts.permissionMode ?? 'bypassPermissions'
   return {
@@ -40,12 +63,28 @@ export function buildClaudeQueryOptions(
     // Other modes (plan, acceptEdits, default) must NOT set this or they get
     // silently overridden to full-bypass.
     allowDangerouslySkipPermissions: mode === 'bypassPermissions',
-    // Strip per-user dynamic sysprompt sections (working-dir, auto-memory
-    // MEMORY.md, git-status). cnk worker is a focused subagent — auto-memory
-    // priors bias the audit toward known-bad files and skip the adapter being
-    // wrapped (claude.ts self-audit blind spot). The caveman SessionStart hook
-    // in ~/.claude/settings.json is unaffected and still fires for compression.
-    systemPrompt: { type: 'preset', preset: 'claude_code', excludeDynamicSections: true },
+    // Run main thread AS subagent shape via SDK's `agent` + `agents` options
+    // (sdk.d.ts:1167+1183). Replaces the top-level claude_code preset
+    // entirely — no SessionStart hook fire, no MEMORY.md autoload, no skill
+    // catalog in sysprompt. The Skill tool stays in the allowlist so the
+    // worker can fetch any skill on demand (matches CC Agent-tool subagent
+    // behavior).
+    agent: CNK_AGENT_NAME,
+    agents: {
+      [CNK_AGENT_NAME]: {
+        description: 'cnk worker — focused single-task subagent',
+        prompt: CNK_AGENT_PROMPT,
+        tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'Skill'],
+        permissionMode: mode,
+      },
+    },
+    // Force 5m prompt-cache tier on cnk worker. The bundled `claude` binary's
+    // 1h-allowlist contains "sdk" — without this var, cnk worker gets the 1h
+    // tier ($6/Mtok write) automatically. cnk runs are one-shot audits/impls
+    // with no long reuse window, so paying the 1h premium is wasteful.
+    // FORCE_PROMPT_CACHING_5M=1 pins to 5m tier ($3.75/Mtok). SDK option
+    // `env` defaults to process.env, so spread preserves auth/HOME/PATH.
+    env: { ...process.env, FORCE_PROMPT_CACHING_5M: '1' },
   }
 }
 
