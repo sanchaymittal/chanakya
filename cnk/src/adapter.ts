@@ -41,6 +41,12 @@ export type AgentEvent =
       serviceTier?: string
       speed?: string
       serverToolUse?: { web_search_requests?: number; web_fetch_requests?: number }
+      sessionLevel?: boolean
+      sessionId?: string
+      costUsd?: number
+      durationMs?: number
+      durationApiMs?: number
+      numTurns?: number
     }
   | { type: 'done'; summary: string }
   | { type: 'error'; kind: AgentErrorKind; message: string; retryable: boolean; retryAfterMs?: number }

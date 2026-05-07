@@ -80,21 +80,9 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       return
     }
 
-    // SDK emits multiple `assistant` SDKMessages per turn sharing one messageId
-    // (message_start, deltas, message_stop). Only the final emit carries the full
-    // output_tokens + stop_reason. Buffer last-seen usage per messageId; flush
-    // when a new messageId arrives or on done/error. This avoids both the
-    // first-writer dedup bug (truncates output_tokens to ~0) and the strict
-    // stopReason gate bug (silently drops all usage if SDK omits stop_reason).
-    const lastUsageByMessageId = new Map<string, AgentEvent>()
-    const flushUsage = function* (this: void): Generator<AgentEvent> {
-      for (const u of lastUsageByMessageId.values()) yield u
-      lastUsageByMessageId.clear()
-    }
     try {
       for await (const msg of q) {
         if (ac.signal.aborted) {
-          yield* flushUsage()
           yield {
             type: 'error',
             kind: 'unknown',
@@ -104,24 +92,15 @@ export class ClaudeAgentAdapter implements AgentAdapter {
           return
         }
         for (const evt of translateSDKMessage(msg)) {
-          if (evt.type === 'usage' && evt.messageId) {
-            // Keep-last-writer per messageId. Final SDKMessage for that msgId
-            // overwrites earlier partials so we record the full output_tokens.
-            lastUsageByMessageId.set(evt.messageId, evt)
-            continue
-          }
           if (evt.type === 'done' || evt.type === 'error') {
-            yield* flushUsage()
             yield evt
             return
           }
           yield evt
         }
       }
-      yield* flushUsage()
       yield { type: 'done', summary: '' }
     } catch (err: unknown) {
-      yield* flushUsage()
       yield {
         type: 'error',
         kind: 'unknown',
@@ -139,6 +118,13 @@ export class ClaudeAgentAdapter implements AgentAdapter {
 /**
  * Translate one SDKMessage into zero or more cnk AgentEvents.
  * Exported for unit tests.
+ *
+ * Usage shape: per-message `assistant` SDKMessage usage is unreliable —
+ * Anthropic's streaming chunks each carry a partial output_tokens count and
+ * the SDK does not aggregate them onto the final `assistant` emit. The
+ * authoritative session totals land on the `result` SDKMessage (`result.usage`
+ * + `result.modelUsage`). We emit ONE session-level usage event from `result`
+ * and skip per-msg usage entirely.
  */
 export function translateSDKMessage(msg: unknown): AgentEvent[] {
   if (!msg || typeof msg !== 'object') return []
@@ -153,26 +139,6 @@ export function translateSDKMessage(msg: unknown): AgentEvent[] {
     }
     const betaMsg = m.message as Record<string, unknown> | undefined
     if (!betaMsg) return []
-
-    const usage = betaMsg.usage as Record<string, unknown> | undefined
-    if (usage) {
-      const cc = (usage.cache_creation as Record<string, unknown> | undefined) ?? undefined
-      events.push({
-        type: 'usage',
-        inputTokens: Number(usage.input_tokens ?? 0),
-        outputTokens: Number(usage.output_tokens ?? 0),
-        cachedTokens: Number(usage.cache_read_input_tokens ?? 0),
-        cacheCreationInputTokens: Number(usage.cache_creation_input_tokens ?? 0),
-        ephemeral5mInputTokens: cc ? Number(cc.ephemeral_5m_input_tokens ?? 0) : 0,
-        ephemeral1hInputTokens: cc ? Number(cc.ephemeral_1h_input_tokens ?? 0) : 0,
-        model: typeof betaMsg.model === 'string' ? betaMsg.model : undefined,
-        messageId: typeof betaMsg.id === 'string' ? betaMsg.id : undefined,
-        stopReason: typeof betaMsg.stop_reason === 'string' ? betaMsg.stop_reason : undefined,
-        serviceTier: typeof usage.service_tier === 'string' ? usage.service_tier : undefined,
-        speed: typeof usage.speed === 'string' ? usage.speed : undefined,
-        serverToolUse: usage.server_tool_use as { web_search_requests?: number; web_fetch_requests?: number } | undefined,
-      })
-    }
 
     const content = (betaMsg.content as unknown[]) ?? []
     for (const block of content) {
@@ -216,11 +182,12 @@ export function translateSDKMessage(msg: unknown): AgentEvent[] {
   }
 
   if (m.type === 'result') {
-    // Per-turn `assistant` SDK messages already carry usage tagged with messageId.
-    // The `result` SDK message is a session-aggregate that re-reports the last turn's
-    // usage WITHOUT a messageId — emitting it would double-bill the last call. Drop it.
+    const events: AgentEvent[] = []
+    const usageEvt = buildSessionUsageFromResult(m)
+    if (usageEvt) events.push(usageEvt)
     const summary = String(m.result ?? '')
-    return [{ type: 'done', summary }]
+    events.push({ type: 'done', summary })
+    return events
   }
 
   if (m.type === 'auth_status') {
@@ -231,6 +198,43 @@ export function translateSDKMessage(msg: unknown): AgentEvent[] {
   }
 
   return []
+}
+
+/**
+ * Build a session-level `usage` AgentEvent from a `result` SDKMessage.
+ * Returns null if `result.usage` is absent.
+ *
+ * `result.modelUsage` is keyed by model name; pick the first entry for
+ * cost + model fields. (Multi-model fallback within one session is rare;
+ * the first-seen model is typically the only one.)
+ */
+function buildSessionUsageFromResult(m: Record<string, unknown>): AgentEvent | null {
+  const usage = m.usage as Record<string, unknown> | undefined
+  if (!usage) return null
+  const cc = (usage.cache_creation as Record<string, unknown> | undefined) ?? undefined
+  const modelUsage = m.modelUsage as Record<string, Record<string, unknown>> | undefined
+  const firstModel = modelUsage ? Object.keys(modelUsage)[0] : undefined
+  const mu = firstModel && modelUsage ? modelUsage[firstModel] : undefined
+  return {
+    type: 'usage',
+    sessionLevel: true,
+    inputTokens: Number(usage.input_tokens ?? 0),
+    outputTokens: Number(usage.output_tokens ?? 0),
+    cachedTokens: Number(usage.cache_read_input_tokens ?? 0),
+    cacheCreationInputTokens: Number(usage.cache_creation_input_tokens ?? 0),
+    ephemeral5mInputTokens: cc ? Number(cc.ephemeral_5m_input_tokens ?? 0) : 0,
+    ephemeral1hInputTokens: cc ? Number(cc.ephemeral_1h_input_tokens ?? 0) : 0,
+    model: firstModel ?? undefined,
+    sessionId: typeof m.session_id === 'string' ? m.session_id : undefined,
+    costUsd: typeof m.total_cost_usd === 'number' ? m.total_cost_usd : (mu && typeof mu.costUSD === 'number' ? mu.costUSD : undefined),
+    durationMs: typeof m.duration_ms === 'number' ? m.duration_ms : undefined,
+    durationApiMs: typeof m.duration_api_ms === 'number' ? m.duration_api_ms : undefined,
+    numTurns: typeof m.num_turns === 'number' ? m.num_turns : undefined,
+    serviceTier: typeof usage.service_tier === 'string' ? usage.service_tier : undefined,
+    speed: typeof usage.speed === 'string' ? usage.speed : undefined,
+    serverToolUse: usage.server_tool_use as { web_search_requests?: number; web_fetch_requests?: number } | undefined,
+    stopReason: typeof m.stop_reason === 'string' ? m.stop_reason : undefined,
+  }
 }
 
 function translateAssistantError(error: string): AgentEvent {
