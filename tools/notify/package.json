@@ -1,11 +1,11 @@
 {
-  "name": "@cnk/cc-notify",
+  "name": "@cnk/notify",
   "version": "0.0.1",
   "private": true,
   "description": "Reference shim binary for cnk's kind=exec subscriber transport",
   "type": "module",
   "main": "./dist/main.js",
-  "bin": { "cc-notify": "./dist/main.js" },
+  "bin": { "cnk-notify": "./dist/main.js" },
   "scripts": {
     "build": "tsc",
     "test": "vitest run"

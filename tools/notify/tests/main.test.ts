@@ -6,7 +6,7 @@ import { handleEnvelope } from '../src/main.js'
 
 let inbox: string
 
-beforeEach(() => { inbox = mkdtempSync(join(tmpdir(), 'cc-notify-')) })
+beforeEach(() => { inbox = mkdtempSync(join(tmpdir(), 'cnk-notify-')) })
 afterEach(() => { rmSync(inbox, { recursive: true, force: true }) })
 
 const baseEnv = {
@@ -24,7 +24,7 @@ const baseEnv = {
   },
 }
 
-describe('cc-notify shim', () => {
+describe('cnk-notify shim', () => {
   it('writes envelope to <inbox>/<sessionId>/<callId>.json', () => {
     handleEnvelope(baseEnv, { CNK_INBOX: inbox })
     const written = readFileSync(join(inbox, 'sess1', 'call1.json'), 'utf8')
