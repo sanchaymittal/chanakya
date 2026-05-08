@@ -64,3 +64,22 @@ describe('mcp__cnk__subscribe', () => {
     })).toThrow(/exec/i)
   })
 })
+
+import { unsubscribe } from '../../../src/mcp-tools/unsubscribe.js'
+
+describe('mcp__cnk__unsubscribe', () => {
+  it('removes sub from registry + sqlite', () => {
+    const out = subscribe({
+      filter: "subject = 'abc'",
+      target: { kind: 'file', path: '/tmp/u.ndjson' },
+    })
+    const r = unsubscribe({ subId: out.subId })
+    expect(r).toEqual({ ok: true })
+    expect(getRegistry().size()).toBe(0)
+  })
+
+  it('returns ok:false on unknown subId', () => {
+    const r = unsubscribe({ subId: 'sub_does_not_exist' })
+    expect(r).toEqual({ ok: false })
+  })
+})
