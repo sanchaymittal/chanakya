@@ -1,5 +1,6 @@
 import lockfile from 'proper-lockfile'
 import fs from 'node:fs'
+import net from 'node:net'
 import { lockPath, sockPath } from './paths.js'
 import { readCnkdJson, isVersionMatch } from '../daemon/cnkd-json.js'
 
@@ -8,10 +9,32 @@ export interface EnsureOptions {
   expectedVersion: string
   isAlive?: (pid: number) => boolean
   isSocketConnectable?: () => boolean
+  readyTimeoutMs?: number
 }
 
 function defaultIsAlive(pid: number): boolean { try { process.kill(pid, 0); return true } catch { return false } }
 function defaultSockConnectable(): boolean { return fs.existsSync(sockPath()) }
+
+async function probeSockConnectable(): Promise<boolean> {
+  const p = sockPath()
+  if (!fs.existsSync(p)) return false
+  return await new Promise<boolean>((resolve) => {
+    const c = net.connect(p)
+    const done = (ok: boolean): void => { try { c.destroy() } catch { /* ignore */ } resolve(ok) }
+    c.once('connect', () => done(true))
+    c.once('error', () => done(false))
+  })
+}
+
+async function waitForReady(timeoutMs: number, expectedVersion: string, isAlive: (pid: number) => boolean): Promise<boolean> {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    const rec = readCnkdJson()
+    if (rec && isAlive(rec.pid) && isVersionMatch(rec, expectedVersion) && (await probeSockConnectable())) return true
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  return false
+}
 
 let inflight: Promise<void> | null = null
 
@@ -33,6 +56,10 @@ export async function ensureDaemonRunning(opts: EnsureOptions): Promise<void> {
           if (isAlive(rec.pid)) try { process.kill(rec.pid, 'SIGKILL') } catch { /* ignore */ }
         }
         await opts.spawnFn()
+        if (!opts.isSocketConnectable) {
+          const ready = await waitForReady(opts.readyTimeoutMs ?? 5000, opts.expectedVersion, isAlive)
+          if (!ready) throw new Error('cnk daemon failed to become ready within timeout')
+        }
       } finally { await release() }
     } finally { inflight = null }
   })()
