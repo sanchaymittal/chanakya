@@ -1,26 +1,28 @@
-# cnk — cross-provider subagent relay (MVP)
+# cnk — cross-provider subagent relay
 
-A stdio MCP server that lets any parent coding-agent spawn a subagent in any other
-coding-agent's SDK using that agent's own subscription auth, with cursor-streamed
-events back to the parent.
+Daemon + thin CLI that lets any parent coding-agent spawn a subagent in any
+other coding-agent's SDK using that agent's own subscription auth, with
+push-notify on terminal events and optional cursor-streamed events back to the
+parent.
 
-> Placeholder name. Lives alongside the existing chanakya tree at the repo root.
-> Will replace `src/` once validated.
+> Lives alongside the legacy chanakya tree at the repo root. Will replace
+> `src/` once validated.
 
-## Tools exposed via stdio MCP
+## Architecture
 
-- `dispatch({ intent, agent, model?, cwd? }) → { subagentId }`
-  Spawns the subagent. Returns immediately. Events stream into
-  `~/.cnk/subagents/<subagentId>.jsonl`.
+- **Daemon** — long-running supervisor. Owns the subagent process tree,
+  JSONL event log (`~/.cnk/subagents/<id>.jsonl`), SQLite state, and
+  notification dispatch.
+- **CLI** — `cnk <subcommand>` opens a UDS connection to the daemon and
+  speaks JSON-RPC. Auto-spawns the daemon on first call.
+- **MCP shim** — `cnk serve` exposes the same surface over stdio MCP for
+  parent agents that prefer that transport (Claude Code, etc.). Thin proxy;
+  every call hits the same daemon.
 
-- `tail({ subagentId, since?, limit? }) → { events, nextCursor, terminalReached }`
-  Cursor-poll the JSONL. `terminalReached` flips true once a `done` or `error`
-  event lands.
+Sockets and state live under `~/.cnk/` (`cnkd.sock`, `cnkd.json`,
+`subagents/`, `runs.db`).
 
-- `cancel({ subagentId, reason? }) → { ok, alreadyTerminal? }`
-  Aborts the adapter; writes a terminal `error` event.
-
-## Try it
+## Install
 
 ```bash
 cd cnk
@@ -29,7 +31,59 @@ npm run build
 npm test
 ```
 
-Wire into Claude Code (after a successful build):
+## Quickstart — CLI (recommended)
+
+The CLI is the primary surface. Notify is the default integration pattern:
+the parent registers a callback (file or exec), dispatches, and the daemon
+pushes a terminal CE envelope when the subagent finishes. No polling.
+
+```bash
+# Fire and forget. Daemon writes terminal CE to inbox/done.json on completion.
+cnk dispatch \
+  --intent 'print Hello, World! and exit' \
+  --agent claude-code \
+  --model claude-sonnet-4-6 \
+  --notify-file /tmp/cnk-inbox/done.json
+# → {"subagentId":"<uuid>"}
+```
+
+`--notify-exec <cmd>` is the other shape: the daemon `spawn`s `cmd` with the
+CE envelope on argv when the subagent reaches a terminal event.
+
+To stream events instead of (or in addition to) notify:
+
+```bash
+cnk tail <subagentId>          # blocks, prints JSONL until terminal
+cnk cancel <subagentId>        # writes terminal error event
+cnk usage --runId <subagentId> # token / cost rollup
+cnk status                     # last 20 live runs
+```
+
+Persistent subscriptions (vs the per-dispatch `--notify-*` flags above):
+
+```bash
+cnk sub create --kind file --path /abs/inbox.jsonl --filter '<event-type>'
+cnk sub list
+cnk sub delete --id <subId>
+cnk sub ping --id <subId>
+```
+
+Daemon lifecycle is normally automatic, but exposed:
+
+```bash
+cnk daemon start [--detach]
+cnk daemon status
+cnk daemon stop
+```
+
+`--input-json '<full payload>'` on `cnk dispatch` is an escape hatch that
+bypasses individual flags — useful from scripts that already serialize.
+
+## Quickstart — MCP shim
+
+For parent agents speaking MCP (Claude Code), wire `cnk serve` as a stdio
+MCP server. The shim proxies into the running daemon (auto-spawning if
+absent).
 
 ```jsonc
 // ~/.claude.json
@@ -44,47 +98,53 @@ Wire into Claude Code (after a successful build):
 }
 ```
 
-Then in any Claude Code session:
+Tools surfaced over MCP: `mcp__cnk__dispatch`, `mcp__cnk__tail`,
+`mcp__cnk__cancel`, `mcp__cnk__subscribe`, `mcp__cnk__unsubscribe`,
+`mcp__cnk__list_subscriptions`, `mcp__cnk__sub_ping`,
+`mcp__cnk__rotate_signing_key`. `dispatch` accepts an inline `notify[]`
+array (`{kind: 'file'|'exec', path|cmd, args?}`) so MCP callers get the
+same push-notify pattern without a separate subscribe call.
 
-```
-Use mcp__cnk__dispatch to run "write hello to /tmp/cnk-smoke.txt" via claude-code,
-then mcp__cnk__tail until terminalReached, then report.
-```
+## Adapters
 
-## Scope
-
-MVP supports `claude-code` and `codex` adapters. Add `gemini`, `opencode`, etc.
-by dropping new files into `src/adapters/` and registering in
-`src/adapters/index.ts`.
+MVP supports `claude-code`, `codex`, `gemini`, `opencode`, `antigravity`,
+and a `mock` adapter for tests. Add a new agent by dropping a file into
+`src/adapters/` and registering it in `src/adapters/index.ts`.
 
 Auth: each adapter reads its provider's home dir.
+
 - `claude-code` → OAuth subscription via `~/.claude/`
 - `codex` → ChatGPT-tier subscription via `~/.codex/config.toml` OR
-  `OPENAI_API_KEY` env.
+  `OPENAI_API_KEY` env
+- `gemini` → free-OAuth via `~/.gemini/oauth_creds.json` OR `GEMINI_API_KEY`
+- `opencode` / `antigravity` → respective provider home dirs
 
 cnk itself never holds an API key.
 
 ## What's intentionally NOT here
 
-No state machine, no DAG, no per-task git worktree, no decision cache, no scoring,
-no PR creation, no SQLite, no observability adapters, no retry loop. Caller pins
-agent + model. Caller decides retry policy. Caller commits + opens PRs themselves.
+No state machine, no DAG, no per-task git worktree, no decision cache, no
+scoring, no PR creation, no observability adapters, no retry loop. Caller
+pins agent + model. Caller decides retry policy. Caller commits + opens
+PRs themselves.
 
 ## Adapter notes
 
 ### Gemini adapter — known limitation
 
-The gemini adapter wraps the `gemini` CLI binary (`--output-format stream-json`),
-which is Google's documented programmatic interface. The CLI applies a default
-system prompt and autoloads `~/.gemini/gemini.md` on every run, costing ~20K
-input tokens before the user prompt. The adapter cannot suppress this overhead
-without leaving the documented public surface.
+The gemini adapter wraps the `gemini` CLI binary (`--output-format
+stream-json`), which is Google's documented programmatic interface. The
+CLI applies a default system prompt and autoloads `~/.gemini/gemini.md` on
+every run, costing ~20K input tokens before the user prompt. The adapter
+cannot suppress this overhead without leaving the documented public
+surface.
 
 User workaround: write an empty `~/.gemini/gemini.md` to drop ~4-5K of the
 overhead. The CLI default sysprompt remains.
 
 Structural fix: pending publication of `@google/gemini-cli-sdk` (currently
 source-only at github.com/google-gemini/gemini-cli `packages/sdk/`), which
-exposes a custom `instructions:` field that replaces the default sysprompt.
-See `docs/superpowers/specs/2026-05-08-gemini-adapter-sdk-migration-design.md`
+exposes a custom `instructions:` field that replaces the default
+sysprompt. See
+`docs/superpowers/specs/2026-05-08-gemini-adapter-sdk-migration-design.md`
 §12 for the future migration path.
