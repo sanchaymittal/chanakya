@@ -344,6 +344,7 @@ export class GeminiAgentAdapter implements AgentAdapter {
     const stderrBuf = new BoundedTextBuffer(STDERR_CAP_BYTES)
     let terminalQueued = false
     let sawResult = false
+    const translator = makeGeminiTranslator()
 
     const emitError = (
       message: string,
@@ -358,7 +359,7 @@ export class GeminiAgentAdapter implements AgentAdapter {
     const parser = new GeminiStreamJsonParser(
       (raw) => {
         if (terminalQueued) return
-        const translated = translateGeminiEvent(raw)
+        const translated = translator.translate(raw)
         for (const evt of translated) {
           if (evt.type === 'done') {
             sawResult = true
