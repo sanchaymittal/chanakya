@@ -15,8 +15,15 @@ import { dispatch, type DispatchInput } from './tools/dispatch.js'
 import { tail, type TailInput } from './tools/tail.js'
 import { cancel, type CancelInput } from './tools/cancel.js'
 import { SUPPORTED_ADAPTERS } from './adapters/index.js'
+import { subscribe, type SubscribeInput } from './mcp-tools/subscribe.js'
+import { unsubscribe, type UnsubscribeInput } from './mcp-tools/unsubscribe.js'
+import { listSubscriptions, type ListSubscriptionsInput } from './mcp-tools/list-subscriptions.js'
+import { subPing, type SubPingInput } from './mcp-tools/sub-ping.js'
+import { rotateSigningKey, type RotateSigningKeyInput } from './mcp-tools/rotate-signing-key.js'
+import { startGcTick } from './event-protocol/gc.js'
+import { getRegistry } from './event-protocol/registry.js'
 
-const TOOL_DEFS = [
+export const TOOL_DEFS = [
   {
     name: 'dispatch',
     description:
@@ -85,6 +92,56 @@ const TOOL_DEFS = [
       required: ['subagentId'],
     },
   },
+  {
+    name: 'subscribe',
+    description:
+      'Register a persistent subscription for cnk events. Returns subId + signingKey (returned ONCE; persist on caller side). filter is a CESQL-subset string (spec §4.4).',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        filter: { type: 'string' },
+        target: { type: 'object' },
+        mode: { type: 'string', enum: ['structured', 'binary'] },
+        signed: { type: 'boolean' },
+        oneShot: { type: 'boolean' },
+        expiresAt: { type: 'string' },
+        consumerLabel: { type: 'string' },
+      },
+      required: ['filter', 'target'],
+    },
+  },
+  {
+    name: 'unsubscribe',
+    description: 'Remove a subscription. Returns ok:false on unknown subId.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: { subId: { type: 'string' } },
+      required: ['subId'],
+    },
+  },
+  {
+    name: 'list_subscriptions',
+    description: 'List all active + quarantined subscriptions; signingKey is never returned.',
+    inputSchema: { type: 'object' as const, properties: {}, required: [] },
+  },
+  {
+    name: 'sub_ping',
+    description: 'Refresh lastSeenAt for a sub without delivering events. Used by long-lived subscribers to signal liveness.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: { subId: { type: 'string' } },
+      required: ['subId'],
+    },
+  },
+  {
+    name: 'rotate_signing_key',
+    description: 'Issue a new HMAC signing key for a sub; old key remains valid for ~5 minutes (spec §6.4).',
+    inputSchema: {
+      type: 'object' as const,
+      properties: { subId: { type: 'string' } },
+      required: ['subId'],
+    },
+  },
 ]
 
 export async function startServer(): Promise<void> {
@@ -92,6 +149,10 @@ export async function startServer(): Promise<void> {
     { name: 'cnk', version: '0.0.1' },
     { capabilities: { tools: {} } },
   )
+
+  // Hydrate registry + start GC tick on server startup.
+  getRegistry()  // triggers hydrate via singleton
+  startGcTick()
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: TOOL_DEFS,
@@ -111,6 +172,21 @@ export async function startServer(): Promise<void> {
           break
         case 'cancel':
           result = cancel(input as unknown as CancelInput)
+          break
+        case 'subscribe':
+          result = subscribe(input as unknown as SubscribeInput)
+          break
+        case 'unsubscribe':
+          result = unsubscribe(input as unknown as UnsubscribeInput)
+          break
+        case 'list_subscriptions':
+          result = listSubscriptions(input as unknown as ListSubscriptionsInput)
+          break
+        case 'sub_ping':
+          result = subPing(input as unknown as SubPingInput)
+          break
+        case 'rotate_signing_key':
+          result = rotateSigningKey(input as unknown as RotateSigningKeyInput)
           break
         default:
           throw new Error(`unknown tool: ${name}`)

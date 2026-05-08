@@ -74,10 +74,19 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<un
 }
 
 describeIfBuilt('tier-3 stdio MCP transport', () => {
-  it('lists exactly 3 tools (dispatch / tail / cancel) with declared schemas', async () => {
+  it('lists 8 tools (dispatch / tail / cancel + event-protocol surface) with declared schemas', async () => {
     const r = await client.listTools()
     const names = r.tools.map((t) => t.name).sort()
-    expect(names).toEqual(['cancel', 'dispatch', 'tail'])
+    expect(names).toEqual([
+      'cancel',
+      'dispatch',
+      'list_subscriptions',
+      'rotate_signing_key',
+      'sub_ping',
+      'subscribe',
+      'tail',
+      'unsubscribe',
+    ])
 
     const dispatchDef = r.tools.find((t) => t.name === 'dispatch')!
     expect(dispatchDef.inputSchema.required).toContain('intent')
