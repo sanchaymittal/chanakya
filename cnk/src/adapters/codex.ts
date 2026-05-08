@@ -25,6 +25,37 @@ import type {
   AgentEvent,
 } from '../adapter.js'
 
+// ---------------------------------------------------------------------------
+// Error classification (Finding L109-117, L148-154)
+// Mirrors classifyClaudeError / classifyOpencodeError in respective adapters.
+// ---------------------------------------------------------------------------
+export function classifyCodexError(err: unknown): Extract<AgentEvent, { type: 'error' }> {
+  const message = err instanceof Error ? err.message : String(err)
+  const lower = message.toLowerCase()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const status = typeof (err as any)?.status === 'number' ? (err as any).status : null
+
+  if (status === 401 || status === 403 || lower.includes('unauthorized') || lower.includes('authentication')) {
+    return { type: 'error', kind: 'auth', message, retryable: false }
+  }
+  if (
+    status === 429 ||
+    lower.includes('rate limit') ||
+    lower.includes('rate-limit') ||
+    lower.includes('quota') ||
+    lower.includes('resource_exhausted')
+  ) {
+    return { type: 'error', kind: 'rate_limit', message, retryable: true, retryAfterMs: 60_000 }
+  }
+  if (typeof status === 'number' && status >= 500) {
+    return { type: 'error', kind: 'transient', message, retryable: true }
+  }
+  return { type: 'error', kind: 'unknown', message, retryable: false }
+}
+
+/** Maximum allowed byte length for an intent string (256 KiB). */
+const MAX_INTENT_LENGTH = 262_144
+
 const DEFAULT_MODELS = [
   'gpt-5.4',
   'gpt-5',
@@ -79,6 +110,19 @@ export class CodexAgentAdapter implements AgentAdapter {
 
     yield { type: 'agent_init_started' }
 
+    // Finding L109 🔴: validate intent before any SDK call (trust boundary).
+    // Reject empty/whitespace and oversized strings to prevent injection into
+    // the codex CLI/SDK via untrusted LLM-supplied intent.
+    const intentTrimmed = args.intent?.trim() ?? ''
+    if (!intentTrimmed) {
+      yield { type: 'error', kind: 'unknown', message: 'intent must be a non-empty string', retryable: false }
+      return
+    }
+    if (args.intent.length > MAX_INTENT_LENGTH) {
+      yield { type: 'error', kind: 'unknown', message: `intent exceeds maximum length of ${MAX_INTENT_LENGTH} bytes`, retryable: false }
+      return
+    }
+
     let codexThread: { runStreamed: (input: string, opts: { signal: AbortSignal }) => Promise<{ events: AsyncGenerator<unknown> }> }
     try {
       const sdk = await import('@openai/codex-sdk')
@@ -108,12 +152,8 @@ export class CodexAgentAdapter implements AgentAdapter {
     try {
       stream = await codexThread.runStreamed(args.intent, { signal: ac.signal })
     } catch (err: unknown) {
-      yield {
-        type: 'error',
-        kind: 'unknown',
-        message: err instanceof Error ? err.message : String(err),
-        retryable: false,
-      }
+      // Finding L109-117: classify instead of always emitting kind:'unknown'
+      yield classifyCodexError(err)
       return
     }
 
@@ -142,16 +182,19 @@ export class CodexAgentAdapter implements AgentAdapter {
           if (e.type === 'done' || e.type === 'error') return
         }
       }
-      // Stream ended without explicit terminal — synthesize one so the
-      // subagent-store sees a terminal event and tail.terminalReached flips.
-      yield { type: 'done', summary: '' }
-    } catch (err: unknown) {
-      yield {
-        type: 'error',
-        kind: 'unknown',
-        message: err instanceof Error ? err.message : String(err),
-        retryable: false,
+      // Stream ended without explicit terminal.
+      // Finding L147: if abort was signalled, emit cancelled-error not done —
+      // done after abort = misclassification that hides the cancellation.
+      if (ac.signal.aborted) {
+        yield { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
+      } else {
+        // Synthesize done so subagent-store sees a terminal event and
+        // tail.terminalReached flips.
+        yield { type: 'done', summary: '' }
       }
+    } catch (err: unknown) {
+      // Finding L148-154: classify instead of always emitting kind:'unknown'
+      yield classifyCodexError(err)
     }
   }
 
