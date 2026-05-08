@@ -313,3 +313,157 @@ describe('cancel: deregister-before-abort ordering', () => {
     await new Promise((r) => setTimeout(r, 50))
   })
 })
+
+// ---------------------------------------------------------------------------
+// race-28 🔴 L154-155: _markTerminalEmitted called BEFORE appendEvent in the
+// terminal branch of the dispatch pump. If appendEvent throws, the slot is
+// marked true but no terminal exists in JSONL → tail polls forever.
+// Fix: call appendEvent first; only mark on success; rollback on throw.
+// ---------------------------------------------------------------------------
+
+describe('dispatch pump: terminal mark rolled back when appendEvent throws (race-28 L154)', () => {
+  it('appendEvent throw on terminal event → rollback allows error-handler to write synthetic terminal', async () => {
+    // Dispatch FIRST (so subagent_started appendEvent completes before any mock).
+    const { subagentId } = dispatch({
+      intent: 'test',
+      agent: 'mock',
+      _adapterOptions: {
+        mock: {
+          events: [{ type: 'done', summary: 'ok' }],
+          delayMs: 60,
+        },
+      },
+    })
+
+    // NOW install the spy — only pump-time appendEvent calls are intercepted.
+    // Strategy:
+    //   Call 1 = terminal 'done' write in pump → throw → rollback mark → re-throw to outer catch
+    //   Call 2 = synthetic 'error' write in outer catch → succeed (originalAppend)
+    const originalAppend = (store.appendEvent as typeof store.appendEvent)
+    let mockCallCount = 0
+    vi.spyOn(store, 'appendEvent').mockImplementation((...args: Parameters<typeof store.appendEvent>) => {
+      mockCallCount++
+      if (mockCallCount === 1) {
+        // Terminal 'done' write — simulate transient disk failure
+        throw new Error('ENOSPC: transient disk full on done write')
+      }
+      // Subsequent calls (synthetic error terminal) — use real implementation
+      vi.restoreAllMocks()
+      return store.appendEvent(...args)
+    })
+
+    // Wait for pump to fully settle
+    await new Promise((r) => setTimeout(r, 250))
+
+    // After error handler wrote synthetic terminal, mark must be true
+    expect(_hasTerminalEmitted(subagentId)).toBe(true)
+    // Exactly one terminal event must exist in JSONL (written by error handler)
+    const events = readJsonl(subagentId)
+    expect(countTerminals(events)).toBe(1)
+    // The terminal must be the synthetic 'error' (not 'done' which failed)
+    const terminal = events.find((e) => TERMINAL_TYPES.has(e.event.type))
+    expect(terminal?.event.type).toBe('error')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// race-28 🟡 L59-66: FIFO eviction uses iterator across concurrent deletes.
+// Iterator position after delete is implementation-defined — some entries may
+// survive above the cap. Snapshot via Array.from(set) BEFORE the delete loop.
+// Verify: after exactly CAP+1 adds the oldest is evicted and size == CAP.
+// ---------------------------------------------------------------------------
+
+describe('dispatch: FIFO eviction snapshot-before-delete (race-28 L59)', () => {
+  function uuidN(n: number): string {
+    const hex = n.toString(16).padStart(8, '0')
+    return `${hex}-3333-4333-8333-333333333333`
+  }
+
+  it('adding CAP+1 entries evicts exactly the oldest, size stays at CAP', () => {
+    const cap = _TERMINAL_EMITTED_CAP_FOR_TESTS
+    // Fill exactly to cap
+    for (let i = 0; i < cap; i++) {
+      _markTerminalEmitted(uuidN(i))
+    }
+    expect(_terminalEmittedSizeForTests()).toBe(cap)
+
+    // Add one more — triggers eviction
+    _markTerminalEmitted(uuidN(cap))
+
+    expect(_terminalEmittedSizeForTests()).toBe(cap)
+    // Oldest (0) must be gone
+    expect(_hasTerminalEmitted(uuidN(0))).toBe(false)
+    // Second-oldest (1) must be gone too (we evict to get back to cap)
+    // Newest must still be present
+    expect(_hasTerminalEmitted(uuidN(cap))).toBe(true)
+  })
+
+  it('adding CAP+10 entries: size <= cap, 10 oldest evicted', () => {
+    const cap = _TERMINAL_EMITTED_CAP_FOR_TESTS
+    for (let i = 0; i < cap; i++) {
+      _markTerminalEmitted(uuidN(i))
+    }
+    // Add 10 more
+    for (let i = cap; i < cap + 10; i++) {
+      _markTerminalEmitted(uuidN(i))
+    }
+    expect(_terminalEmittedSizeForTests()).toBeLessThanOrEqual(cap)
+    // First 10 oldest must be evicted
+    for (let i = 0; i < 10; i++) {
+      expect(_hasTerminalEmitted(uuidN(i))).toBe(false)
+    }
+    expect(_hasTerminalEmitted(uuidN(cap + 9))).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// race-28 🟡 L165: non-terminal appendEvent throw silently drops event.
+// Fix: log dropped event id+type+subagentId via console.error.
+// ---------------------------------------------------------------------------
+
+describe('dispatch pump: non-terminal appendEvent throw logs dropped event (race-28 L165)', () => {
+  it('appendEvent throws on non-terminal event → console.error called with subagentId+type', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    // Install appendEvent mock BEFORE dispatch so pump picks it up.
+    // Call 1 = subagent_started (inside dispatch()) → succeed via real impl
+    // Call 2 = first pump event (non-terminal 'message') → throw → must log
+    // Call 3+ = subsequent events (done, etc.) → succeed via real impl
+    const origAppend = store.appendEvent.bind(store)
+    let appendCallCount = 0
+    vi.spyOn(store, 'appendEvent').mockImplementation((...args: Parameters<typeof store.appendEvent>) => {
+      appendCallCount++
+      if (appendCallCount === 2) {
+        // This is the non-terminal 'message' event write — simulate failure
+        throw new Error('ENOSPC: disk full on message write')
+      }
+      return origAppend(...args)
+    })
+
+    const { subagentId } = dispatch({
+      intent: 'test',
+      agent: 'mock',
+      _adapterOptions: {
+        mock: {
+          events: [
+            { type: 'message', text: 'hello' },
+            { type: 'done', summary: 'finished' },
+          ],
+          delayMs: 30,
+        },
+      },
+    })
+
+    await new Promise((r) => setTimeout(r, 200))
+
+    // Must log the dropped event with subagentId and event type info
+    const calls = consoleError.mock.calls
+    const droppedCall = calls.find(
+      (c) => String(c[0]).toLowerCase().includes('drop') || String(c[0]).toLowerCase().includes('non-terminal'),
+    )
+    expect(droppedCall).toBeDefined()
+    // Second arg is object {subagentId, eventType} — check it directly
+    const infoArg = droppedCall![1] as Record<string, unknown>
+    expect(infoArg).toMatchObject({ subagentId, eventType: 'message' })
+  })
+})
