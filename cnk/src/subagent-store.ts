@@ -31,7 +31,7 @@ export interface StoredEvent {
   event: StoredPayload
 }
 
-const TERMINAL_TYPES = new Set(['done', 'error', 'agent_init_failed'])
+export const TERMINAL_TYPES = new Set(['done', 'error', 'agent_init_failed'])
 const SUBAGENT_ID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const SUBAGENT_ID_PREVIEW_LIMIT = 64
