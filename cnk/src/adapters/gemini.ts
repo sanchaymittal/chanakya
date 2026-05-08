@@ -218,6 +218,9 @@ export function buildSpawnArgs(opts: {
   model: string | undefined
 }): { spawnArgs: string[]; stdinData: string | null } {
   const { intent, model } = opts
+  // gemini-cli-core 0.41.2: --allowed-tools is yargs.array(), accepting
+  // space-separated names as positional siblings until the next --flag.
+  // Defense-in-depth alongside --yolo (which auto-approves all tool calls).
   const spawnArgs = [
     '--output-format', 'stream-json',
     '--yolo',
