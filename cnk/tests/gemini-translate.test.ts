@@ -448,3 +448,77 @@ describe('makeGeminiTranslator', () => {
     expect(t.getState().lastAssistantText).toBe('')
   })
 })
+
+describe('makeGeminiTranslator > result event integration', () => {
+  it('emits session-level usage + done with populated summary on success', () => {
+    const t = makeGeminiTranslator()
+    t.translate({ type: 'init', session_id: 'sess-1', model: 'auto-gemini-3' })
+    t.translate({ type: 'message', role: 'assistant', content: 'pong-from-cap' })
+    const out = t.translate({
+      type: 'result',
+      status: 'success',
+      stats: {
+        total_tokens: 20884,
+        input_tokens: 20299,
+        output_tokens: 33,
+        cached: 0,
+        duration_ms: 5883,
+        tool_calls: 0,
+        models: {
+          'gemini-2.5-flash-lite': { input_tokens: 761 },
+          'gemini-3-flash-preview': { input_tokens: 19538 },
+        },
+      },
+    })
+    expect(out).toHaveLength(2)
+    expect(out[0]).toMatchObject({
+      type: 'usage',
+      sessionLevel: true,
+      inputTokens: 20299,
+      outputTokens: 33,
+      durationMs: 5883,
+      numTurns: 0,
+      model: 'gemini-3-flash-preview',
+      sessionId: 'sess-1',
+      costUsd: 0,
+      serviceTier: 'free-oauth',
+    })
+    expect(out[1]).toEqual({ type: 'done', summary: 'pong-from-cap' })
+  })
+
+  it('emits usage + error when status non-success', () => {
+    const t = makeGeminiTranslator()
+    t.translate({ type: 'init', session_id: 's', model: 'auto' })
+    t.translate({ type: 'message', role: 'assistant', content: 'partial' })
+    const out = t.translate({
+      type: 'result',
+      status: 'failure',
+      stats: { input_tokens: 10, output_tokens: 1, cached: 0 },
+    })
+    expect(out).toHaveLength(2)
+    expect(out[0]).toMatchObject({ type: 'usage', sessionLevel: true })
+    expect(out[1]).toMatchObject({ type: 'error', message: 'gemini result status=failure' })
+  })
+
+  it('emits usage only when status missing (legacy compat)', () => {
+    const t = makeGeminiTranslator()
+    const out = t.translate({
+      type: 'result',
+      status: '',
+      stats: { input_tokens: 5, output_tokens: 1, cached: 0 },
+    })
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ type: 'usage', sessionLevel: true })
+  })
+
+  it('done.summary is empty string when no assistant message arrived before result', () => {
+    const t = makeGeminiTranslator()
+    const out = t.translate({
+      type: 'result',
+      status: 'success',
+      stats: { input_tokens: 1, output_tokens: 0, cached: 0 },
+    })
+    const done = out.find((e) => e.type === 'done')
+    expect(done).toEqual({ type: 'done', summary: '' })
+  })
+})
