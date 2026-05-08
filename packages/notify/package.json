@@ -1,6 +1,6 @@
 {
-  "name": "@cnk/notify",
-  "version": "0.0.1",
+  "name": "@sanchaymittal/cnk-notify",
+  "version": "0.0.0",
   "private": true,
   "description": "Reference shim binary for cnk's kind=exec subscriber transport",
   "type": "module",
