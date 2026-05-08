@@ -88,19 +88,37 @@ export class AntigravityAgentAdapter implements AgentAdapter {
       SIDECAR_CACHE_TTL: 60_000,
     }
 
+    const modelKey = args.model ?? DEFAULT_MODEL_KEY
+    let resolved: { value: number } | undefined
     try {
       await ag.discoverSidecar(ctx)
       mcpData = await ag.initMcpServers({ cwd: args.cwd })
+      // fix-list antigravity.ts:103 (HIGH, seen 6×) + :134 (HIGH, seen 2×):
+      // resolveModel was called OUTSIDE this try block. If it threw (unknown
+      // model key, malformed registry, missing `value`) after initMcpServers
+      // had already opened MCP server connections, the generator returned
+      // without entering the finally block at L199 — leaking MCP clients
+      // for the lifetime of the host process. Move it in here AND validate
+      // the return shape so a malformed catalog cannot reach `.value`.
+      const r = ag.resolveModel(modelKey) as unknown
+      if (
+        !r ||
+        typeof r !== 'object' ||
+        !('value' in r) ||
+        typeof (r as { value: unknown }).value !== 'number'
+      ) {
+        throw new Error(`resolveModel returned invalid shape for "${modelKey}"`)
+      }
+      resolved = r as { value: number }
     } catch (err: unknown) {
+      // Tear down anything initMcpServers opened before the throw.
+      if (mcpData) await ag.shutdownMcpServers(mcpData.clients).catch(() => {})
       yield {
         type: 'agent_init_failed',
         reason: err instanceof Error ? err.message : String(err),
       }
       return
     }
-
-    const modelKey = args.model ?? DEFAULT_MODEL_KEY
-    const resolved = ag.resolveModel(modelKey)
 
     yield { type: 'agent_init_ok' }
 
@@ -150,12 +168,16 @@ export class AntigravityAgentAdapter implements AgentAdapter {
             if (text) push({ type: 'message', text })
           },
           error: (...a: unknown[]) => {
-            push({
-              type: 'error',
-              kind: 'unknown',
-              message: a.map(String).join(' '),
-              retryable: false,
-            })
+            // fix-list antigravity.ts:152/153 (HIGH, seen 6×): AG calls
+            // log.error for non-fatal warnings (model fallback notes, tool
+            // diagnostics, etc.). Pushing those as session-terminal `error`
+            // killed the run after any informational stderr from AG. Real
+            // session failures surface via runPromise.then (done:false) or
+            // runPromise.catch — let those drive the terminal event. Surface
+            // the log line as a `thought` so it isn't silently dropped.
+            if (ac.signal.aborted) throw new Error('cancelled')
+            const text = a.map(String).join(' ').trim()
+            if (text) push({ type: 'thought', text: `[ag.error] ${text}` })
           },
         },
       },
@@ -197,7 +219,20 @@ export class AntigravityAgentAdapter implements AgentAdapter {
         }
       }
     } finally {
-      await runPromise.catch(() => {})
+      // fix-list antigravity.ts:200 (HIGH, seen 2×): runAgent has no
+      // AbortSignal — only a logger-callback throw can interrupt it. After
+      // cancel, AG may still be in an idle wait (mid LLM HTTP call) with no
+      // logger callbacks pending → `await runPromise` would hang and
+      // shutdownMcpServers never runs, leaking MCP clients. Race the await
+      // against a 5s grace timer when cancelled so cleanup always proceeds.
+      if (ac.signal.aborted) {
+        await Promise.race([
+          runPromise.catch(() => {}),
+          new Promise<void>((r) => setTimeout(r, 5000)),
+        ])
+      } else {
+        await runPromise.catch(() => {})
+      }
       if (mcpData) await ag.shutdownMcpServers(mcpData.clients).catch(() => {})
     }
   }
