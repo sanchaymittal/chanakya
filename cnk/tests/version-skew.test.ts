@@ -25,4 +25,23 @@ describe('version skew', () => {
     expect(respawned).toBe(true)
     expect(sigtermed).toContain(99999999)
   })
+
+  it('waits for old daemon to exit (isAlive=true→false) before respawn', async () => {
+    writeCnkdJson({ pid: 12345678, version: 'old', sockPath: 's' })
+    let respawned = false
+    const fakeStart = Date.now()
+    let aliveCalls = 0
+    await ensureDaemonRunning({
+      spawnFn: async () => { respawned = true },
+      expectedVersion: 'new',
+      // Old daemon "exits" after 200ms — exercises the 30s wait loop.
+      isAlive: () => { aliveCalls++; return Date.now() - fakeStart < 200 },
+      isSocketConnectable: async () => false,
+    })
+    const elapsed = Date.now() - fakeStart
+    expect(respawned).toBe(true)
+    // Wait loop polls every 50ms; should take >= ~200ms (4 polls of true).
+    expect(elapsed).toBeGreaterThanOrEqual(200)
+    expect(aliveCalls).toBeGreaterThanOrEqual(4)
+  })
 })
