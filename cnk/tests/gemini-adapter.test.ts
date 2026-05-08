@@ -230,7 +230,7 @@ describe('GeminiAgentAdapter — harvest', () => {
 
     const usage = events.find(
       (e): e is Extract<import('../src/adapter.js').AgentEvent, { type: 'usage' }> =>
-        e.type === 'usage' && (e as { sessionLevel?: boolean }).sessionLevel === true,
+        e.type === 'usage' && e.sessionLevel === true,
     )
     expect(usage).toBeDefined()
     expect(usage).toMatchObject({
