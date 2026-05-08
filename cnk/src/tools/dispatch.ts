@@ -1,4 +1,5 @@
 import { v4 as uuidv4 } from 'uuid'
+import { ulid } from 'ulid'
 import {
   getAdapter,
   type AdapterName,
@@ -11,6 +12,14 @@ import {
   registerAborter,
   type StoredEvent,
 } from '../subagent-store.js'
+import { getRegistry } from '../event-protocol/registry.js'
+import { insertSub } from '../event-protocol/sub-store.js'
+import { genSigningKey } from '../event-protocol/hmac.js'
+import { parse } from '../event-protocol/cesql/parser.js'
+import { buildTerminalEnvelope, type ParentContext, type TokenUsage } from '../event-protocol/envelope.js'
+import { nextSeq } from '../event-protocol/sequencer.js'
+import { emit } from '../event-protocol/broker.js'
+import type { NotifyTarget, Sub } from '../event-protocol/types.js'
 
 export interface DispatchInput {
   intent: string
@@ -29,6 +38,10 @@ export interface DispatchInput {
   sandboxMode?: 'read-only' | 'workspace-write' | 'danger-full-access'
   /** Test-only — forwarded to adapter factory for the mock backend. */
   _adapterOptions?: GetAdapterOptions
+  /** Per-dispatch transient subscriptions; spec §4.3. */
+  notify?: NotifyTarget[]
+  /** Opaque object echoed back into terminal envelope; spec §3.2. */
+  parentContext?: ParentContext
 }
 
 export interface DispatchOutput {
@@ -90,6 +103,60 @@ export function _resetTerminalEmittedForTests(): void {
   _terminalEmitted.clear()
 }
 
+function createTransientSubs(subagentId: string, notify: NotifyTarget[]): void {
+  const reg = getRegistry()
+  for (const target of notify) {
+    const filter = `subject = '${subagentId}' AND type = 'dev.cnk.subagent.terminal.v1'`
+    const subId = `sub_${ulid()}`
+    const now = new Date().toISOString()
+    const sub: Sub = {
+      subId,
+      filter,
+      filterAST: parse(filter),
+      target,
+      mode: 'structured',
+      signed: false,
+      oneShot: true,
+      signingKey: genSigningKey(),
+      signingKeyPrev: null,
+      signingKeyPrevValidUntil: null,
+      expiresAt: null,
+      lastSeenAt: now,
+      lastSeqByObject: new Map(),
+      failureCount: 0,
+      status: 'active',
+      consumerLabel: `transient:${subagentId}`,
+      createdAt: now,
+    }
+    insertSub(sub)
+    reg.add(sub)
+  }
+}
+
+async function emitTerminalEnvelope(
+  subagentId: string,
+  agent: string,
+  terminalEvent: Extract<import('../adapter.js').AgentEvent, { type: 'done' | 'error' | 'agent_init_failed' }>,
+  tokenUsage: TokenUsage,
+  startedAt: number,
+  parentContext: ParentContext | undefined,
+): Promise<void> {
+  const env = buildTerminalEnvelope({
+    subagentId,
+    agent,
+    terminalEvent,
+    tokenUsage,
+    wallMs: Date.now() - startedAt,
+    parentContext: parentContext ?? {},
+    sequence: nextSeq(subagentId),
+  })
+  try {
+    await emit(env)
+  } catch (err) {
+    console.error('event-protocol emit failed', err)
+  }
+}
+
 /**
  * Spawn a subagent. Returns immediately with an id. The adapter runs in a
  * detached promise; events stream into the JSONL store. Caller polls via
@@ -134,8 +201,16 @@ export function dispatch(
     throw err
   }
 
+  if (input.notify !== undefined && input.notify.length > 0) {
+    createTransientSubs(subagentId, input.notify)
+  }
+
   // Detached pump. Errors are surfaced as terminal `error` events in the JSONL.
   void (async () => {
+    const startedAt = Date.now()
+    const tokenUsage: TokenUsage = {
+      inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreate5m: 0, cacheCreate1h: 0,
+    }
     try {
       for await (const evt of adapter.start({
         intent: input.intent,
@@ -149,6 +224,13 @@ export function dispatch(
         // anything more or the JSONL will have non-terminal events past the
         // terminal, breaking the "terminal is last" invariant.
         if (_terminalEmitted.has(subagentId)) break
+        if (evt.type === 'usage') {
+          tokenUsage.inputTokens += evt.inputTokens ?? 0
+          tokenUsage.outputTokens += evt.outputTokens ?? 0
+          tokenUsage.cacheReadTokens += evt.cachedTokens ?? 0
+          tokenUsage.cacheCreate5m += evt.ephemeral5mInputTokens ?? 0
+          tokenUsage.cacheCreate1h += evt.ephemeral1hInputTokens ?? 0
+        }
         if (evt.type === 'done' || evt.type === 'error' || evt.type === 'agent_init_failed') {
           // H7: exactly one terminal per subagent — cancel() may have already written one.
           _markTerminalEmitted(subagentId)
@@ -160,6 +242,7 @@ export function dispatch(
               // never throw out of the pump
             }
           }
+          await emitTerminalEnvelope(subagentId, input.agent, evt, tokenUsage, startedAt, input.parentContext)
           break
         }
         const stored = appendEvent(subagentId, evt)
@@ -182,6 +265,14 @@ export function dispatch(
             message: err instanceof Error ? err.message : String(err),
             retryable: false,
           })
+          await emitTerminalEnvelope(
+            subagentId,
+            input.agent,
+            { type: 'error', kind: 'unknown', message: err instanceof Error ? err.message : String(err), retryable: false },
+            tokenUsage,
+            startedAt,
+            input.parentContext,
+          )
         }
       } catch (appendErr: unknown) {
         console.error(

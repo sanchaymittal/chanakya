@@ -58,6 +58,15 @@ export const TOOL_DEFS = [
           enum: ['read-only', 'workspace-write', 'danger-full-access'],
           description: 'Sandbox mode for the codex adapter. Default: workspace-write.',
         },
+        notify: {
+          type: 'array',
+          description: 'Per-dispatch transient subscriptions; each entry creates a oneShot sub for terminal events of this subagent.',
+          items: { type: 'object' },
+        },
+        parentContext: {
+          type: 'object',
+          description: 'Opaque metadata echoed back in the terminal CE envelope; commonly { harness, sessionId, callId }.',
+        },
       },
       required: ['intent', 'agent'],
     },
