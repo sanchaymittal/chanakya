@@ -48,7 +48,7 @@ describe('cnk dispatch CLI fields', () => {
       { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
     )
     expect(code).toBe(0)
-    expect(captured.notify).toEqual([{ kind: 'file', target: '/tmp/notify.json' }])
+    expect(captured.notify).toEqual([{ kind: 'file', path: '/tmp/notify.json' }])
     await stop()
     restore()
   })
@@ -75,7 +75,7 @@ describe('cnk dispatch CLI fields', () => {
     const stop = await startRpcServer(sock, {
       dispatch: async (p) => { captured = p; return { subagentId: 'X' } },
     })
-    const payload = { intent: 'full', agent: 'mock', permissionMode: 'acceptEdits', notify: [{ kind: 'exec', target: '/bin/echo' }] }
+    const payload = { intent: 'full', agent: 'mock', permissionMode: 'acceptEdits', notify: [{ kind: 'exec', cmd: '/bin/echo' }] }
     const code = await runDispatchCli(
       ['--input-json', JSON.stringify(payload)],
       { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },

@@ -52,7 +52,11 @@ export async function reAttachSubagents(opts: ReAttachOptions): Promise<{ alive:
   for (const row of all) {
     if (isAlive(row.pid)) { alive.push(row.subagentId); continue }
     // Spec §6.2: dead pid → if no terminal in JSONL, write synthetic.
+    // sealCrashed only fires when we wrote a synthetic terminal (per JSDoc
+    // contract on ReAttachOptions); skip the hook when the subagent had
+    // already written its own terminal before crashing.
     if (!hasTerminalInJsonl(row.subagentId)) {
+      let appended = false
       try {
         appendEvent(row.subagentId, {
           type: 'error',
@@ -61,9 +65,10 @@ export async function reAttachSubagents(opts: ReAttachOptions): Promise<{ alive:
           retryable: false,
         })
         sealed.push(row.subagentId)
+        appended = true
       } catch { /* JSONL append failed; skip — operator can diagnose via re-run */ }
+      if (appended) await opts.sealCrashed(row.subagentId)
     }
-    await opts.sealCrashed(row.subagentId)
     removeSubagent(row.subagentId)
   }
   return { alive, sealed }

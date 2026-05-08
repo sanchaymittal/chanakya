@@ -38,9 +38,11 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
     if (args.cwd) payload.cwd = args.cwd
     if (args['permission-mode']) payload.permissionMode = args['permission-mode']
     if (args['sandbox-mode']) payload.sandboxMode = args['sandbox-mode']
-    const notify: Array<{ kind: string; target: string }> = []
-    if (args['notify-file']) notify.push({ kind: 'file', target: args['notify-file'] })
-    if (args['notify-exec']) notify.push({ kind: 'exec', target: args['notify-exec'] })
+    // validateTarget (mcp-tools/subscribe.ts) requires flat
+    // {kind:'file', path} / {kind:'exec', cmd} — not nested under `target`.
+    const notify: Array<{ kind: 'file'; path: string } | { kind: 'exec'; cmd: string }> = []
+    if (args['notify-file']) notify.push({ kind: 'file', path: args['notify-file'] })
+    if (args['notify-exec']) notify.push({ kind: 'exec', cmd: args['notify-exec'] })
     if (notify.length > 0) payload.notify = notify
     if (args['parent-context-json']) {
       try { payload.parentContext = JSON.parse(args['parent-context-json']) }

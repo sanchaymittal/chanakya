@@ -342,9 +342,13 @@ export function dispatch(
       deregisterAborter(subagentId)
     }
   })()
-  // Suppress unhandled-rejection — pump catches all internally; this `void`
-  // is just to keep linters happy when the caller doesn't await.
-  pumpPromise.catch(() => { /* swallowed; pump writes terminal error */ })
+  // Suppress unhandled-rejection — pump's inner try/catch already writes a
+  // terminal error event for every reachable failure. Reaching this catch
+  // means an unexpected throw escaped the inner handler (programmer bug);
+  // log to stderr so it surfaces instead of silently disappearing.
+  pumpPromise.catch((err: unknown) => {
+    console.error('dispatch detached pump escaped inner catch', err)
+  })
 
   return { subagentId, _pumpPromise: pumpPromise }
 }

@@ -2,7 +2,7 @@ import { createRequire } from 'node:module'
 import { startGcTick, stopGcTick } from '../event-protocol/gc.js'
 import { getRegistry } from '../event-protocol/registry.js'
 import { SUPPORTED_ADAPTERS } from '../adapters/index.js'
-import { startRpcServer } from '../rpc/server.js'
+import { startRpcServer, type HandlerMap } from '../rpc/server.js'
 import { HANDLERS } from './handlers.js'
 import { writeCnkdJson } from './cnkd-json.js'
 import { sockPath as defaultSockPath } from '../client/paths.js'
@@ -35,9 +35,13 @@ export async function startDaemon(opts: StartDaemonOptions = {}): Promise<Daemon
 
   if (opts.socketPath || !opts.inProcess) {
     socketPath = opts.socketPath ?? defaultSockPath()
-    const handlers: Record<string, (p: any) => Promise<unknown>> = { ...HANDLERS } as never
+    // Each HANDLERS entry has a specific input type; HandlerMap accepts
+    // (params: any). Two-step cast (unknown → HandlerMap) widens without
+    // losing route-name keys, replacing the prior `as never` short-circuit
+    // that fully erased type info.
+    const handlers: HandlerMap = { ...HANDLERS } as unknown as HandlerMap
     if (opts.registerPing) handlers.ping = async (p: { msg: string }) => ({ pong: p.msg })
-    stopRpc = await startRpcServer(socketPath, handlers as never)
+    stopRpc = await startRpcServer(socketPath, handlers)
     writeCnkdJson({ pid: process.pid, version: pkg.version, sockPath: socketPath })
   }
 

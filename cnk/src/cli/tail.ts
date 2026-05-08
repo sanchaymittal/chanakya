@@ -11,21 +11,27 @@ export function tailFile(subagentId: string, onEvent: (evt: unknown) => void): S
   let cursor = 0
   const flush = (): void => {
     if (!fs.existsSync(file)) return
-    const stat = fs.statSync(file)
-    if (stat.size <= cursor) return
-    const buf = Buffer.alloc(stat.size - cursor)
-    // Important #11 — wrap readSync in try/finally so an EBADF/EIO during
-    // read does not leak the fd. closeSync is in finally.
-    const fd = fs.openSync(file, 'r')
+    // Open first, then fstat the same fd — closes the TOCTOU window where
+    // a truncation between statSync and openSync would leave us reading
+    // past the file end and silently advancing cursor past EOF (sub-80
+    // re-review finding B). Also consult readSync's return value so a
+    // partial read does not advance cursor past the bytes we actually got.
+    let fd: number
+    try { fd = fs.openSync(file, 'r') } catch { return }
     try {
-      fs.readSync(fd, buf, 0, buf.length, cursor)
+      const size = fs.fstatSync(fd).size
+      if (size <= cursor) return
+      const buf = Buffer.alloc(size - cursor)
+      const bytesRead = fs.readSync(fd, buf, 0, buf.length, cursor)
+      if (bytesRead <= 0) return
+      cursor += bytesRead
+      const slice = bytesRead === buf.length ? buf : buf.subarray(0, bytesRead)
+      for (const line of slice.toString('utf8').split('\n')) {
+        if (line.length === 0) continue
+        try { onEvent(JSON.parse(line)) } catch { /* skip malformed */ }
+      }
     } finally {
       fs.closeSync(fd)
-    }
-    cursor = stat.size
-    for (const line of buf.toString('utf8').split('\n')) {
-      if (line.length === 0) continue
-      try { onEvent(JSON.parse(line)) } catch { /* skip malformed */ }
     }
   }
   flush()
