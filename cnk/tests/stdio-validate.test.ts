@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { validateDispatchInput } from '../src/stdio-server.js'
+import { validateDispatchInput } from '../src/mcp/tool-defs.js'
 
 describe('validateDispatchInput', () => {
   it('throws on empty intent', () => {

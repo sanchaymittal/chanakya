@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 
 describe('stdio-server tool registration', () => {
   it('exports TOOL_DEFS that include the new event-protocol tools', async () => {
-    const mod = await import('../../../src/stdio-server.js') as { TOOL_DEFS: { name: string }[] }
+    const mod = await import('../../../src/mcp/tool-defs.js') as { TOOL_DEFS: { name: string }[] }
     const names = mod.TOOL_DEFS.map(t => t.name).sort()
     expect(names).toContain('subscribe')
     expect(names).toContain('unsubscribe')

@@ -1,42 +1,39 @@
 #!/usr/bin/env node
-/**
- * cnk CLI. Subcommands:
- *   - `serve` — starts the stdio MCP server
- *   - `usage --runId <id>` — compute cost telemetry for a run
- */
-
-import { startServer } from './stdio-server.js'
-import { computeUsage, formatHumanReadable, formatJson } from './usage.js'
+import { runDispatchCli } from './cli/dispatch.js'
+import { runCancelCli } from './cli/cancel.js'
+import { runSubCli } from './cli/sub.js'
+import { runRotateCli } from './cli/rotate.js'
+import { runTailCli } from './cli/tail.js'
+import { runStatusCli } from './cli/status.js'
+import { runUsageCli } from './cli/usage.js'
+import { runDaemonCli } from './cli/daemon-cmd.js'
+import { runSubagentCli } from './cli/run-subagent.js'
+import { startMcpShim } from './mcp/shim.js'
 
 const cmd = process.argv[2]
+const rest = process.argv.slice(3)
 
-if (cmd === 'serve') {
-  startServer().catch((err: unknown) => {
-    const msg = err instanceof Error ? err.message : String(err)
-    console.error(`cnk serve failed: ${msg}`)
-    process.exit(1)
-  })
-} else if (cmd === 'usage') {
-  try {
-    const runIdIndex = process.argv.indexOf('--runId')
-    const jsonIndex = process.argv.indexOf('--json')
+const route: Record<string, (a: string[]) => Promise<number>> = {
+  dispatch: runDispatchCli,
+  cancel: runCancelCli,
+  sub: runSubCli,
+  rotate: runRotateCli,
+  tail: runTailCli,
+  status: runStatusCli,
+  usage: runUsageCli,
+  daemon: runDaemonCli,
+  // C1 — `cnk run-subagent --json '{...}'` is the out-of-process pump child
+  // spawned by the daemon. Not user-facing; spec §6.2.
+  'run-subagent': runSubagentCli,
+  serve: async () => { await startMcpShim(); return 0 },
+}
 
-    if (runIdIndex === -1 || !process.argv[runIdIndex + 1]) {
-      console.error('usage: cnk usage --runId <subagentId> [--json]')
-      process.exit(1)
-    }
-
-    const subagentId = process.argv[runIdIndex + 1]
-    const asJson = jsonIndex !== -1
-
-    const result = computeUsage(subagentId)
-    console.log(asJson ? formatJson(result) : formatHumanReadable(result))
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err)
-    console.error(`cnk usage failed: ${msg}`)
-    process.exit(1)
-  }
-} else {
-  console.error('usage: cnk serve | cnk usage --runId <subagentId> [--json]')
+const fn = route[cmd ?? '']
+if (!fn) {
+  process.stderr.write('usage: cnk <dispatch|cancel|sub|rotate|tail|status|usage|daemon|serve> ...\n')
   process.exit(1)
 }
+fn(rest).then((code) => process.exit(code)).catch((err) => {
+  process.stderr.write(`cnk ${cmd} failed: ${err instanceof Error ? err.message : String(err)}\n`)
+  process.exit(2)
+})

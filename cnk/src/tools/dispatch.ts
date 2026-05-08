@@ -44,10 +44,24 @@ export interface DispatchInput {
   notify?: NotifyTarget[]
   /** Opaque object echoed back into terminal envelope; spec §3.2. */
   parentContext?: ParentContext
+  /**
+   * Internal — pre-supplied subagentId. Used by `cnk run-subagent` (the
+   * out-of-process pump child) so the daemon's dispatchHandler can return
+   * the id to the caller before the child has even started.
+   */
+  _subagentId?: string
+  /**
+   * Internal — skip subagent_started event + createTransientSubs. Set by
+   * daemon when it has already done setup before spawning child.
+   */
+  _skipSetup?: boolean
 }
 
 export interface DispatchOutput {
   subagentId: string
+  /** Internal — pump completion promise. Used by `cnk run-subagent` to await
+   * terminal before exiting child process. Caller normally ignores. */
+  _pumpPromise?: Promise<void>
 }
 
 /**
@@ -190,7 +204,7 @@ export function dispatch(
     )
   }
 
-  const subagentId = uuidv4()
+  const subagentId = input._subagentId ?? uuidv4()
   // Top-level permissionMode/sandboxMode win over _adapterOptions fields.
   const adapterOpts: GetAdapterOptions = {
     ...(input._adapterOptions ?? {}),
@@ -203,25 +217,32 @@ export function dispatch(
   // H3: wrap registerAborter + first appendEvent together so a failure in
   // appendEvent (ENOSPC, EPERM, mkdirSync failure) doesn't leave a stale
   // aborter in the map. Deregister on any throw, then re-throw.
+  // C1 — daemon may have already done setup (subagent_started, transient
+  // subs) before spawning this child. _skipSetup elides the duplicate work.
   try {
     registerAborter(subagentId, ac)
-    appendEvent(subagentId, {
-      type: 'subagent_started',
-      agent: input.agent,
-      model: input.model,
-      cwd: input.cwd ?? process.cwd(),
-    })
+    if (!input._skipSetup) {
+      appendEvent(subagentId, {
+        type: 'subagent_started',
+        agent: input.agent,
+        model: input.model,
+        cwd: input.cwd ?? process.cwd(),
+      })
+    }
   } catch (err) {
     deregisterAborter(subagentId)
     throw err
   }
 
-  if (input.notify !== undefined && input.notify.length > 0) {
+  if (!input._skipSetup && input.notify !== undefined && input.notify.length > 0) {
     createTransientSubs(subagentId, input.notify)
   }
 
   // Detached pump. Errors are surfaced as terminal `error` events in the JSONL.
-  void (async () => {
+  // C1 — capture the pump as a promise so `cnk run-subagent` (the out-of-
+  // process child) can await terminal before exiting. In-process callers
+  // ignore this field.
+  const pumpPromise = (async () => {
     const startedAt = Date.now()
     const tokenUsage: TokenUsage = {
       inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreate5m: 0, cacheCreate1h: 0,
@@ -321,6 +342,13 @@ export function dispatch(
       deregisterAborter(subagentId)
     }
   })()
+  // Suppress unhandled-rejection — pump's inner try/catch already writes a
+  // terminal error event for every reachable failure. Reaching this catch
+  // means an unexpected throw escaped the inner handler (programmer bug);
+  // log to stderr so it surfaces instead of silently disappearing.
+  pumpPromise.catch((err: unknown) => {
+    console.error('dispatch detached pump escaped inner catch', err)
+  })
 
-  return { subagentId }
+  return { subagentId, _pumpPromise: pumpPromise }
 }

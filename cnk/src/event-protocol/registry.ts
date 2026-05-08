@@ -43,6 +43,10 @@ export class Registry {
   all(): Iterable<Sub> {
     return this.subs.values()
   }
+
+  shutdown(): void {
+    // No persistent handle to close (in-memory Map). Idempotent no-op.
+  }
 }
 
 let _singleton: Registry | null = null

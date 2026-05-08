@@ -8,10 +8,28 @@ import {
   _markTerminalEmitted,
   _unmarkTerminalEmittedForCancelRollback,
 } from './dispatch.js'
+import { listLiveSubagents } from '../daemon/pid-store.js'
 
 export interface CancelInput {
   subagentId: string
   reason?: string
+}
+
+/** C1 — when subagent runs out-of-process (daemon path), look it up in
+ * pid_store and SIGTERM the child. Child's SIGTERM handler aborts the
+ * AbortController; the pump writes its own terminal event. Returns true
+ * if a SIGTERM was sent to a live pid (caller should NOT also write a
+ * synthetic terminal — child will). */
+function tryCancelOutOfProcess(subagentId: string): boolean {
+  try {
+    const live = listLiveSubagents((pid) => { try { process.kill(pid, 0); return true } catch { return false } })
+    const match = live.find((r) => r.subagentId === subagentId)
+    if (!match) return false
+    try { process.kill(match.pid, 'SIGTERM') } catch { /* race: pid died between liveness check + kill */ }
+    return true
+  } catch {
+    return false
+  }
 }
 
 export interface CancelOutput {
@@ -42,6 +60,11 @@ export interface CancelOutput {
 export function cancel(input: CancelInput): CancelOutput {
   if (!input.subagentId) {
     throw new Error('subagentId is required')
+  }
+  // C1 — out-of-process path: child receives SIGTERM, aborts itself, writes
+  // its own terminal event. No daemon-side terminal write needed.
+  if (tryCancelOutOfProcess(input.subagentId)) {
+    return { ok: true }
   }
   const ac = getAborter(input.subagentId)
   if (!ac) {

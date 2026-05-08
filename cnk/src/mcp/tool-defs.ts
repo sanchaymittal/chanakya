@@ -1,28 +1,6 @@
-/**
- * stdio MCP server. Registers three tools — dispatch, tail, cancel — and
- * forwards each call to the corresponding handler. The handler results are
- * JSON-stringified into the standard MCP `content: [{ type: 'text', text }]`
- * envelope so any compliant client can consume them.
- */
-
 import path from 'node:path'
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-} from '@modelcontextprotocol/sdk/types.js'
-import { dispatch, type DispatchInput } from './tools/dispatch.js'
-import { tail, type TailInput } from './tools/tail.js'
-import { cancel, type CancelInput } from './tools/cancel.js'
-import { SUPPORTED_ADAPTERS } from './adapters/index.js'
-import { subscribe, type SubscribeInput } from './mcp-tools/subscribe.js'
-import { unsubscribe, type UnsubscribeInput } from './mcp-tools/unsubscribe.js'
-import { listSubscriptions, type ListSubscriptionsInput } from './mcp-tools/list-subscriptions.js'
-import { subPing, type SubPingInput } from './mcp-tools/sub-ping.js'
-import { rotateSigningKey, type RotateSigningKeyInput } from './mcp-tools/rotate-signing-key.js'
-import { startGcTick } from './event-protocol/gc.js'
-import { getRegistry } from './event-protocol/registry.js'
+import { type DispatchInput } from '../tools/dispatch.js'
+import { SUPPORTED_ADAPTERS } from '../adapters/index.js'
 
 const VALID_PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'bypassPermissions'] as const
 const VALID_SANDBOX_MODES = ['read-only', 'workspace-write', 'danger-full-access'] as const
@@ -56,7 +34,18 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
       throw new Error(`sandboxMode must be one of: ${VALID_SANDBOX_MODES.join(', ')}`)
     }
   }
-  return args as unknown as DispatchInput
+  // Trust boundary — strip ALL underscore-prefixed fields. These are
+  // internal flags (e.g. _subagentId, _skipSetup, _inProcess, _adapterOptions)
+  // used by trusted internal callers (spawn-runner spawning a child, tests
+  // injecting mock options). Untrusted UDS/CLI/MCP callers must not be able
+  // to set them — _subagentId would let them target another subagent's
+  // JSONL, _skipSetup would skip audit-trail events, _inProcess would
+  // bypass spec §6.2 detached spawn.
+  const cleaned: Record<string, unknown> = {}
+  for (const k of Object.keys(args)) {
+    if (!k.startsWith('_')) cleaned[k] = args[k]
+  }
+  return cleaned as unknown as DispatchInput
 }
 
 export const TOOL_DEFS = [
@@ -188,69 +177,3 @@ export const TOOL_DEFS = [
     },
   },
 ]
-
-export async function startServer(): Promise<void> {
-  const server = new Server(
-    { name: 'cnk', version: '0.0.1' },
-    { capabilities: { tools: {} } },
-  )
-
-  // Hydrate registry + start GC tick on server startup.
-  getRegistry()  // triggers hydrate via singleton
-  startGcTick()
-
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: TOOL_DEFS,
-  }))
-
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
-    const { name, arguments: args } = req.params
-    const input = (args ?? {}) as Record<string, unknown>
-    try {
-      let result: unknown
-      switch (name) {
-        case 'dispatch':
-          result = dispatch(validateDispatchInput(input))
-          break
-        case 'tail':
-          result = tail(input as unknown as TailInput)
-          break
-        case 'cancel':
-          result = cancel(input as unknown as CancelInput)
-          break
-        case 'subscribe':
-          result = subscribe(input as unknown as SubscribeInput)
-          break
-        case 'unsubscribe':
-          result = unsubscribe(input as unknown as UnsubscribeInput)
-          break
-        case 'list_subscriptions':
-          result = listSubscriptions(input as unknown as ListSubscriptionsInput)
-          break
-        case 'sub_ping':
-          result = subPing(input as unknown as SubPingInput)
-          break
-        case 'rotate_signing_key':
-          result = rotateSigningKey(input as unknown as RotateSigningKeyInput)
-          break
-        default:
-          throw new Error(`unknown tool: ${name}`)
-      }
-      return {
-        content: [{ type: 'text' as const, text: JSON.stringify(result) }],
-        isError: false,
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err)
-      return {
-        content: [
-          { type: 'text' as const, text: JSON.stringify({ error: msg }) },
-        ],
-        isError: true,
-      }
-    }
-  })
-
-  const transport = new StdioServerTransport()
-  await server.connect(transport)
-}

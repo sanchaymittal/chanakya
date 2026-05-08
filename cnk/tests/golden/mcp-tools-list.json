@@ -1,0 +1,202 @@
+[
+  {
+    "name": "dispatch",
+    "description": "Spawn a subagent in the named coding-agent. Returns subagentId immediately; events stream into ~/.cnk/subagents/<id>.jsonl. Poll via the `tail` tool until terminalReached is true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "intent": {
+          "type": "string",
+          "description": "Natural-language task brief."
+        },
+        "agent": {
+          "type": "string",
+          "enum": [
+            "antigravity",
+            "claude-code",
+            "codex",
+            "gemini",
+            "mock",
+            "opencode"
+          ],
+          "description": "Target coding-agent."
+        },
+        "model": {
+          "type": "string",
+          "description": "Optional model override. Default: adapter's preferred."
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Working directory for the worker. Default: server cwd."
+        },
+        "permissionMode": {
+          "type": "string",
+          "enum": [
+            "default",
+            "plan",
+            "acceptEdits",
+            "bypassPermissions"
+          ],
+          "description": "Permission mode for claude-code and opencode adapters. Default: bypassPermissions."
+        },
+        "sandboxMode": {
+          "type": "string",
+          "enum": [
+            "read-only",
+            "workspace-write",
+            "danger-full-access"
+          ],
+          "description": "Sandbox mode for the codex adapter. Default: workspace-write."
+        },
+        "notify": {
+          "type": "array",
+          "description": "Per-dispatch transient subscriptions; each entry creates a oneShot sub for terminal events of this subagent.",
+          "items": {
+            "type": "object"
+          }
+        },
+        "parentContext": {
+          "type": "object",
+          "description": "Opaque metadata echoed back in the terminal CE envelope; commonly { harness, sessionId, callId }."
+        }
+      },
+      "required": [
+        "intent",
+        "agent"
+      ]
+    }
+  },
+  {
+    "name": "tail",
+    "description": "Cursor-poll events for a subagent. Returns events with id > since, up to limit (default 100, max 1000). terminalReached=true once a `done` or `error` event has been written for the subagent.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "subagentId": {
+          "type": "string"
+        },
+        "since": {
+          "type": "number",
+          "description": "Last event id seen. Default 0 (return all)."
+        },
+        "limit": {
+          "type": "number",
+          "description": "Max events. Default 100."
+        }
+      },
+      "required": [
+        "subagentId"
+      ]
+    }
+  },
+  {
+    "name": "cancel",
+    "description": "Abort an in-flight subagent. Writes a terminal `error` event recording the reason, then aborts the adapter. ok=false + alreadyTerminal=true when the subagent is unknown or already finished.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "subagentId": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "subagentId"
+      ]
+    }
+  },
+  {
+    "name": "subscribe",
+    "description": "Register a persistent subscription for cnk events. Returns subId + signingKey (returned ONCE; persist on caller side). filter is a CESQL-subset string (spec §4.4).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "filter": {
+          "type": "string"
+        },
+        "target": {
+          "type": "object"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "structured",
+            "binary"
+          ]
+        },
+        "signed": {
+          "type": "boolean"
+        },
+        "oneShot": {
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "consumerLabel": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "filter",
+        "target"
+      ]
+    }
+  },
+  {
+    "name": "unsubscribe",
+    "description": "Remove a subscription. Returns ok:false on unknown subId.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "subId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "subId"
+      ]
+    }
+  },
+  {
+    "name": "list_subscriptions",
+    "description": "List all active + quarantined subscriptions; signingKey is never returned.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "sub_ping",
+    "description": "Refresh lastSeenAt for a sub without delivering events. Used by long-lived subscribers to signal liveness.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "subId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "subId"
+      ]
+    }
+  },
+  {
+    "name": "rotate_signing_key",
+    "description": "Issue a new HMAC signing key for a sub; old key remains valid for ~5 minutes (spec §6.4).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "subId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "subId"
+      ]
+    }
+  }
+]
