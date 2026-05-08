@@ -5,6 +5,7 @@
  * envelope so any compliant client can consume them.
  */
 
+import path from 'node:path'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
@@ -15,6 +16,56 @@ import { dispatch, type DispatchInput } from './tools/dispatch.js'
 import { tail, type TailInput } from './tools/tail.js'
 import { cancel, type CancelInput } from './tools/cancel.js'
 import { SUPPORTED_ADAPTERS } from './adapters/index.js'
+
+const VALID_PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'bypassPermissions'] as const
+const VALID_SANDBOX_MODES = ['read-only', 'workspace-write', 'danger-full-access'] as const
+const INTENT_MAX_BYTES = 262144 // 256 KB
+
+/**
+ * Validate and coerce raw MCP args for the `dispatch` tool.
+ * Throws with a descriptive message on any violation so the server
+ * can return an isError=true response to the MCP client.
+ */
+export function validateDispatchInput(args: Record<string, unknown>): DispatchInput {
+  // intent — required, non-empty, max 256 KB
+  if (typeof args['intent'] !== 'string' || args['intent'].length === 0) {
+    throw new Error('intent must be a non-empty string')
+  }
+  if (args['intent'].length > INTENT_MAX_BYTES) {
+    throw new Error(`intent exceeds maximum length of ${INTENT_MAX_BYTES} characters`)
+  }
+
+  // agent — required, must be one of SUPPORTED_ADAPTERS
+  if (typeof args['agent'] !== 'string' || !(SUPPORTED_ADAPTERS as readonly string[]).includes(args['agent'])) {
+    throw new Error(`agent must be one of: ${SUPPORTED_ADAPTERS.join(', ')}`)
+  }
+
+  // cwd — optional, must be absolute and must not contain '..'
+  if (args['cwd'] !== undefined) {
+    if (typeof args['cwd'] !== 'string') {
+      throw new Error('cwd must be a string')
+    }
+    if (args['cwd'].includes('..') || !path.isAbsolute(args['cwd'])) {
+      throw new Error('cwd must be an absolute path and must not contain ".."')
+    }
+  }
+
+  // permissionMode — optional enum
+  if (args['permissionMode'] !== undefined) {
+    if (!(VALID_PERMISSION_MODES as readonly string[]).includes(args['permissionMode'] as string)) {
+      throw new Error(`permissionMode must be one of: ${VALID_PERMISSION_MODES.join(', ')}`)
+    }
+  }
+
+  // sandboxMode — optional enum
+  if (args['sandboxMode'] !== undefined) {
+    if (!(VALID_SANDBOX_MODES as readonly string[]).includes(args['sandboxMode'] as string)) {
+      throw new Error(`sandboxMode must be one of: ${VALID_SANDBOX_MODES.join(', ')}`)
+    }
+  }
+
+  return args as unknown as DispatchInput
+}
 
 const TOOL_DEFS = [
   {
@@ -104,7 +155,7 @@ export async function startServer(): Promise<void> {
       let result: unknown
       switch (name) {
         case 'dispatch':
-          result = dispatch(input as unknown as DispatchInput)
+          result = dispatch(validateDispatchInput(input))
           break
         case 'tail':
           result = tail(input as unknown as TailInput)
