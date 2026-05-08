@@ -57,11 +57,14 @@ export function _hasTerminalEmitted(subagentId: string): boolean {
 export function _markTerminalEmitted(subagentId: string): void {
   _terminalEmitted.add(subagentId)
   if (_terminalEmitted.size > _TERMINAL_EMITTED_CAP) {
-    const iter = _terminalEmitted.values()
-    while (_terminalEmitted.size > _TERMINAL_EMITTED_CAP) {
-      const next = iter.next()
-      if (next.done) break
-      _terminalEmitted.delete(next.value)
+    // race-28 L59-66: snapshot keys BEFORE delete loop — iterator position
+    // after delete() is implementation-defined and may skip entries.
+    const toEvict = Array.from(_terminalEmitted).slice(
+      0,
+      _terminalEmitted.size - _TERMINAL_EMITTED_CAP,
+    )
+    for (const id of toEvict) {
+      _terminalEmitted.delete(id)
     }
   }
 }
@@ -151,8 +154,17 @@ export function dispatch(
         if (_terminalEmitted.has(subagentId)) break
         if (evt.type === 'done' || evt.type === 'error' || evt.type === 'agent_init_failed') {
           // H7: exactly one terminal per subagent — cancel() may have already written one.
+          // race-28 L154-155: mark AFTER appendEvent succeeds; rollback on throw so
+          // tail is not stranded (mark=true but no terminal in JSONL).
           _markTerminalEmitted(subagentId)
-          const stored = appendEvent(subagentId, evt)
+          let stored: ReturnType<typeof appendEvent>
+          try {
+            stored = appendEvent(subagentId, evt)
+          } catch (appendErr: unknown) {
+            // Rollback: terminal never reached JSONL — allow pump error-path to retry.
+            _unmarkTerminalEmittedForCancelRollback(subagentId)
+            throw appendErr
+          }
           if (onProgress) {
             try {
               onProgress(stored)
@@ -162,7 +174,19 @@ export function dispatch(
           }
           break
         }
-        const stored = appendEvent(subagentId, evt)
+        let stored: ReturnType<typeof appendEvent>
+        try {
+          stored = appendEvent(subagentId, evt)
+        } catch (appendErr: unknown) {
+          // race-28 L165: log dropped non-terminal event so operator can diagnose.
+          console.error(
+            'dispatch pump: non-terminal appendEvent failed, event dropped',
+            { subagentId, eventType: evt.type },
+            appendErr,
+          )
+          // Continue pumping — do not kill the pump for a non-terminal drop.
+          continue
+        }
         if (onProgress) {
           try {
             onProgress(stored)

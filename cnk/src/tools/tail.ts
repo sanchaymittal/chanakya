@@ -13,7 +13,8 @@ export function tail(input: TailInput): TailResult {
   if (!input.subagentId) {
     throw new Error('subagentId is required')
   }
-  const since = Math.max(0, Number(input.since ?? 0))
+  const rawSince = Number(input.since ?? 0)
+  const since = Number.isFinite(rawSince) && rawSince >= 0 ? Math.floor(rawSince) : 0
   const limit = Math.min(
     MAX_LIMIT,
     Math.max(1, Number(input.limit ?? DEFAULT_LIMIT)),

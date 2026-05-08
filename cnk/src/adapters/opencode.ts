@@ -90,7 +90,14 @@ export class OpencodeAgentAdapter implements AgentAdapter {
     this._sessionId = null
 
     // Bridge external signal → internal controller.
-    args.signal?.addEventListener('abort', () => ac.abort(), { once: true })
+    // L93: pre-check aborted before adding listener to avoid stale-listener leak;
+    // store handler ref so we can removeEventListener in finally.
+    const _abortHandler = () => ac.abort()
+    if (args.signal?.aborted) {
+      ac.abort()
+    } else {
+      args.signal?.addEventListener('abort', _abortHandler, { once: true })
+    }
 
     yield { type: 'agent_init_started' }
 
@@ -144,7 +151,8 @@ export class OpencodeAgentAdapter implements AgentAdapter {
       // SDK 1.14+ wraps responses in { data, request, response }; fall back
       // to the legacy flat shape just in case.
       const sessionResult = await client.session.create({})
-      const sid: string = sessionResult?.data?.id ?? sessionResult?.id
+      // L146: both paths can be undefined — narrow to string | undefined before use.
+      const sid: string | undefined = sessionResult?.data?.id ?? sessionResult?.id
       if (!sid) throw new Error('session.create() did not return a session id')
       this._sessionId = sid
 
@@ -156,9 +164,11 @@ export class OpencodeAgentAdapter implements AgentAdapter {
       const { stream: eventStream } = await client.event.subscribe()
       const it: AsyncIterator<any> = (eventStream as AsyncIterable<any>)[Symbol.asyncIterator]()
       const firstEvtPromise = it.next()
-      // Suppress unhandled-rejection warnings on the floating promise; any
-      // rejection is re-thrown when we await it below.
-      firstEvtPromise.catch(() => {})
+      // L161: capture rejection so it surfaces at await site below, not silently.
+      // The .catch() only suppresses the unhandled-rejection warning; original
+      // promise still rejects and throws at await firstEvtPromise (L~195).
+      let _firstEvtError: unknown
+      firstEvtPromise.catch((err) => { _firstEvtError = err })
 
       // Parse model string — expected format: "<provider>/<model>".
       const modelStr = args.model ?? DEFAULT_MODEL
@@ -265,6 +275,8 @@ export class OpencodeAgentAdapter implements AgentAdapter {
         }
       }
     } finally {
+      // L93: remove external signal listener to prevent leak on normal exit.
+      args.signal?.removeEventListener('abort', _abortHandler)
       // CRITICAL: close the local HTTP server on every exit path.
       // close() is synchronous and safe to call even if the signal already
       // triggered server self-close (the SDK handles double-close gracefully).
@@ -285,7 +297,7 @@ export class OpencodeAgentAdapter implements AgentAdapter {
     if (this._client && this._sessionId) {
       await (this._client as any)
         .session.abort({ path: { id: this._sessionId } })
-        .catch(() => {})
+        .catch((err: unknown) => console.error('[opencode] session.abort failed:', err))
     }
     this._abort?.abort()
   }
@@ -354,6 +366,10 @@ export function translateEvent(
         // Skip pending — input is empty placeholder, running carries the args.
         if (status === 'pending') return []
 
+        // L300: drop tool events with empty callId — they would poison any
+        // callId-keyed state machine (e.g. tool_call without a stable id).
+        if (!callId) return []
+
         const out: AgentEvent[] = []
 
         // Emit tool_call once on first running/completed/failed/error sighting
@@ -377,12 +393,15 @@ export function translateEvent(
         // Emit tool_result on any terminal status so the protocol state-
         // machine closes. Per-call failure must surface as tool_result, not
         // a session-level error (matches gemini.ts:407 pattern).
+        // L320: set isError:true on failed/error statuses so upstream can
+        // distinguish tool errors from successful results.
         if (isTerminalCall) {
+          const isError = status !== 'completed'
           const result =
             status === 'completed'
               ? (state.output ?? state.metadata ?? null)
               : { status, error: state.error ?? state.message ?? null, output: state.output ?? null }
-          out.push({ type: 'tool_result', callId, result })
+          out.push({ type: 'tool_result', callId, result, ...(isError ? { isError: true } : {}) })
         }
 
         return out

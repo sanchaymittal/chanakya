@@ -20,7 +20,10 @@ const DEFAULT_MODELS = [
   'gemini-3.1-flash',
 ] as const
 
-type GeminiChildProcess = ChildProcessByStdio<null, Readable, Readable>
+// When intent goes via stdin, the child has a writable stdin pipe; otherwise null.
+type GeminiChildProcess =
+  | ChildProcessByStdio<null, Readable, Readable>
+  | ChildProcessByStdio<import('node:stream').Writable, Readable, Readable>
 
 // Real gemini --output-format stream-json emits lowercase `type` strings and
 // snake_case keys. Verified empirically against gemini 0.38.1 on 2026-05-06.
@@ -76,10 +79,18 @@ interface GeminiResultEvent {
   timestamp?: string
 }
 
+const KNOWN_GEMINI_EVENT_TYPES = new Set([
+  'init',
+  'message',
+  'tool_use',
+  'tool_result',
+  'result',
+])
+
 type GeminiEventListener = (event: GeminiStreamJsonEvent) => void
 type GeminiParseErrorListener = (line: string, err: Error) => void
 
-class GeminiStreamJsonParser {
+export class GeminiStreamJsonParser {
   private _residual = ''
   private _ended = false
 
@@ -136,6 +147,14 @@ class GeminiStreamJsonParser {
       return
     }
 
+    if (!KNOWN_GEMINI_EVENT_TYPES.has(parsed.type)) {
+      this._onParseError(
+        trimmed,
+        new Error(`unknown event type: ${parsed.type}`),
+      )
+      return
+    }
+
     this._onEvent(parsed as unknown as GeminiStreamJsonEvent)
   }
 }
@@ -182,11 +201,48 @@ class AsyncQueue<T> implements AsyncIterable<T>, AsyncIterator<T> {
   }
 }
 
+const INTENT_STDIN_THRESHOLD = 32 * 1024 // 32 KB
+
+/**
+ * Build the gemini spawn argument list and determine whether intent should be
+ * delivered via stdin (returns non-null stdinData) or via -p flag (null).
+ *
+ * Intent is routed via stdin when:
+ *   - It starts with `-` (would be ambiguous as a flag value in some parsers)
+ *   - It exceeds INTENT_STDIN_THRESHOLD (avoids OS ENAMETOOLONG / arg-list limit)
+ *
+ * Exported for unit tests.
+ */
+export function buildSpawnArgs(opts: {
+  intent: string
+  model: string | undefined
+}): { spawnArgs: string[]; stdinData: string | null } {
+  const { intent, model } = opts
+  const spawnArgs = ['--output-format', 'stream-json', '--yolo']
+  if (model) {
+    spawnArgs.push('--model', model)
+  }
+
+  const useStdin = intent.startsWith('-') || intent.length > INTENT_STDIN_THRESHOLD
+  if (useStdin) {
+    // Pass empty -p so gemini runs non-interactively; intent arrives via stdin.
+    spawnArgs.push('-p', '')
+    return { spawnArgs, stdinData: intent }
+  }
+
+  spawnArgs.push('-p', intent)
+  return { spawnArgs, stdinData: null }
+}
+
+type SpawnFn = typeof spawn
+
 export class GeminiAgentAdapter implements AgentAdapter {
   readonly name = 'gemini' as const
 
   private _abort: AbortController | null = null
   private _child: GeminiChildProcess | null = null
+  /** Overridable for tests — defaults to node:child_process spawn. */
+  _spawn: SpawnFn = spawn
 
   supportedModels(): readonly string[] {
     return DEFAULT_MODELS
@@ -195,25 +251,32 @@ export class GeminiAgentAdapter implements AgentAdapter {
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
     this._abort = new AbortController()
     const ac = this._abort
-    args.signal?.addEventListener('abort', () => ac.abort(), { once: true })
+    // Proxy external signal into internal AbortController.
+    // Handle already-aborted signal immediately.
+    if (args.signal?.aborted) {
+      ac.abort()
+    } else {
+      args.signal?.addEventListener('abort', () => ac.abort(), { once: true })
+    }
 
     yield { type: 'agent_init_started' }
 
-    // --yolo enables write-capable tools (write_file, run_shell_command) in
-    // headless mode. Without it the agent loop has read-only tools only.
-    const spawnArgs = ['--output-format', 'stream-json', '--yolo']
-    if (args.model) {
-      spawnArgs.push('--model', args.model)
-    }
-    spawnArgs.push('-p', args.intent)
+    const { spawnArgs, stdinData } = buildSpawnArgs({
+      intent: args.intent,
+      model: args.model,
+    })
 
     let child: GeminiChildProcess
     try {
-      child = spawn('gemini', spawnArgs, {
+      child = this._spawn('gemini', spawnArgs, {
         cwd: args.cwd,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      })
+        stdio: [stdinData !== null ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+      }) as unknown as GeminiChildProcess
       this._child = child
+      if (stdinData !== null && child.stdin) {
+        child.stdin.write(stdinData, 'utf8')
+        child.stdin.end()
+      }
     } catch (err: unknown) {
       yield {
         type: 'agent_init_failed',
@@ -226,6 +289,10 @@ export class GeminiAgentAdapter implements AgentAdapter {
       terminateChildWithGrace(child)
     }
     ac.signal.addEventListener('abort', abortChild, { once: true })
+    // Handle race: if abort fired between args.signal listener (above) and here.
+    if (ac.signal.aborted) {
+      terminateChildWithGrace(child)
+    }
 
     try {
       await waitForChildSpawn(child)
@@ -269,6 +336,9 @@ export class GeminiAgentAdapter implements AgentAdapter {
         }
         if (terminalQueued) {
           queue.end()
+          // Child may still be running (result event arrived before process exit).
+          // Kill it so it doesn't become an orphan.
+          terminateChildWithGrace(child)
         }
       },
       (line, err) => {
@@ -412,20 +482,23 @@ export function translateGeminiEvent(raw: unknown): AgentEvent[] {
 
     case 'result': {
       const stats = isRecord(raw.stats) ? raw.stats : {}
-      const status = typeof raw.status === 'string' ? raw.status : ''
+      const status = typeof raw.status === 'string' ? raw.status.toLowerCase() : ''
       const usage: AgentEvent = {
         type: 'usage',
         inputTokens: toTokenCount(stats.input_tokens),
         outputTokens: toTokenCount(stats.output_tokens),
         cachedTokens: toTokenCount(stats.cached),
       }
-      // Only status='success' is a successful terminal. Any other status
-      // (error/failure/cancelled/partial) must surface as a terminal `error`
-      // so callers can distinguish failure from success.
-      if (status && status !== 'success') {
-        return [usage, buildErrorEvent(`gemini result status=${status}`)]
+      // Success-class statuses: 'success', 'ok', 'completed'.
+      // Empty/missing status → usage only (no terminal event).
+      // Any other non-empty status (error/failure/cancelled/partial) → terminal error.
+      if (!status) {
+        return [usage]
       }
-      return [usage, { type: 'done', summary: '' }]
+      if (status === 'success' || status === 'ok' || status === 'completed') {
+        return [usage, { type: 'done', summary: '' }]
+      }
+      return [usage, buildErrorEvent(`gemini result status=${status}`)]
     }
 
     default:

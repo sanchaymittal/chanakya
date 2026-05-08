@@ -17,6 +17,17 @@ export interface CancelInput {
 export interface CancelOutput {
   ok: boolean
   alreadyTerminal?: boolean
+  /**
+   * Discriminates the two no-aborter cases when ok=false and alreadyTerminal=true:
+   *   'terminal' — subagent ran and finished; aborter was deregistered by the
+   *                dispatch finally block after a terminal event was emitted.
+   *   'unknown'  — subagentId was never registered, or _hasTerminalEmitted was
+   *                evicted from the bounded LRU set (false-negative window).
+   *
+   * Intentionally kept as an optional field so existing callers that only check
+   * ok/alreadyTerminal are not broken.
+   */
+  cause?: 'terminal' | 'unknown'
 }
 
 /**
@@ -34,7 +45,11 @@ export function cancel(input: CancelInput): CancelOutput {
   }
   const ac = getAborter(input.subagentId)
   if (!ac) {
-    return { ok: false, alreadyTerminal: true }
+    // Distinguish "already finished" from "never existed / state evicted".
+    // _hasTerminalEmitted uses a bounded LRU set; evicted entries fall back to
+    // 'unknown' (acceptable false-negative window, documented on CancelOutput).
+    const cause = _hasTerminalEmitted(input.subagentId) ? 'terminal' : 'unknown'
+    return { ok: false, alreadyTerminal: true, cause }
   }
   const reason = input.reason ?? 'cancelled by caller'
   // H7: claim the terminal slot first so the dispatch pump won't race a

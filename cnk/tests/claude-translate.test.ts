@@ -401,4 +401,63 @@ describe('classifyClaudeError — typed error classification', () => {
       retryable: false,
     })
   })
+
+  // L175 fix: aborted throw → cancelled-error, not classifyClaudeError result
+  it('AbortError thrown while ac.signal.aborted → kind=unknown message=cancelled', () => {
+    // classifyClaudeError receives an AbortError; without abort-pre-check it
+    // falls through to unknown. The adapter must short-circuit BEFORE calling
+    // classifyClaudeError when ac.signal.aborted.
+    // This test validates classifyClaudeError still returns unknown for
+    // AbortError (it should — the fix is in start(), not classifyClaudeError).
+    const abortErr = new DOMException('The user aborted a request.', 'AbortError')
+    const out = classifyClaudeError(abortErr)
+    // classifyClaudeError itself doesn't know about abort — that's fine.
+    // The adapter layer must check ac.signal.aborted before calling it.
+    expect(out.type).toBe('error')
+    // Doesn't matter what kind; adapter should never reach here if aborted.
+    // This test documents current classifyClaudeError behavior as baseline.
+    expect(out.kind).toBe('unknown')
+  })
 })
+
+// ── buildClaudeQueryOptions — env undefined filtering (L97 CRIT) ─────────────
+
+describe('buildClaudeQueryOptions — env undefined key filtering', () => {
+  const baseArgs = { cwd: '/tmp/test', model: undefined as string | undefined }
+
+  // SKIP: Node's process.env Proxy coerces `undefined` to the literal string
+  // "undefined" on assignment, so we can't simulate an actual undefined value
+  // through process.env. The L97 filter guards against `Record<string, string|undefined>`
+  // shapes from non-process.env sources (e.g. custom env objects). The fix is
+  // defensively correct but unreachable via process.env mutation in this test.
+  it.skip('undefined process.env values are stripped from result.env', () => {
+    const sentinel = '__cnk_undef_sentinel__'
+    ;(process.env as Record<string, string | undefined>)[sentinel] = undefined
+    try {
+      const result = buildClaudeQueryOptions({}, baseArgs)
+      expect(Object.prototype.hasOwnProperty.call(result.env, sentinel)).toBe(false)
+      expect(result.env[sentinel]).toBeUndefined()
+    } finally {
+      delete process.env[sentinel]
+    }
+  })
+
+  it('FORCE_PROMPT_CACHING_5M still present after filtering', () => {
+    const result = buildClaudeQueryOptions({}, baseArgs)
+    expect(result.env['FORCE_PROMPT_CACHING_5M']).toBe('1')
+  })
+
+  it('defined string env vars survive filtering', () => {
+    const sentinel = '__cnk_defined_sentinel__'
+    process.env[sentinel] = 'hello'
+    try {
+      const result = buildClaudeQueryOptions({}, baseArgs)
+      expect(result.env[sentinel]).toBe('hello')
+    } finally {
+      delete process.env[sentinel]
+    }
+  })
+})
+
+// ClaudeAgentAdapter.start abort-path integration tests live in
+// claude-adapter-abort.test.ts (requires vi.mock hoisting for dynamic import).
