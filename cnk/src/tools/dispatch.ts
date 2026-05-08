@@ -16,6 +16,8 @@ import { getRegistry } from '../event-protocol/registry.js'
 import { insertSub } from '../event-protocol/sub-store.js'
 import { genSigningKey } from '../event-protocol/hmac.js'
 import { parse } from '../event-protocol/cesql/parser.js'
+import { validateTarget } from '../mcp-tools/subscribe.js'
+import { openDb } from '../event-protocol/sqlite.js'
 import { buildTerminalEnvelope, type ParentContext, type TokenUsage } from '../event-protocol/envelope.js'
 import { nextSeq } from '../event-protocol/sequencer.js'
 import { emit } from '../event-protocol/broker.js'
@@ -104,32 +106,42 @@ export function _resetTerminalEmittedForTests(): void {
 }
 
 function createTransientSubs(subagentId: string, notify: NotifyTarget[]): void {
+  const validated = notify.map(t => validateTarget(t))
   const reg = getRegistry()
-  for (const target of notify) {
-    const filter = `subject = '${subagentId}' AND type = 'dev.cnk.subagent.terminal.v1'`
-    const subId = `sub_${ulid()}`
-    const now = new Date().toISOString()
-    const sub: Sub = {
-      subId,
-      filter,
-      filterAST: parse(filter),
-      target,
-      mode: 'structured',
-      signed: false,
-      oneShot: true,
-      signingKey: genSigningKey(),
-      signingKeyPrev: null,
-      signingKeyPrevValidUntil: null,
-      expiresAt: null,
-      lastSeenAt: now,
-      lastSeqByObject: new Map(),
-      failureCount: 0,
-      status: 'active',
-      consumerLabel: `transient:${subagentId}`,
-      createdAt: now,
-    }
-    insertSub(sub)
-    reg.add(sub)
+  const added: string[] = []
+  try {
+    openDb().transaction(() => {
+      for (const target of validated) {
+        const filter = `subject = '${subagentId}' AND type = 'dev.cnk.subagent.terminal.v1'`
+        const subId = `sub_${ulid()}`
+        const now = new Date().toISOString()
+        const sub: Sub = {
+          subId,
+          filter,
+          filterAST: parse(filter),
+          target,
+          mode: 'structured',
+          signed: false,
+          oneShot: true,
+          signingKey: genSigningKey(),
+          signingKeyPrev: null,
+          signingKeyPrevValidUntil: null,
+          expiresAt: null,
+          lastSeenAt: now,
+          lastSeqByObject: new Map(),
+          failureCount: 0,
+          status: 'active',
+          consumerLabel: `transient:${subagentId}`,
+          createdAt: now,
+        }
+        insertSub(sub)
+        reg.add(sub)
+        added.push(subId)
+      }
+    })()
+  } catch (err) {
+    for (const id of added) reg.remove(id)
+    throw err
   }
 }
 
