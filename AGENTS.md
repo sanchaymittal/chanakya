@@ -1,5 +1,106 @@
-# AGENTS.md
+# AGENTS.md — chanakya agentic OS
 
-See CLAUDE.md.
+This file is the single contract for AI coding agents working in this
+repository. It supersedes the deleted `CLAUDE.md` and `GEMINI.md`.
 
-This file is a Codex/AGENTS.md spec pointer. All agent instructions live in CLAUDE.md.
+## Repo shape
+
+`chanakya` is an agentic OS for coding agents. The current product is `cnk`
+(cross-provider subagent relay). The repo is an npm workspace:
+
+- `packages/cnk/` — daemon + thin CLI + MCP shim + adapters
+- `packages/notify/` — `cnk-notify` CLI shim for `kind=exec` subscriber transport
+- `packages/chanakya/` — umbrella package for the `@sanchaymittal/chanakya`
+  npm name (currently a placeholder; will re-export cnk when cnk ships a
+  programmatic API)
+
+All three packages are `private: true` with `version: 0.0.0`. Nothing is
+published to npm. Versions are placeholders until a future release decision.
+
+## Where to add code
+
+- New cnk feature → `packages/cnk/src/...`
+- New adapter → `packages/cnk/src/adapters/<name>.ts` + register in
+  `packages/cnk/src/adapters/index.ts`
+- New CLI subcommand → `packages/cnk/src/cli/<name>.ts` + register in
+  `packages/cnk/src/cli.ts`
+- New transport for `cnk sub create --kind <kind>` → extend
+  `packages/cnk/src/mcp-tools/subscribe.ts` validator + add a delivery path
+- Cross-cutting helper used by multiple packages → propose a new package
+  under `packages/<name>/` rather than reaching across paths
+
+## Daemon discipline
+
+cnk is daemon-first. The CLI and MCP shim are thin proxies over the same
+UDS-RPC daemon. Don't add features to one surface without the other —
+behavior parity is enforced.
+
+- **Notify-default**: register a `NotifyTarget`
+  (`{kind: 'file'|'exec', path|cmd, args?}`) per dispatch. Polling via `tail`
+  is for streaming, not terminal-event detection.
+- **Provider-native auth**: each adapter reads its provider's home dir
+  (`~/.claude/`, `~/.codex/`, `~/.gemini/`, etc). cnk holds no API keys.
+
+## Conventions
+
+- Tests live next to source under `packages/<pkg>/tests/`. Vitest. Run with
+  `npm test` at repo root (or per-package).
+- TDD where the work is logic-bearing. Mechanical changes (renames,
+  relocations, doc edits) don't need tests, but require a verification step.
+- Commits should be small and descriptive. Conventional-commits prefixes
+  (`feat:`, `fix:`, `chore:`, `docs:`, `test:`).
+- Branches: `feat/<short>` for features, `fix/<short>` for bugs,
+  `chore/<short>` for refactors and cleanup.
+- Open PRs against `main`. Do not push directly to `main`.
+
+## Subagent dispatch (this repo's own dogfood path)
+
+When working on cnk inside an agent harness, you can dispatch sibling
+subagents via cnk itself.
+
+From an MCP-speaking parent (Claude Code etc.):
+```ts
+mcp__cnk__dispatch({
+  agent: 'claude-code',
+  intent: '...',
+  notify: [{ kind: 'file', path: '/abs/inbox/done.json' }],
+})
+```
+
+From a shell:
+```bash
+cnk dispatch --intent '...' --agent claude-code \
+  --notify-file /abs/inbox/done.json
+```
+
+See `packages/cnk/README.md` for the full CLI/MCP surface.
+
+## Adding a new agent
+
+1. Create `packages/cnk/src/adapters/<name>.ts` implementing the adapter
+   interface (see existing adapters for the shape).
+2. Register in `packages/cnk/src/adapters/index.ts`.
+3. Add the agent name to the union in dispatch validation. Search for
+   existing adapter names (`'claude-code'`, `'codex'`, `'gemini'`,
+   `'opencode'`, `'antigravity'`, `'mock'`) to find every enum site.
+4. Add tests under `packages/cnk/tests/adapters/<name>.test.ts` covering
+   happy path + error path + token usage shape parity with `claude.ts`.
+5. Update `packages/cnk/README.md` adapter list.
+6. Document any provider-side quirks in the adapter's source comments
+   (kept minimal — README captures user-facing notes).
+
+## Things to avoid
+
+- Don't reach into `packages/<other>/src/...` via relative paths. Use the
+  workspace package name (`@sanchaymittal/cnk`, `@sanchaymittal/cnk-notify`).
+- Don't re-introduce harness-wiring directories (`.claude-plugin/`,
+  `.codex/`, `.opencode/`, `.ag/`). Users self-wire per
+  `packages/cnk/README.md`.
+- Don't recreate `CLAUDE.md` or `GEMINI.md`. This file is the contract.
+- Don't `npm publish` without an explicit decision recorded in a spec.
+- Don't add `_underscore`-prefixed fields to RPC inputs without stripping
+  them at the trust boundary (see `packages/cnk/src/mcp-tools/dispatch.ts`
+  for the pattern).
+- Don't claim work complete on the strength of a build pass alone — verify
+  against the documented baseline (cnk: 450 pass + 1 known race-28 flake +
+  10 skip; notify: 4 pass).
