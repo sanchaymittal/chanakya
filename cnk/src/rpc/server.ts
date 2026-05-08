@@ -5,10 +5,18 @@ import { ndjsonReader, ndjsonWriter, NdjsonParseError } from './ndjson-framing.j
 export type Handler = (params: any) => Promise<unknown>
 export type HandlerMap = Record<string, Handler>
 
-export interface RpcStop { (): Promise<void> }
+/** Callable stop with an inFlightCount property. Backward compatible with
+ * existing call-sites that just do `await stop()`. */
+export interface RpcStop {
+  (): Promise<void>
+  /** Count of handler invocations currently awaiting a result. */
+  inFlightCount(): number
+}
 
 export async function startRpcServer(socketPath: string, handlers: HandlerMap): Promise<RpcStop> {
   try { fs.unlinkSync(socketPath) } catch { /* sock not present */ }
+
+  let inFlight = 0
 
   const server = net.createServer((socket) => {
     const write = ndjsonWriter((b) => socket.write(b))
@@ -31,6 +39,7 @@ export async function startRpcServer(socketPath: string, handlers: HandlerMap): 
             write({ jsonrpc: '2.0', id: req.id ?? null, error: { code: -32601, message: 'method not found' } })
             continue
           }
+          inFlight++
           try {
             const result = await handler(req.params ?? {})
             write({ jsonrpc: '2.0', id: req.id ?? null, result })
@@ -38,6 +47,8 @@ export async function startRpcServer(socketPath: string, handlers: HandlerMap): 
             const msg = err instanceof Error ? err.message : String(err)
             const data = (err as { data?: unknown })?.data
             write({ jsonrpc: '2.0', id: req.id ?? null, error: { code: -32001, message: msg, data } })
+          } finally {
+            inFlight--
           }
         }
       } catch { socket.destroy() }
@@ -49,8 +60,10 @@ export async function startRpcServer(socketPath: string, handlers: HandlerMap): 
     server.listen(socketPath, () => { fs.chmodSync(socketPath, 0o600); resolve() })
   })
 
-  return async (): Promise<void> => {
+  const stop = (async (): Promise<void> => {
     await new Promise<void>((resolve) => { server.close(() => resolve()) })
     try { fs.unlinkSync(socketPath) } catch { /* already gone */ }
-  }
+  }) as RpcStop
+  stop.inFlightCount = (): number => inFlight
+  return stop
 }
