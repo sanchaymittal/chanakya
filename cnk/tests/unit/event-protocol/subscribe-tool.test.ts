@@ -104,3 +104,35 @@ describe('mcp__cnk__list_subscriptions', () => {
     expect(r.map(s => s.consumerLabel).sort()).toEqual(['alpha', 'beta'])
   })
 })
+
+import { subPing } from '../../../src/mcp-tools/sub-ping.js'
+import { rotateSigningKey } from '../../../src/mcp-tools/rotate-signing-key.js'
+
+describe('mcp__cnk__sub_ping', () => {
+  it('refreshes lastSeenAt without delivering', () => {
+    const out = subscribe({ filter: "subject = 'p'", target: { kind: 'file', path: '/tmp/p.ndjson' } })
+    const before = getRegistry().get(out.subId)!.lastSeenAt
+    const r = subPing({ subId: out.subId })
+    expect(r.ok).toBe(true)
+    expect(r.lastSeenAt >= before).toBe(true)
+  })
+
+  it('returns ok:false on unknown subId', () => {
+    expect(subPing({ subId: 'sub_no' }).ok).toBe(false)
+  })
+})
+
+describe('mcp__cnk__rotate_signing_key', () => {
+  it('returns new key + grace window; old key stored in prev field', () => {
+    const out = subscribe({ filter: "subject = 'k'", target: { kind: 'file', path: '/tmp/k.ndjson' } })
+    const r = rotateSigningKey({ subId: out.subId })
+    expect(r.newSigningKey).not.toBe(out.signingKey)
+    expect(Date.parse(r.oldKeyValidUntil)).toBeGreaterThan(Date.now())
+    const sub = getRegistry().get(out.subId)!
+    expect(sub.signingKeyPrev).not.toBeNull()
+  })
+
+  it('throws on unknown subId', () => {
+    expect(() => rotateSigningKey({ subId: 'sub_no' })).toThrow()
+  })
+})
