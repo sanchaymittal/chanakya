@@ -202,7 +202,7 @@ export async function startServer(): Promise<void> {
       if (!handler) throw new Error(`unknown tool: ${name}`)
       let resolvedArgs: unknown = input
       if (name === 'dispatch') resolvedArgs = validateDispatchInput(input)
-      const result = await (handler as (a: unknown) => Promise<unknown>)(resolvedArgs)
+      const result = await (handler as unknown as (a: unknown) => unknown)(resolvedArgs)
       return {
         content: [{ type: 'text' as const, text: JSON.stringify(result) }],
         isError: false,
