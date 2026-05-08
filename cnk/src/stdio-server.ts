@@ -21,8 +21,7 @@ import { unsubscribe, type UnsubscribeInput } from './mcp-tools/unsubscribe.js'
 import { listSubscriptions, type ListSubscriptionsInput } from './mcp-tools/list-subscriptions.js'
 import { subPing, type SubPingInput } from './mcp-tools/sub-ping.js'
 import { rotateSigningKey, type RotateSigningKeyInput } from './mcp-tools/rotate-signing-key.js'
-import { startGcTick } from './event-protocol/gc.js'
-import { getRegistry } from './event-protocol/registry.js'
+import { startDaemon } from './daemon/index.js'
 
 const VALID_PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'bypassPermissions'] as const
 const VALID_SANDBOX_MODES = ['read-only', 'workspace-write', 'danger-full-access'] as const
@@ -190,14 +189,12 @@ export const TOOL_DEFS = [
 ]
 
 export async function startServer(): Promise<void> {
+  const daemon = await startDaemon({ inProcess: true })
+
   const server = new Server(
     { name: 'cnk', version: '0.0.1' },
     { capabilities: { tools: {} } },
   )
-
-  // Hydrate registry + start GC tick on server startup.
-  getRegistry()  // triggers hydrate via singleton
-  startGcTick()
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: TOOL_DEFS,
@@ -253,4 +250,7 @@ export async function startServer(): Promise<void> {
 
   const transport = new StdioServerTransport()
   await server.connect(transport)
+
+  process.on('SIGTERM', async () => { await daemon.close(); process.exit(0) })
+  process.on('SIGINT', async () => { await daemon.close(); process.exit(0) })
 }
