@@ -69,3 +69,22 @@ cnk itself never holds an API key.
 No state machine, no DAG, no per-task git worktree, no decision cache, no scoring,
 no PR creation, no SQLite, no observability adapters, no retry loop. Caller pins
 agent + model. Caller decides retry policy. Caller commits + opens PRs themselves.
+
+## Adapter notes
+
+### Gemini adapter — known limitation
+
+The gemini adapter wraps the `gemini` CLI binary (`--output-format stream-json`),
+which is Google's documented programmatic interface. The CLI applies a default
+system prompt and autoloads `~/.gemini/gemini.md` on every run, costing ~20K
+input tokens before the user prompt. The adapter cannot suppress this overhead
+without leaving the documented public surface.
+
+User workaround: write an empty `~/.gemini/gemini.md` to drop ~4-5K of the
+overhead. The CLI default sysprompt remains.
+
+Structural fix: pending publication of `@google/gemini-cli-sdk` (currently
+source-only at github.com/google-gemini/gemini-cli `packages/sdk/`), which
+exposes a custom `instructions:` field that replaces the default sysprompt.
+See `docs/superpowers/specs/2026-05-08-gemini-adapter-sdk-migration-design.md`
+§12 for the future migration path.

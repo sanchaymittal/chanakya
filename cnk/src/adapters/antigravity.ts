@@ -56,6 +56,12 @@ export class AntigravityAgentAdapter implements AgentAdapter {
 
   private _abort: AbortController | null = null
 
+  /**
+   * Injection seam for tests. If set, replaces the real loadAgModules() call.
+   * Tests assign a fake AG module factory here; production leaves this null.
+   */
+  _loadAgModules: (() => Promise<Awaited<ReturnType<typeof loadAgModules>>>) | null = null
+
   supportedModels(): readonly string[] {
     return SUPPORTED_MODELS
   }
@@ -63,14 +69,19 @@ export class AntigravityAgentAdapter implements AgentAdapter {
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
     this._abort = new AbortController()
     const ac = this._abort
-    args.signal?.addEventListener('abort', () => ac.abort(), { once: true })
+    // fix-list antigravity.ts:66 (YELLOW): anonymous handler was never removed.
+    // If caller's signal aborted after done/error, the stale listener would fire
+    // ac.abort() on an already-finished controller — leaking intent across runs
+    // and triggering spurious abort logs. Name the handler so finally can remove it.
+    const onAbort = () => ac.abort()
+    args.signal?.addEventListener('abort', onAbort, { once: true })
 
     yield { type: 'agent_init_started' }
 
     // Load AG modules — dynamic import keeps us in ESM while consuming CJS.
     let ag: Awaited<ReturnType<typeof loadAgModules>>
     try {
-      ag = await loadAgModules()
+      ag = await (this._loadAgModules ? this._loadAgModules() : loadAgModules())
     } catch (err: unknown) {
       yield {
         type: 'agent_init_failed',
@@ -203,29 +214,46 @@ export class AntigravityAgentAdapter implements AgentAdapter {
         notify?.()
       })
 
+    // fix-list antigravity.ts:207-220 (RED): ac.signal.aborted re-read in finally
+    // is a snapshot at finally-entry time, not at the loop-exit decision point.
+    // If abort fires between `break outer` (triggered by done/error dequeue) and
+    // the finally block, finally sees aborted=true and takes the 5s-grace path
+    // even though the loop exited on a normal done/error — not a cancel.
+    // Capture abort state at each explicit exit point before entering finally.
+    let wasAborted = false
     try {
       outer: while (true) {
         while (pending.length > 0) {
           const e = pending.shift()!
           yield e
-          if (e.type === 'done' || e.type === 'error') break outer
+          if (e.type === 'done' || e.type === 'error') {
+            // Snapshot at this exact point — abort may fire between here and finally.
+            wasAborted = ac.signal.aborted
+            break outer
+          }
         }
         if (terminated) break
         await waitForEvent()
         // Aborted with no queued events — emit cancellation and stop.
         if (ac.signal.aborted && pending.length === 0) {
+          wasAborted = true
           yield { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
           break
         }
       }
     } finally {
+      // fix-list antigravity.ts:66 (YELLOW): remove named abort listener so
+      // caller's signal does not fire ac.abort() after this run is complete.
+      args.signal?.removeEventListener('abort', onAbort)
       // fix-list antigravity.ts:200 (HIGH, seen 2×): runAgent has no
       // AbortSignal — only a logger-callback throw can interrupt it. After
       // cancel, AG may still be in an idle wait (mid LLM HTTP call) with no
       // logger callbacks pending → `await runPromise` would hang and
       // shutdownMcpServers never runs, leaking MCP clients. Race the await
       // against a 5s grace timer when cancelled so cleanup always proceeds.
-      if (ac.signal.aborted) {
+      // Use wasAborted (captured at loop exit) not ac.signal.aborted (snapshot
+      // at finally entry) to avoid spurious 5s-race on normal done/error path.
+      if (wasAborted) {
         await Promise.race([
           runPromise.catch(() => {}),
           new Promise<void>((r) => setTimeout(r, 5000)),

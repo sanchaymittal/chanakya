@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { stdin } from 'node:process'
 
 interface CEEnvelope {
@@ -14,13 +14,20 @@ export function handleEnvelope(env: CEEnvelope, vars: Record<string, string | un
   const inbox = vars['CNK_INBOX']
   if (inbox === undefined || inbox.length === 0) throw new Error('CNK_INBOX is required')
   const pc = env.data?.parentContext
-  const sessionId = pc?.sessionId
-  const callId = pc?.callId
+  const rawSession = String(pc?.sessionId ?? '')
+  const rawCall = String(pc?.callId ?? '')
+  const safeSession = basename(rawSession)
+  const safeCall = basename(rawCall)
+  const valid = safeSession === rawSession && safeCall === rawCall
+    && safeSession.length > 0 && safeCall.length > 0
+    && !safeSession.startsWith('.') && !safeCall.startsWith('.')
   let outPath: string
-  if (sessionId !== undefined && callId !== undefined) {
-    outPath = join(inbox, sessionId, `${callId}.json`)
+  if (valid) {
+    outPath = join(inbox, safeSession, `${safeCall}.json`)
   } else {
-    outPath = join(inbox, 'orphans', `${env.id}.json`)
+    const safeId = basename(env.id)
+    if (safeId.length === 0 || safeId.startsWith('.')) return
+    outPath = join(inbox, 'orphans', `${safeId}.json`)
   }
   mkdirSync(dirname(outPath), { recursive: true })
   writeFileSync(outPath, JSON.stringify(env, null, 2), 'utf8')

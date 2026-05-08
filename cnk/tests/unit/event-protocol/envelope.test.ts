@@ -65,6 +65,20 @@ describe('buildTerminalEnvelope', () => {
     expect(env.data['errorMessage']).toBe('auth')
   })
 
+  it('done summary sliced to 2048 chars', () => {
+    const longSummary = 'a'.repeat(3000)
+    const env = buildTerminalEnvelope({
+      subagentId: '00000000-0000-4000-8000-000000000000',
+      agent: 'claude-code',
+      terminalEvent: { type: 'done', summary: longSummary },
+      tokenUsage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreate5m: 0, cacheCreate1h: 0 },
+      wallMs: 0,
+      parentContext: {},
+      sequence: 1,
+    })
+    expect((env.data['summary'] as string).length).toBe(2048)
+  })
+
   it('time is RFC3339 UTC with millisecond precision', () => {
     const env = buildTerminalEnvelope({
       subagentId: '00000000-0000-4000-8000-000000000000',

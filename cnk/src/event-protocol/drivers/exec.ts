@@ -34,6 +34,7 @@ export async function execDriver(
       env: childEnv,
       stdio: ['pipe', 'pipe', 'pipe'],
     })
+    child.stdin.on('error', () => { /* swallow EPIPE; child exit code is the source of truth */ })
     let stderr = ''
     let killed = false
     const sigtermTimer = setTimeout(() => {

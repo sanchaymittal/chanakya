@@ -5,7 +5,7 @@
 
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, parse as parsePath, resolve } from 'node:path'
 
 interface PricingRow {
   input: number
@@ -162,23 +162,7 @@ function readSessionIdFromCnkJsonl(path: string): string | null {
 }
 
 function readCnkSubagentCwd(subagentId: string): string {
-  const path = join(cnkHome(), 'subagents', `${subagentId}.jsonl`)
-  if (!existsSync(path)) {
-    throw new Error(`subagent JSONL not found: ${path}`)
-  }
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed) continue
-    try {
-      const parsed = JSON.parse(trimmed) as CnkSubagentLine
-      if (parsed.event?.type === 'subagent_started' && parsed.event.cwd) {
-        return parsed.event.cwd
-      }
-    } catch {
-      // skip malformed lines
-    }
-  }
-  throw new Error(`no subagent_started event with cwd in cnk JSONL for ${subagentId}`)
+  return readCwdFromCnkJsonl(join(cnkHome(), 'subagents', `${subagentId}.jsonl`))
 }
 
 interface SessionAggregate {
@@ -306,13 +290,39 @@ export function computeCost(model: string, tokens: UsageTokens): UsageCost {
   return cost
 }
 
+/**
+ * Fallback for L102: when sanitizeCwdForProjectDir produces a name that
+ * doesn't match the real CC project dir (e.g. macOS symlink expansion or
+ * special-char mismatch), scan every sibling dir under projectsBase for
+ * <sessionId>.jsonl. Returns the first match found, or null.
+ */
+function findSessionJsonlInProjectsBase(
+  projectsBase: string,
+  sessionId: string,
+): string | null {
+  if (!existsSync(projectsBase)) return null
+  let entries: string[]
+  try {
+    entries = readdirSync(projectsBase)
+  } catch {
+    return null
+  }
+  for (const entry of entries) {
+    const candidate = join(projectsBase, entry, `${sessionId}.jsonl`)
+    if (existsSync(candidate)) return candidate
+  }
+  return null
+}
+
 export interface ComputeUsageOptions {
   /** Override the cnk subagent JSONL path (test seam). */
   subagentJsonlPath?: string
   /** Override the Claude session JSONL path (test seam). */
   sessionJsonlPath?: string
-  /** Override the Claude project dir (test seam). */
+  /** Override the Claude project dir (test seam). Skips sanitizer + projects-base lookup. */
   _projectDirOverride?: string
+  /** Override the Claude projects base dir (test seam). Used for fallback scan. */
+  _projectsBaseOverride?: string
 }
 
 export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {}): UsageResult {
@@ -328,18 +338,28 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
   if (opts.sessionJsonlPath !== undefined) {
     sessionPath = opts.sessionJsonlPath
   } else {
+    const projectsBase = opts._projectsBaseOverride ?? claudeProjectsBase()
     const projectDir =
       opts._projectDirOverride ??
-      join(claudeProjectsBase(), sanitizeCwdForProjectDir(cwd))
+      join(projectsBase, sanitizeCwdForProjectDir(cwd))
     // fix-list usage.ts:113/117/105 (HIGH, seen 3×/2×/MED): mtime-based
     // selection misattributes cost when multiple cnk runs share a cwd.
     // Prefer the sessionId recorded in cnk's session-level usage event
     // and fall back to mtime only if the event is absent or the file is
     // missing (older runs / pre-fix subagent JSONLs).
     const cnkSessionId = readSessionIdFromCnkJsonl(subagentJsonlPath)
-    const exact = cnkSessionId
+    let exact = cnkSessionId
       ? findSessionJsonlBySessionId(projectDir, cnkSessionId)
       : null
+    // fix-list race28 L102: sanitizeCwdForProjectDir may produce a name that
+    // doesn't match the actual CC project dir (e.g. macOS symlink expansion
+    // differences, colon/unicode separators, case-insensitive FS).
+    // When we have a cnkSessionId but the sanitized dir is wrong (exact===null
+    // and the dir is missing/empty), scan ALL sibling project dirs for the
+    // session file before falling back to mtime selection.
+    if (!exact && cnkSessionId && !existsSync(projectDir)) {
+      exact = findSessionJsonlInProjectsBase(projectsBase, cnkSessionId)
+    }
     const found = exact ?? findLatestSessionJsonl(projectDir)
     if (!found) {
       throw new Error(`no Claude session JSONL found for cwd ${cwd} (project dir: ${projectDir})`)
@@ -347,7 +367,7 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
     sessionPath = found
   }
 
-  const sessionId = sessionPath.split('/').pop()?.replace(/\.jsonl$/, '') ?? 'unknown'
+  const sessionId = parsePath(sessionPath).name || 'unknown'
   const { perModel, tokens, primaryModel, turns } = readClaudeSession(sessionPath)
   const cost = computeCostMultiModel(perModel)
 

@@ -35,7 +35,7 @@ export function buildTerminalEnvelope(a: BuildTerminalArgs): CEEnvelope {
   let errorMessage: string | undefined
   if (a.terminalEvent.type === 'done') {
     terminal = 'done'
-    summary = a.terminalEvent.summary
+    summary = a.terminalEvent.summary.slice(0, 2048)
   } else if (a.terminalEvent.type === 'error') {
     terminal = 'error'
     errorMessage = a.terminalEvent.message

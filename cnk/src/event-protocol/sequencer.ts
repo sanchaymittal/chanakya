@@ -19,6 +19,12 @@ export function nextSeq(subject: string): number {
   return next
 }
 
+export function rewindSeq(subject: string, prev: number): void {
+  _mem.set(subject, prev)
+  const db = openDb()
+  db.prepare(`UPDATE subagent_seq SET last_seq = ? WHERE subject = ?`).run(prev, subject)
+}
+
 export function _resetSequencerForTests(): void {
   _mem.clear()
 }

@@ -8,9 +8,11 @@ export function genSigningKey(): Buffer {
 
 export function canonicalize(obj: unknown): string {
   if (obj === null || typeof obj !== 'object') return JSON.stringify(obj)
-  if (Array.isArray(obj)) return '[' + obj.map(canonicalize).join(',') + ']'
+  if (Array.isArray(obj)) {
+    return '[' + obj.map(v => v === undefined ? 'null' : canonicalize(v)).join(',') + ']'
+  }
   const o = obj as Record<string, unknown>
-  const keys = Object.keys(o).sort()
+  const keys = Object.keys(o).filter(k => o[k] !== undefined).sort()
   return '{' + keys.map(k => JSON.stringify(k) + ':' + canonicalize(o[k])).join(',') + '}'
 }
 

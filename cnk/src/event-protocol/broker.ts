@@ -1,4 +1,5 @@
 import { appendCEEvent } from './jsonl-events.js'
+import { rewindSeq } from './sequencer.js'
 import { getRegistry } from './registry.js'
 import { fileDriver } from './drivers/file.js'
 import { execDriver } from './drivers/exec.js'
@@ -25,7 +26,16 @@ async function deliver(sub: Sub, env: CEEnvelope): Promise<void> {
 
 export async function emit(env: CEEnvelope): Promise<void> {
   // Durable-first invariant (spec §7.4): write JSONL before fan-out.
-  appendCEEvent(env)
+  // If append fails, rewind the sequence counter so no gap is created.
+  try {
+    appendCEEvent(env)
+  } catch (err) {
+    const cur = Number(env.sequence)
+    if (Number.isFinite(cur) && cur > 0) {
+      rewindSeq(env.subject, cur - 1)
+    }
+    throw err
+  }
 
   const reg = getRegistry()
   const matched = reg.match(env)

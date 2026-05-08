@@ -221,6 +221,97 @@ describe('computeUsage: prefers cnk-recorded sessionId over mtime', () => {
   })
 })
 
+// ── fix-list race28 L350 — sessionId via path.basename ───────────────────────
+
+describe('computeUsage: sessionId extracted correctly from session path', () => {
+  it('sessionId strips .jsonl from basename only (not intermediate path parts)', () => {
+    const dir = tmp()
+    const subagentPath = join(dir, 'sub.jsonl')
+    // Session file named with hyphens and dots in intermediate dir names
+    const nestedDir = join(dir, 'some-dir.with.dots')
+    mkdirSync(nestedDir, { recursive: true })
+    const sessionPath = join(nestedDir, 'my-session-id.jsonl')
+    writeJsonl(subagentPath, [{ event: { type: 'subagent_started', cwd: dir } }])
+    writeJsonl(sessionPath, [makeAssistantLine('m', { input_tokens: 5 })])
+
+    const result = computeUsage('r', { subagentJsonlPath: subagentPath, sessionJsonlPath: sessionPath })
+    // Must be just "my-session-id", not "some-dir.with.dots/my-session-id" or anything else
+    expect(result.sessionId).toBe('my-session-id')
+  })
+})
+
+// ── fix-list race28 L165/L365 — consolidate duplicate cwd readers ─────────────
+
+describe('computeUsage: readCwdFromCnkJsonl consolidated', () => {
+  it('both implicit (subagentId) and explicit (subagentJsonlPath) code paths read cwd from same JSONL parser', () => {
+    // Test explicit path (readCwdFromCnkJsonl). Implicit path (readCnkSubagentCwd)
+    // should use the same impl — any future drift would fail one of these.
+    const dir = tmp()
+    const subagentPath = join(dir, 'sub.jsonl')
+    const sessionPath = join(dir, 'sess.jsonl')
+    const cwdValue = '/some/real/cwd'
+    writeJsonl(subagentPath, [
+      { event: { type: 'subagent_started', cwd: cwdValue } },
+    ])
+    writeJsonl(sessionPath, [makeAssistantLine('m', { input_tokens: 1 })])
+    const result = computeUsage('x', { subagentJsonlPath: subagentPath, sessionJsonlPath: sessionPath })
+    expect(result.cwd).toBe(cwdValue)
+  })
+})
+
+// ── fix-list race28 L102 — sanitizer mismatch fallback scan ──────────────────
+
+describe('computeUsage: fallback scan when sanitized project dir does not exist', () => {
+  it('finds session JSONL in sibling project dir when sanitized name mismatches', () => {
+    const base = tmp()
+    const subagentPath = join(base, 'sub.jsonl')
+
+    // Real project dir uses a different sanitized name (e.g. macOS realpath expansion
+    // or special-char difference). We put the session JSONL there.
+    const realProjectDir = join(base, 'projects', '-real-project-dir')
+    mkdirSync(realProjectDir, { recursive: true })
+    const sessionPath = join(realProjectDir, 'sess-fallback.jsonl')
+    writeJsonl(sessionPath, [makeAssistantLine('fb1', { input_tokens: 42 })])
+
+    // cnk JSONL: cwd points to a dir whose sanitized name won't match realProjectDir.
+    // The usage event carries the sessionId so the fallback can scan by session file.
+    const fakeCwd = '/this/path/does-not-sanitize-to-real'
+    writeJsonl(subagentPath, [
+      { event: { type: 'subagent_started', cwd: fakeCwd } },
+      { event: { type: 'usage', sessionLevel: true, sessionId: 'sess-fallback' } },
+    ])
+
+    const projectsBaseDir = join(base, 'projects')
+
+    const result = computeUsage('fb', {
+      subagentJsonlPath: subagentPath,
+      _projectsBaseOverride: projectsBaseDir,
+    } as any)
+
+    expect(result.sessionId).toBe('sess-fallback')
+    expect(result.tokens.input).toBe(42)
+  })
+
+  it('falls back to mtime selection when sessionId is unavailable and sanitized dir exists', () => {
+    const base = tmp()
+    const subagentPath = join(base, 'sub.jsonl')
+    // cwd = base, sanitized dir will exist (base dir itself as override)
+    writeJsonl(subagentPath, [
+      { event: { type: 'subagent_started', cwd: base } },
+      // No usage event → no sessionId
+    ])
+    const sessionPath = join(base, 'sess-mtime.jsonl')
+    writeJsonl(sessionPath, [makeAssistantLine('m1', { input_tokens: 7 })])
+
+    // Use _projectDirOverride so mtime selection works in this dir
+    const result = computeUsage('mt', {
+      subagentJsonlPath: subagentPath,
+      _projectDirOverride: base,
+    } as any)
+    expect(result.tokens.input).toBe(7)
+  })
+})
+
 describe('formatters', () => {
   it('human-readable output contains required fields', () => {
     const dir = tmp()
