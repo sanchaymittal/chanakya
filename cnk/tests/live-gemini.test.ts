@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import { dispatch } from '../src/tools/dispatch.js'
 import { tail } from '../src/tools/tail.js'
 import { _resetForTests } from '../src/subagent-store.js'
+import type { AgentEvent } from '../src/adapter.js'
 
 const LIVE = process.env.CNK_LIVE_SMOKE === '1'
 
@@ -92,5 +93,29 @@ describeIfLive('tier-2 live gemini smoke', () => {
     expect(existsSync(outputFile)).toBe(true)
     const content = readFileSync(outputFile, 'utf8')
     expect(content).toMatch(/hello cnk/)
+
+    // Harvest contract assertions — Tasks 3-6 output
+    const agentEvents: AgentEvent[] = events
+      .map((e) => e.event)
+      .filter((p): p is AgentEvent => p.type !== 'subagent_started')
+
+    const sessionUsage = agentEvents.find(
+      (e): e is Extract<AgentEvent, { type: 'usage' }> =>
+        e.type === 'usage' && e.sessionLevel === true,
+    )
+    expect(sessionUsage).toBeDefined()
+    expect(sessionUsage!.serviceTier).toBe('free-oauth')
+    expect(sessionUsage!.costUsd).toBe(0)
+    expect(typeof sessionUsage!.sessionId).toBe('string')
+    expect(sessionUsage!.sessionId!.length).toBeGreaterThan(0)
+    expect(typeof sessionUsage!.model).toBe('string')
+    expect(sessionUsage!.model!.length).toBeGreaterThan(0)
+    expect(typeof sessionUsage!.durationMs).toBe('number')
+    expect(sessionUsage!.inputTokens).toBeGreaterThan(0)
+
+    const done = agentEvents.find((e) => e.type === 'done') as Extract<AgentEvent, { type: 'done' }>
+    expect(done).toBeDefined()
+    // Free-tier 0.38.1 emits a final non-empty assistant message for any successful prompt.
+    expect(done.summary.length).toBeGreaterThan(0)
   }, 260_000)
 })
