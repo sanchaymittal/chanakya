@@ -9,6 +9,7 @@ import {
   translateGeminiEvent,
   terminateChildWithGrace,
   BoundedTextBuffer,
+  GeminiStreamJsonParser,
 } from '../src/adapters/gemini.js'
 
 describe('translateGeminiEvent', () => {
@@ -306,5 +307,99 @@ describe('BoundedTextBuffer', () => {
     const buf = new BoundedTextBuffer(100)
     buf.push('abc')
     expect(buf.bytes()).toBe(3)
+  })
+})
+
+// ─── finding #7: status case-normalisation ────────────────────────────────────
+describe('translateGeminiEvent — result status case normalisation', () => {
+  it('status SUCCESS (uppercase) → usage + done', () => {
+    const events = translateGeminiEvent({ type: 'result', status: 'SUCCESS' })
+    expect(events).toHaveLength(2)
+    expect(events[1]).toEqual({ type: 'done', summary: '' })
+  })
+
+  it('status Success (mixed case) → usage + done', () => {
+    const events = translateGeminiEvent({ type: 'result', status: 'Success' })
+    expect(events).toHaveLength(2)
+    expect(events[1]).toEqual({ type: 'done', summary: '' })
+  })
+
+  it('status ok → usage + done', () => {
+    const events = translateGeminiEvent({ type: 'result', status: 'ok' })
+    expect(events).toHaveLength(2)
+    expect(events[1]).toEqual({ type: 'done', summary: '' })
+  })
+
+  it('status OK → usage + done', () => {
+    const events = translateGeminiEvent({ type: 'result', status: 'OK' })
+    expect(events).toHaveLength(2)
+    expect(events[1]).toEqual({ type: 'done', summary: '' })
+  })
+
+  it('status completed → usage + done', () => {
+    const events = translateGeminiEvent({ type: 'result', status: 'completed' })
+    expect(events).toHaveLength(2)
+    expect(events[1]).toEqual({ type: 'done', summary: '' })
+  })
+
+  it('status COMPLETED → usage + done', () => {
+    const events = translateGeminiEvent({ type: 'result', status: 'COMPLETED' })
+    expect(events).toHaveLength(2)
+    expect(events[1]).toEqual({ type: 'done', summary: '' })
+  })
+})
+
+// ─── finding #6: usage-only result (missing/empty status) ─────────────────────
+describe('translateGeminiEvent — usage-only result', () => {
+  it('result with empty status → usage only (no done, no error)', () => {
+    const events = translateGeminiEvent({ type: 'result', status: '' })
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ type: 'usage' })
+  })
+
+  it('result with missing status → usage only', () => {
+    const events = translateGeminiEvent({ type: 'result' })
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ type: 'usage' })
+  })
+})
+
+// ─── finding #2: brace-recovery rejects garbage (no valid `type` enum) ────────
+describe('GeminiStreamJsonParser — brace-recovery type validation', () => {
+  it('garbage fragment {"foo":"bar"} rejected, does not call onEvent', () => {
+    const events: unknown[] = []
+    const errors: string[] = []
+    const parser = new GeminiStreamJsonParser(
+      (evt) => events.push(evt),
+      (line) => errors.push(line),
+    )
+    parser.feed('PREFIX{"foo":"bar"}\n')
+    parser.end()
+    expect(events).toHaveLength(0)
+    expect(errors).toHaveLength(1)
+  })
+
+  it('garbage fragment with unknown type string rejected', () => {
+    const events: unknown[] = []
+    const errors: string[] = []
+    const parser = new GeminiStreamJsonParser(
+      (evt) => events.push(evt),
+      (line) => errors.push(line),
+    )
+    parser.feed('GARBAGE{"type":"totally_unknown_type","x":1}\n')
+    parser.end()
+    expect(events).toHaveLength(0)
+    expect(errors).toHaveLength(1)
+  })
+
+  it('valid recovered event (known type) still accepted', () => {
+    const events: unknown[] = []
+    const parser = new GeminiStreamJsonParser(
+      (evt) => events.push(evt),
+    )
+    parser.feed('GARBAGE{"type":"init","session_id":"s1"}\n')
+    parser.end()
+    // init emits no AgentEvent but parser should NOT error
+    expect(events).toHaveLength(1) // raw event received by parser
   })
 })
