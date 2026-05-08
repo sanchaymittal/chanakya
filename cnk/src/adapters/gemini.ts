@@ -218,7 +218,12 @@ export function buildSpawnArgs(opts: {
   model: string | undefined
 }): { spawnArgs: string[]; stdinData: string | null } {
   const { intent, model } = opts
-  const spawnArgs = ['--output-format', 'stream-json', '--yolo']
+  const spawnArgs = [
+    '--output-format', 'stream-json',
+    '--yolo',
+    '--allowed-tools',
+    'read_file', 'write_file', 'glob', 'grep_search', 'replace', 'run_shell_command',
+  ]
   if (model) {
     spawnArgs.push('--model', model)
   }

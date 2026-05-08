@@ -128,6 +128,21 @@ describe('buildSpawnArgs — intent argv injection + size (#1, #3)', () => {
     const { spawnArgs } = buildSpawnArgs({ intent: 'hello', model: undefined })
     expect(spawnArgs).toContain('--yolo')
   })
+
+  it('includes --allowed-tools allowlist matching cnk worker discipline', () => {
+    const { spawnArgs } = buildSpawnArgs({ intent: 'hello', model: undefined })
+    // Flag should appear once, followed by 6 tool names in declared order.
+    const idx = spawnArgs.indexOf('--allowed-tools')
+    expect(idx).toBeGreaterThanOrEqual(0)
+    expect(spawnArgs.slice(idx + 1, idx + 7)).toEqual([
+      'read_file',
+      'write_file',
+      'glob',
+      'grep_search',
+      'replace',
+      'run_shell_command',
+    ])
+  })
 })
 
 // ─── finding #4: abort during stream → child SIGTERM ────────────────────────
