@@ -128,6 +128,21 @@ describe('buildSpawnArgs — intent argv injection + size (#1, #3)', () => {
     const { spawnArgs } = buildSpawnArgs({ intent: 'hello', model: undefined })
     expect(spawnArgs).toContain('--yolo')
   })
+
+  it('includes --allowed-tools allowlist matching cnk worker discipline', () => {
+    const { spawnArgs } = buildSpawnArgs({ intent: 'hello', model: undefined })
+    // Flag should appear once, followed by 6 tool names in declared order.
+    const idx = spawnArgs.indexOf('--allowed-tools')
+    expect(idx).toBeGreaterThanOrEqual(0)
+    expect(spawnArgs.slice(idx + 1, idx + 7)).toEqual([
+      'read_file',
+      'write_file',
+      'glob',
+      'grep_search',
+      'replace',
+      'run_shell_command',
+    ])
+  })
 })
 
 // ─── finding #4: abort during stream → child SIGTERM ────────────────────────
@@ -178,6 +193,64 @@ describe('GeminiAgentAdapter — abort propagates SIGTERM (#4)', () => {
 
     expect(child._killSigs.length).toBeGreaterThan(0)
     expect(child._killSigs[0]).toBe('SIGTERM')
+  })
+})
+
+// ─── harvest: end-to-end stateful translator wiring ──────────────────────────
+
+describe('GeminiAgentAdapter — harvest', () => {
+  it('end-to-end harvest: yields populated session-level usage + done.summary', async () => {
+    const adapter = new GeminiAgentAdapter()
+
+    // ── fake child that streams the captured 0.38.1 result event sequence ──
+    const emitter = new EventEmitter()
+    const stdout = new PassThrough()
+    const stderr = new PassThrough()
+    const child = Object.assign(emitter, {
+      stdout,
+      stderr,
+      stdin: { write() {}, end() {} },
+      pid: 12345,
+      killed: false,
+      kill() { (this as { killed: boolean }).killed = true; emitter.emit('close', 0, null); return true },
+    })
+    adapter._spawn = (() => child) as never
+
+    const events: import('../src/adapter.js').AgentEvent[] = []
+    const iter = adapter.start({ intent: 'hello', cwd: process.cwd() })
+    setImmediate(() => {
+      emitter.emit('spawn')
+      stdout.write(`{"type":"init","timestamp":"2026-05-08T12:38:23.593Z","session_id":"ce4bea20-36f6-4788-9e5d-1dbe1f8446a1","model":"auto-gemini-3"}\n`)
+      stdout.write(`{"type":"message","timestamp":"2026-05-08T12:38:23.594Z","role":"user","content":"hello"}\n`)
+      stdout.write(`{"type":"message","timestamp":"2026-05-08T12:38:29.371Z","role":"assistant","content":"pong-from-cap","delta":true}\n`)
+      stdout.write(`{"type":"result","timestamp":"2026-05-08T12:38:29.476Z","status":"success","stats":{"total_tokens":20884,"input_tokens":20299,"output_tokens":33,"cached":0,"input":20299,"duration_ms":5883,"tool_calls":0,"models":{"gemini-2.5-flash-lite":{"total_tokens":857,"input_tokens":761,"output_tokens":28,"cached":0,"input":761},"gemini-3-flash-preview":{"total_tokens":20027,"input_tokens":19538,"output_tokens":5,"cached":0,"input":19538}}}}\n`)
+      stdout.end()
+    })
+    for await (const evt of iter) events.push(evt)
+
+    const usage = events.find(
+      (e): e is Extract<import('../src/adapter.js').AgentEvent, { type: 'usage' }> =>
+        e.type === 'usage' && e.sessionLevel === true,
+    )
+    expect(usage).toBeDefined()
+    expect(usage).toMatchObject({
+      sessionLevel: true,
+      sessionId: 'ce4bea20-36f6-4788-9e5d-1dbe1f8446a1',
+      model: 'gemini-3-flash-preview',
+      inputTokens: 20299,
+      outputTokens: 33,
+      durationMs: 5883,
+      numTurns: 0,
+      costUsd: 0,
+      serviceTier: 'free-oauth',
+    })
+
+    const done = events.find((e) => e.type === 'done') as Extract<
+      import('../src/adapter.js').AgentEvent,
+      { type: 'done' }
+    >
+    expect(done).toBeDefined()
+    expect(done.summary).toBe('pong-from-cap')
   })
 })
 
