@@ -465,7 +465,7 @@ export class GeminiAgentAdapter implements AgentAdapter {
 
 export interface GeminiTranslator {
   translate(raw: unknown): AgentEvent[]
-  /** Read-only snapshot of the closure state. Callers must not mutate. */
+  /** Snapshot of the closure state. Returns a fresh shallow copy each call. */
   getState(): Readonly<TranslatorState>
 }
 
@@ -477,7 +477,7 @@ export interface GeminiTranslator {
 export function makeGeminiTranslator(): GeminiTranslator {
   const state: TranslatorState = { lastAssistantText: '' }
   return {
-    getState: () => state,
+    getState: () => ({ ...state }),
     translate(raw: unknown): AgentEvent[] {
       if (!isRecord(raw) || typeof raw.type !== 'string') return []
 
@@ -557,6 +557,10 @@ export function makeGeminiTranslator(): GeminiTranslator {
  * Each call gets a fresh translator — state is discarded after the single
  * translate. Use `makeGeminiTranslator()` directly when accumulating state
  * across an event stream.
+ *
+ * @deprecated Prefer `makeGeminiTranslator()` — this stateless wrapper drops
+ * `init` metadata + last-assistant text, so terminal `result` events cannot
+ * synthesize a populated `done.summary` or session-level usage.
  */
 export function translateGeminiEvent(raw: unknown): AgentEvent[] {
   return makeGeminiTranslator().translate(raw)
