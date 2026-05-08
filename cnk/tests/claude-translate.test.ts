@@ -166,4 +166,141 @@ describe('buildClaudeQueryOptions — permissionMode', () => {
     const result = buildClaudeQueryOptions({}, { cwd: '/tmp', model: undefined })
     expect(result.model).toBe('claude-sonnet-4-6')
   })
+
+  it('systemPrompt → claude_code preset with excludeDynamicSections=true (drop auto-memory + working-dir + git-status from sysprompt)', () => {
+    const result = buildClaudeQueryOptions({}, baseArgs)
+    expect(result.systemPrompt).toEqual({
+      type: 'preset',
+      preset: 'claude_code',
+      excludeDynamicSections: true,
+    })
+  })
+})
+
+// ── translateSDKMessage — usage emit comes from `result` only ───────────────
+// Per-msg `assistant` SDKMessage usage is unreliable (Anthropic streaming
+// chunks each carry partial output_tokens; the SDK does not aggregate onto
+// the final emit). Authoritative session totals land on `result`.
+
+describe('translateSDKMessage — assistant emits NO usage event', () => {
+  it('assistant w/ usage and content emits message + tool_call but NO usage', () => {
+    const msg = {
+      type: 'assistant',
+      message: {
+        id: 'msg_01abc',
+        model: 'claude-sonnet-4-6',
+        stop_reason: 'end_turn',
+        usage: {
+          input_tokens: 12,
+          output_tokens: 100,
+          cache_read_input_tokens: 50_000,
+          cache_creation_input_tokens: 8000,
+          cache_creation: {
+            ephemeral_5m_input_tokens: 6000,
+            ephemeral_1h_input_tokens: 2000,
+          },
+          service_tier: 'standard',
+        },
+        content: [
+          { type: 'text', text: 'hello' },
+          { type: 'tool_use', name: 'Read', input: { file_path: '/x' }, id: 'call_1' },
+        ],
+      },
+    }
+    const events = translateSDKMessage(msg)
+    expect(events.filter((e) => e.type === 'usage')).toHaveLength(0)
+    expect(events.filter((e) => e.type === 'message')).toHaveLength(1)
+    expect(events.filter((e) => e.type === 'tool_call')).toHaveLength(1)
+  })
+
+  it('assistant message_start (output_tokens=0, stop_reason=null) emits no usage either', () => {
+    const msg = {
+      type: 'assistant',
+      message: {
+        id: 'msg_01start',
+        model: 'claude-sonnet-4-6',
+        stop_reason: null,
+        usage: { input_tokens: 3, output_tokens: 0 },
+        content: [],
+      },
+    }
+    const events = translateSDKMessage(msg)
+    expect(events.filter((e) => e.type === 'usage')).toHaveLength(0)
+  })
+})
+
+describe('translateSDKMessage — result emits ONE session-level usage + done', () => {
+  it('result w/ usage emits session-level usage event THEN done, in order', () => {
+    const msg = {
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      duration_ms: 6254,
+      duration_api_ms: 5701,
+      num_turns: 2,
+      total_cost_usd: 0.0848,
+      session_id: 'sess_xyz',
+      result: 'final summary text',
+      stop_reason: 'end_turn',
+      usage: {
+        input_tokens: 4,
+        output_tokens: 187,
+        cache_read_input_tokens: 40_839,
+        cache_creation_input_tokens: 18_605,
+        cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 18_605 },
+        service_tier: 'standard',
+        speed: 'standard',
+      },
+      modelUsage: {
+        'claude-sonnet-4-6': {
+          inputTokens: 4,
+          outputTokens: 187,
+          cacheReadInputTokens: 40_839,
+          cacheCreationInputTokens: 18_605,
+          costUSD: 0.0848,
+        },
+      },
+    }
+    const events = translateSDKMessage(msg)
+    expect(events).toHaveLength(2)
+    expect(events[0]).toMatchObject({
+      type: 'usage',
+      sessionLevel: true,
+      sessionId: 'sess_xyz',
+      model: 'claude-sonnet-4-6',
+      inputTokens: 4,
+      outputTokens: 187,
+      cachedTokens: 40_839,
+      cacheCreationInputTokens: 18_605,
+      ephemeral5mInputTokens: 0,
+      ephemeral1hInputTokens: 18_605,
+      costUsd: 0.0848,
+      durationMs: 6254,
+      durationApiMs: 5701,
+      numTurns: 2,
+      serviceTier: 'standard',
+      speed: 'standard',
+      stopReason: 'end_turn',
+    })
+    expect(events[1]).toEqual({ type: 'done', summary: 'final summary text' })
+  })
+
+  it('result w/o usage emits done only', () => {
+    const msg = { type: 'result', result: 'done' }
+    const events = translateSDKMessage(msg)
+    expect(events).toHaveLength(1)
+    expect(events[0]).toEqual({ type: 'done', summary: 'done' })
+  })
+
+  it('result falls back to modelUsage.costUSD when total_cost_usd missing', () => {
+    const msg = {
+      type: 'result',
+      result: '',
+      usage: { input_tokens: 1, output_tokens: 10 },
+      modelUsage: { 'claude-haiku-4-5-20251001': { costUSD: 0.001 } },
+    }
+    const events = translateSDKMessage(msg)
+    const usage = events.find((e) => e.type === 'usage') as { costUsd?: number } | undefined
+    expect(usage?.costUsd).toBe(0.001)
+  })
 })

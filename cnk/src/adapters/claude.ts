@@ -24,7 +24,13 @@ export interface ClaudeAdapterOptions {
 export function buildClaudeQueryOptions(
   opts: ClaudeAdapterOptions,
   args: Pick<AgentAdapterStartArgs, 'cwd' | 'model'>,
-): { cwd: string; model: string; permissionMode: NonNullable<ClaudeAdapterOptions['permissionMode']>; allowDangerouslySkipPermissions: boolean } {
+): {
+  cwd: string
+  model: string
+  permissionMode: NonNullable<ClaudeAdapterOptions['permissionMode']>
+  allowDangerouslySkipPermissions: boolean
+  systemPrompt: { type: 'preset'; preset: 'claude_code'; excludeDynamicSections: true }
+} {
   const mode = opts.permissionMode ?? 'bypassPermissions'
   return {
     cwd: args.cwd,
@@ -34,6 +40,12 @@ export function buildClaudeQueryOptions(
     // Other modes (plan, acceptEdits, default) must NOT set this or they get
     // silently overridden to full-bypass.
     allowDangerouslySkipPermissions: mode === 'bypassPermissions',
+    // Strip per-user dynamic sysprompt sections (working-dir, auto-memory
+    // MEMORY.md, git-status). cnk worker is a focused subagent — auto-memory
+    // priors bias the audit toward known-bad files and skip the adapter being
+    // wrapped (claude.ts self-audit blind spot). The caveman SessionStart hook
+    // in ~/.claude/settings.json is unaffected and still fires for compression.
+    systemPrompt: { type: 'preset', preset: 'claude_code', excludeDynamicSections: true },
   }
 }
 
@@ -92,8 +104,11 @@ export class ClaudeAgentAdapter implements AgentAdapter {
           return
         }
         for (const evt of translateSDKMessage(msg)) {
+          if (evt.type === 'done' || evt.type === 'error') {
+            yield evt
+            return
+          }
           yield evt
-          if (evt.type === 'done' || evt.type === 'error') return
         }
       }
       yield { type: 'done', summary: '' }
@@ -115,6 +130,13 @@ export class ClaudeAgentAdapter implements AgentAdapter {
 /**
  * Translate one SDKMessage into zero or more cnk AgentEvents.
  * Exported for unit tests.
+ *
+ * Usage shape: per-message `assistant` SDKMessage usage is unreliable —
+ * Anthropic's streaming chunks each carry a partial output_tokens count and
+ * the SDK does not aggregate them onto the final `assistant` emit. The
+ * authoritative session totals land on the `result` SDKMessage (`result.usage`
+ * + `result.modelUsage`). We emit ONE session-level usage event from `result`
+ * and skip per-msg usage entirely.
  */
 export function translateSDKMessage(msg: unknown): AgentEvent[] {
   if (!msg || typeof msg !== 'object') return []
@@ -129,16 +151,6 @@ export function translateSDKMessage(msg: unknown): AgentEvent[] {
     }
     const betaMsg = m.message as Record<string, unknown> | undefined
     if (!betaMsg) return []
-
-    const usage = betaMsg.usage as Record<string, unknown> | undefined
-    if (usage) {
-      events.push({
-        type: 'usage',
-        inputTokens: Number(usage.input_tokens ?? 0),
-        outputTokens: Number(usage.output_tokens ?? 0),
-        cachedTokens: Number(usage.cache_read_input_tokens ?? 0),
-      })
-    }
 
     const content = (betaMsg.content as unknown[]) ?? []
     for (const block of content) {
@@ -183,15 +195,8 @@ export function translateSDKMessage(msg: unknown): AgentEvent[] {
 
   if (m.type === 'result') {
     const events: AgentEvent[] = []
-    const usage = m.usage as Record<string, unknown> | undefined
-    if (usage) {
-      events.push({
-        type: 'usage',
-        inputTokens: Number(usage.input_tokens ?? 0),
-        outputTokens: Number(usage.output_tokens ?? 0),
-        cachedTokens: Number(usage.cache_read_input_tokens ?? 0),
-      })
-    }
+    const usageEvt = buildSessionUsageFromResult(m)
+    if (usageEvt) events.push(usageEvt)
     const summary = String(m.result ?? '')
     events.push({ type: 'done', summary })
     return events
@@ -205,6 +210,43 @@ export function translateSDKMessage(msg: unknown): AgentEvent[] {
   }
 
   return []
+}
+
+/**
+ * Build a session-level `usage` AgentEvent from a `result` SDKMessage.
+ * Returns null if `result.usage` is absent.
+ *
+ * `result.modelUsage` is keyed by model name; pick the first entry for
+ * cost + model fields. (Multi-model fallback within one session is rare;
+ * the first-seen model is typically the only one.)
+ */
+function buildSessionUsageFromResult(m: Record<string, unknown>): AgentEvent | null {
+  const usage = m.usage as Record<string, unknown> | undefined
+  if (!usage) return null
+  const cc = (usage.cache_creation as Record<string, unknown> | undefined) ?? undefined
+  const modelUsage = m.modelUsage as Record<string, Record<string, unknown>> | undefined
+  const firstModel = modelUsage ? Object.keys(modelUsage)[0] : undefined
+  const mu = firstModel && modelUsage ? modelUsage[firstModel] : undefined
+  return {
+    type: 'usage',
+    sessionLevel: true,
+    inputTokens: Number(usage.input_tokens ?? 0),
+    outputTokens: Number(usage.output_tokens ?? 0),
+    cachedTokens: Number(usage.cache_read_input_tokens ?? 0),
+    cacheCreationInputTokens: Number(usage.cache_creation_input_tokens ?? 0),
+    ephemeral5mInputTokens: cc ? Number(cc.ephemeral_5m_input_tokens ?? 0) : 0,
+    ephemeral1hInputTokens: cc ? Number(cc.ephemeral_1h_input_tokens ?? 0) : 0,
+    model: firstModel ?? undefined,
+    sessionId: typeof m.session_id === 'string' ? m.session_id : undefined,
+    costUsd: typeof m.total_cost_usd === 'number' ? m.total_cost_usd : (mu && typeof mu.costUSD === 'number' ? mu.costUSD : undefined),
+    durationMs: typeof m.duration_ms === 'number' ? m.duration_ms : undefined,
+    durationApiMs: typeof m.duration_api_ms === 'number' ? m.duration_api_ms : undefined,
+    numTurns: typeof m.num_turns === 'number' ? m.num_turns : undefined,
+    serviceTier: typeof usage.service_tier === 'string' ? usage.service_tier : undefined,
+    speed: typeof usage.speed === 'string' ? usage.speed : undefined,
+    serverToolUse: usage.server_tool_use as { web_search_requests?: number; web_fetch_requests?: number } | undefined,
+    stopReason: typeof m.stop_reason === 'string' ? m.stop_reason : undefined,
+  }
 }
 
 function translateAssistantError(error: string): AgentEvent {
