@@ -75,9 +75,35 @@ interface GeminiResultEvent {
     input_tokens?: number
     output_tokens?: number
     cached?: number
+    input?: number
+    duration_ms?: number
+    tool_calls?: number
+    models?: Record<
+      string,
+      {
+        total_tokens?: number
+        input_tokens?: number
+        output_tokens?: number
+        cached?: number
+        input?: number
+      }
+    >
   }
   timestamp?: string
 }
+
+/**
+ * Internal translator state. Carried across translate() calls within one
+ * session so init metadata + assistant text accumulator are visible to the
+ * terminal `result` event handler.
+ */
+export interface TranslatorState {
+  sessionId?: string
+  modelFromInit?: string
+  lastAssistantText: string
+}
+
+export type GeminiResultStats = NonNullable<GeminiResultEvent['stats']>
 
 const KNOWN_GEMINI_EVENT_TYPES = new Set([
   'init',
@@ -696,6 +722,31 @@ export function pickPrimaryModel(
     }
   }
   return bestName ?? fallback
+}
+
+export function buildSessionUsage(
+  state: TranslatorState,
+  stats: GeminiResultStats | undefined,
+): AgentEvent {
+  const primaryModel = pickPrimaryModel(stats?.models, state.modelFromInit)
+  const usage: Extract<AgentEvent, { type: 'usage' }> = {
+    type: 'usage',
+    sessionLevel: true,
+    inputTokens: toTokenCount(stats?.input_tokens),
+    outputTokens: toTokenCount(stats?.output_tokens),
+    cachedTokens: toTokenCount(stats?.cached),
+    costUsd: 0,
+    serviceTier: 'free-oauth',
+  }
+  if (typeof stats?.duration_ms === 'number' && Number.isFinite(stats.duration_ms)) {
+    usage.durationMs = stats.duration_ms
+  }
+  if (typeof stats?.tool_calls === 'number' && Number.isFinite(stats.tool_calls)) {
+    usage.numTurns = stats.tool_calls
+  }
+  if (primaryModel) usage.model = primaryModel
+  if (state.sessionId) usage.sessionId = state.sessionId
+  return usage
 }
 
 function toError(err: unknown): Error {
