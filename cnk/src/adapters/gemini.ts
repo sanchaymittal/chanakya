@@ -672,6 +672,25 @@ function toTokenCount(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
+export function pickPrimaryModel(
+  models: Record<string, { input_tokens?: number }> | undefined,
+  fallback: string | undefined,
+): string | undefined {
+  if (!models) return fallback
+  const entries = Object.entries(models)
+  if (entries.length === 0) return fallback
+  let bestName: string | undefined
+  let bestTokens = -1
+  for (const [name, m] of entries) {
+    const t = typeof m?.input_tokens === 'number' ? m.input_tokens : 0
+    if (t > bestTokens) {
+      bestTokens = t
+      bestName = name
+    }
+  }
+  return bestName ?? fallback
+}
+
 function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err))
 }
