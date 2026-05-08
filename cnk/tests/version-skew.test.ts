@@ -20,7 +20,7 @@ describe('version skew', () => {
       spawnFn: async () => { respawned = true },
       expectedVersion: 'new',
       isAlive: (p) => { if (p === 99999999) { sigtermed.push(p); return false } return false },
-      isSocketConnectable: () => false,
+      isSocketConnectable: async () => false,
     })
     expect(respawned).toBe(true)
     expect(sigtermed).toContain(99999999)
