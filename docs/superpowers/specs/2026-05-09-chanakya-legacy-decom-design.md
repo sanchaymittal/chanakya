@@ -2,7 +2,8 @@
 
 **Status:** brainstorm-locked, awaiting plan + execution.
 **Sequencing:** two PRs (mechanical, then identity+docs).
-**Reverts via:** `git tag v0.1.x-legacy` (created in PR1 step 1) — drop/clobber-safe.
+**npm state:** `@sanchaymittal/chanakya`, `@cnk/relay`, `@cnk/notify` all unpublished (verified 404 on registry 2026-05-09). No publish ceremony, no SemVer continuity story, no legacy users. Versions in `package.json` are placeholders.
+**Reverts via:** git history. No legacy snapshot tag needed for the unpublished case; `git log --all` keeps deletions reachable.
 
 ---
 
@@ -25,21 +26,23 @@ matches the new framing.
 
 1. Repo `npm install && npm run build && npm test` green at root after PR1.
 2. Workspaces layout: `packages/cnk/` + `packages/notify/` + (PR2)
-   `packages/chanakya/` umbrella.
-3. npm publication shape: `@sanchaymittal/chanakya` (umbrella) depends on
-   `@sanchaymittal/cnk` (product) — both v1.0.0 / v0.1.0 respectively from PR2.
+   `packages/chanakya/` umbrella shim.
+3. Package identity prepared for future publish: `@sanchaymittal/chanakya`
+   umbrella, `@sanchaymittal/cnk` product, `@sanchaymittal/cnk-notify`
+   helper. Names settled, **no `npm publish` in this work**.
 4. Single source of truth for agent contract: `AGENTS.md` (rewritten); no
    `CLAUDE.md` or `GEMINI.md` at repo root.
-5. Legacy retrievable via `git tag v0.1.x-legacy`; not visible on `main`.
+5. Legacy reachable via `git log --all`. No formal tag — nothing was published,
+   no recovery story owed.
 
 ## Non-goals
 
 - No code changes inside cnk or notify (just relocation).
 - No MCP/daemon protocol changes — those landed in PR #391.
-- No new features. This is decom only.
-- No re-publish of the legacy `@sanchaymittal/chanakya@0.1.0` package; it
-  remains on npm as a stale point-in-time release. PR2 ships `@1.0.0` as a
-  major break.
+- No new features. Decom only.
+- **No `npm publish`.** Versions in `package.json` are placeholders. When the
+  first real release happens, version + publish are decided then.
+- No legacy snapshot tag. Nothing on npm depends on it.
 
 ---
 
@@ -61,7 +64,7 @@ chanakya/
 │   │   ├── package.json  ← name stays @cnk/notify
 │   │   └── …
 │   └── chanakya/         ← NEW in PR2
-│       ├── package.json  ← @sanchaymittal/chanakya@1.0.0 (umbrella)
+│       ├── package.json  ← @sanchaymittal/chanakya, private:true, placeholder version
 │       └── README.md     ← short pointer to packages/cnk
 ├── docs/
 │   └── superpowers/specs/   ← cnk-relevant specs only post-purge
@@ -87,25 +90,17 @@ Removed entirely (deleted on `main`, retrievable via tag):
 
 Pure structural change. No package identity changes, no docs rewrite.
 
-### 1. Tag legacy snapshot
+### 1. Push prior commits to main
 
-Push the already-committed README rewrite (commit `865778b`, currently local-
-only) to `origin/main` first so the legacy tag pins to the latest framing-
-update commit:
+The two README/spec commits (`865778b` rewrite + `01b73bf` this spec) are
+local-only. Push first so PR1 branches off a clean baseline:
 
 ```bash
-git push origin main             # push 865778b README rewrite
-git tag v0.1.x-legacy 865778b    # latest main HEAD pre-decom
-git push origin v0.1.x-legacy
+git push origin main
 ```
 
-Alternative: tag at `origin/main` HEAD (currently `63df5e2`, PR #391 merge)
-and let the README rewrite land as the first commit on the PR1 branch.
-Default to the push-first path — the README is already self-contained and
-approved, no reason to hold it inside the decom PR.
-
-The tag is the sole recovery path after PR1 merges. After tag-push, all
-deleted content is reachable via `git show v0.1.x-legacy:<path>`.
+No tag step. Nothing on npm; legacy is reachable via `git log --all` after
+deletions land.
 
 ### 2. Deletions
 
@@ -238,7 +233,6 @@ npm install                   # workspaces resolve cnk + notify
 npm run build                 # → npm run -ws --if-present build
 npm test                      # → npm run -ws --if-present test
 ls packages/cnk packages/notify
-git tag --list v0.1.x-legacy  # confirm tag exists
 git ls-tree -r HEAD | grep -E "^.*(old/|tests/|\\.claude-plugin/|\\.codex/|\\.opencode/|\\.ag/|GEMINI\\.md|CLAUDE\\.md)"
 # expect: no matches
 ```
@@ -264,7 +258,8 @@ Creative content + npm identity churn.
 // packages/chanakya/package.json
 {
   "name": "@sanchaymittal/chanakya",
-  "version": "1.0.0",
+  "version": "0.0.0",
+  "private": true,
   "description": "Agentic OS for coding agents — current product is cnk.",
   "license": "ISC",
   "repository": "github:sanchaymittal/chanakya",
@@ -272,10 +267,14 @@ Creative content + npm identity churn.
   "main": "index.js",
   "files": ["index.js","README.md"],
   "dependencies": {
-    "@sanchaymittal/cnk": "^0.1.0"
+    "@sanchaymittal/cnk": "*"
   }
 }
 ```
+
+`version: 0.0.0`, `private: true` — placeholder until first publish decision.
+The dep range `*` works fine for workspace symlink resolution; tighten when
+publishing.
 
 ```js
 // packages/chanakya/index.js
@@ -296,29 +295,35 @@ framing in the npm tree (`@sanchaymittal/chanakya` resolves and works), and
 keeps the published name useful as a stable handle — even though programmatic
 consumers should pin `@sanchaymittal/cnk`.
 
-### 2. Rename `packages/cnk` package
+### 2. Rename `packages/cnk` + `packages/notify` packages
 
-`cnk/package.json` currently declares `"name": "@cnk/relay"`. Rename:
+Settle on the `@sanchaymittal/*` scope so future publish is unblocked. Both
+packages stay `private: true` for now; versions are placeholders.
 
 ```jsonc
+// packages/cnk/package.json
 {
   "name": "@sanchaymittal/cnk",
-  "version": "0.1.0",
+  "version": "0.0.0",
+  "private": true,
+  …
+}
+
+// packages/notify/package.json
+{
+  "name": "@sanchaymittal/cnk-notify",
+  "version": "0.0.0",
+  "private": true,
   …
 }
 ```
 
 Update inter-package consumers:
-- `packages/notify/package.json` if it depends on `@cnk/relay` (verify)
-- `packages/chanakya/package.json` (above)
+- Anywhere `packages/cnk/src` or `packages/notify/src` references `@cnk/relay`
+  / `@cnk/notify` by name (imports, README links, schemas) — rewrite.
+- `packages/chanakya/package.json` umbrella dep (above).
 
-`packages/notify/package.json` is `@cnk/notify`. Either:
-- keep as `@cnk/notify` (stays an internal shim) — fine, but inconsistent
-  with `@sanchaymittal/*` scoping; OR
-- rename to `@sanchaymittal/cnk-notify` and re-publish.
-
-Default: rename to `@sanchaymittal/cnk-notify` for consistency. One npm
-namespace.
+Verify with `grep -rn "@cnk/" packages/` after the rename — expect zero hits.
 
 ### 3. Doc rewrites
 
@@ -338,64 +343,48 @@ namespace.
 ```md
 # Changelog
 
-## [1.0.0] — 2026-05-NN
-
-### Breaking
-- Legacy `chanakya run` orchestrator removed. The `@sanchaymittal/chanakya`
-  package is now an umbrella that re-exports `@sanchaymittal/cnk`. Prior
-  CLI-driver / scorer ensemble / per-task worktree behavior is no longer
-  available; pin `@sanchaymittal/chanakya@0.1.0` for the legacy version.
-- Repository restructured to npm workspaces. Source under `packages/cnk/`
-  and `packages/notify/`.
-
-### Added
-- Umbrella package `@sanchaymittal/chanakya@1.0.0` for branding continuity.
+## Unreleased
 
 ### Removed
-- `src/` (legacy orchestrator) — was already archived to `old/` in
-  commit `1257ff4`; now deleted entirely. Retrievable via tag
-  `v0.1.x-legacy`.
+- Legacy `chanakya run` orchestrator. Was archived to `old/` in commit
+  `1257ff4` (2026-05-06); now deleted entirely. Reachable via `git log --all`.
 - Harness wiring directories: `.claude-plugin/`, `.codex/`, `.opencode/`,
   `.ag/`. Users wire their host agent against `cnk serve` directly per
-  packages/cnk/README.md.
+  `packages/cnk/README.md`.
+- Per-agent contract files `CLAUDE.md` and `GEMINI.md`. Single contract
+  source is `AGENTS.md`.
 
-### Migration
+### Added
+- npm-workspaces layout: `packages/cnk/`, `packages/notify/`,
+  `packages/chanakya/` (umbrella shim re-exporting cnk). All packages
+  `private: true` until first publish decision.
+
+### Migration (for any future legacy consumer)
 - Replace `chanakya run "intent"` calls with `cnk dispatch --intent ...`.
 - Replace `chanakya serve --stdio` MCP wirings with `cnk serve`.
 - Replace `chanakya status` / `usage` / `tokens` with `cnk status` /
   `cnk usage --runId`.
 ```
 
-History prior to v1.0.0 lives on the `v0.1.x-legacy` tag.
+`Unreleased` section since nothing is published. Convert to a real version
+heading at first publish.
 
-### 5. Publish
-
-```bash
-cd packages/cnk    && npm publish --access public  # @sanchaymittal/cnk@0.1.0
-cd packages/notify && npm publish --access public  # @sanchaymittal/cnk-notify@<v>
-cd packages/chanakya && npm publish --access public  # @sanchaymittal/chanakya@1.0.0
-```
-
-Order matters: cnk first (chanakya depends on it). Verify each with `npm view`
-before next publish.
-
-### 6. Verification
+### 5. Verification (no publish)
 
 ```bash
-npm view @sanchaymittal/chanakya@1.0.0 dependencies
-# expect: {"@sanchaymittal/cnk": "^0.1.0"}
-
-# Smoke from a fresh tmpdir:
-mkdir /tmp/chanakya-smoke && cd /tmp/chanakya-smoke
-npm init -y
-npm i @sanchaymittal/chanakya
+npm install
+npm run build
+npm test
 node -e "console.log(Object.keys(require('@sanchaymittal/chanakya')))"
-# expect: cnk public surface
+# resolves through workspace symlink → cnk public surface
 ```
+
+Publishing is deferred. When the first real release happens, decide versions,
+flip `private: false`, and `npm publish` ordered (cnk → notify → chanakya).
 
 ### PR2 size estimate
 
-~3 small new files (umbrella package), ~1 rename per package.json, ~200
+~3 small new files (umbrella package), ~3 package.json renames, ~200
 lines of doc rewrite, CHANGELOG. Net code delta tiny; review density is in
 the doc + identity changes.
 
@@ -405,12 +394,12 @@ the doc + identity changes.
 
 | Risk | Mitigation |
 |---|---|
-| Existing `@sanchaymittal/chanakya@0.1.0` consumers upgrade to 1.0 and break | Major-version bump is the SemVer signal. CHANGELOG documents the pin path. |
-| Deleted legacy docs were load-bearing for an open follow-up | `v0.1.x-legacy` tag — `git show v0.1.x-legacy:docs/<path>` still works. |
-| Workspace `npm install` resolves wrong cnk version (npm vs local) | `packages/chanakya/package.json` declares `^0.1.0`; npm workspaces symlinks the local `packages/cnk` ahead of the registry copy. Verified by smoke. |
-| Memory drawers reference `cnk/src/...` paths | Out of repo; not touched. They decay; new drawers will use `packages/cnk/src/...`. |
+| Deleted legacy docs were load-bearing for an open follow-up | Reachable via `git log --all` — `git show <hash>:docs/<path>`. No tag needed since nothing was published. |
+| Workspace `npm install` doesn't symlink correctly across rename | Both packages stay `private: true` with `version: 0.0.0`; npm workspaces resolves `@sanchaymittal/cnk` from `packages/cnk` regardless of registry state (registry returns 404 anyway, verified). |
+| Memory drawers reference `cnk/src/...` paths | Out of repo; not touched. They decay; new drawers use `packages/cnk/src/...`. |
 | `graphify-out/` regen is manual | PR1 deletes it; regenerate post-merge with `/graphify` skill if needed. Not blocking. |
-| Hidden cross-package relative imports | PR1 §4 grep gate. Build will fail on red imports — caught before merge. |
+| Hidden cross-package relative imports | PR1 §4 grep gate. Build fails on red imports — caught before merge. |
+| `@cnk/relay` / `@cnk/notify` rename breaks an internal import I missed | PR2 §2 grep gate (`grep -rn "@cnk/" packages/` expects zero hits). Build fails red. |
 
 ## Open questions (resolve at implementation)
 
@@ -418,19 +407,19 @@ the doc + identity changes.
    address per-file before `rmdir tools`.
 2. `entities.json`, `mempalace.yaml` — cnk-related or legacy? Inspect.
 3. `bench/` at root (per package.json keywords mention) — present? Inspect.
-4. `npm view @sanchaymittal/chanakya` — confirm latest published version
-   (expected `0.1.0`) before publishing `1.0.0`. If the registry shows
-   anything else, reconcile before PR2 publish step.
+4. (n/a — publish deferred. Re-confirm npm registry state at first publish.)
 
 ---
 
 ## Deliverables
 
 PR1: `chore: decommission legacy chanakya, restructure to workspaces` —
-single PR with the seven steps above. Reviewable as mostly mechanical.
+single PR. Mostly mechanical (`git mv`, `git rm -r`, root `package.json`).
 
-PR2: `release: v1.0.0 — chanakya umbrella + cnk product` — single PR with
-package rename + umbrella + docs + publish.
+PR2: `chore: chanakya umbrella + @sanchaymittal scope rename + agent contract reset` —
+single PR. Adds umbrella package, renames `@cnk/*` → `@sanchaymittal/*`,
+rewrites `AGENTS.md`, deletes `CLAUDE.md` + `GEMINI.md`, resets CHANGELOG.
+No publish.
 
-Both PRs target `main`. PR2 opens after PR1 merges + tag `v0.1.x-legacy` is
-verified pushed to origin.
+Both PRs target `main`. PR2 opens after PR1 merges. First publish (versions,
+tags, npm release) is a separate, future decision — out of scope here.
