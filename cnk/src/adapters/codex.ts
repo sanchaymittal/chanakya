@@ -119,7 +119,16 @@ export class CodexAgentAdapter implements AgentAdapter {
 
     try {
       for await (const evt of stream.events) {
+        const out = translateThreadEvent(evt)
+        const events = out ? (Array.isArray(out) ? out : [out]) : []
+        // fix-list codex.ts:122 (CRIT, seen 4×): the abort path must NOT
+        // drop a turn.completed (usage) event already pulled from the
+        // stream. Yield any usage events first so per-turn cost telemetry
+        // survives cancellation; then surface cancelled-error and exit.
         if (ac.signal.aborted) {
+          for (const e of events) {
+            if (e.type === 'usage') yield e
+          }
           yield {
             type: 'error',
             kind: 'unknown',
@@ -128,9 +137,6 @@ export class CodexAgentAdapter implements AgentAdapter {
           }
           return
         }
-        const out = translateThreadEvent(evt)
-        if (!out) continue
-        const events = Array.isArray(out) ? out : [out]
         for (const e of events) {
           yield e
           if (e.type === 'done' || e.type === 'error') return
