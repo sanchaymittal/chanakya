@@ -4,7 +4,11 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { translateSDKMessage, buildClaudeQueryOptions } from '../src/adapters/claude.js'
+import {
+  translateSDKMessage,
+  buildClaudeQueryOptions,
+  classifyClaudeError,
+} from '../src/adapters/claude.js'
 
 describe('translateSDKMessage — user message / tool_result blocks', () => {
   it('single tool_result block → one cnk tool_result event', () => {
@@ -336,5 +340,65 @@ describe('translateSDKMessage — result emits ONE session-level usage + done', 
     const events = translateSDKMessage(msg)
     const usage = events.find((e) => e.type === 'usage') as { costUsd?: number } | undefined
     expect(usage?.costUsd).toBe(0.001)
+  })
+
+  // ── fix-list claude.ts:245 — result subtype error_* → error not done ──
+  it('result subtype=error_max_turns → usage + error (not done)', () => {
+    const msg = {
+      type: 'result',
+      subtype: 'error_max_turns',
+      result: '',
+      usage: { input_tokens: 1, output_tokens: 1 },
+    }
+    const events = translateSDKMessage(msg)
+    const terminal = events[events.length - 1]
+    expect(terminal).toMatchObject({
+      type: 'error',
+      kind: 'context_overflow',
+      retryable: false,
+    })
+  })
+
+  it('result subtype=error_during_execution → usage + error', () => {
+    const msg = {
+      type: 'result',
+      subtype: 'error_during_execution',
+      result: '',
+      usage: { input_tokens: 1, output_tokens: 1 },
+    }
+    const events = translateSDKMessage(msg)
+    const terminal = events[events.length - 1]
+    expect(terminal).toMatchObject({ type: 'error', retryable: false })
+  })
+})
+
+// ── classifyClaudeError — fix-list claude.ts:164 ──────────────────────────
+
+describe('classifyClaudeError — typed error classification', () => {
+  it('rate-limit phrase → rate_limit, retryable, retryAfterMs set', () => {
+    const out = classifyClaudeError(new Error('429 rate limit'))
+    expect(out).toMatchObject({ kind: 'rate_limit', retryable: true })
+    expect(out.retryAfterMs).toBeGreaterThan(0)
+  })
+
+  it('unauthorized phrase → auth, not retryable', () => {
+    expect(classifyClaudeError(new Error('Unauthorized'))).toMatchObject({
+      kind: 'auth',
+      retryable: false,
+    })
+  })
+
+  it('5xx server message → transient, retryable', () => {
+    expect(classifyClaudeError(new Error('500 Internal Server Error'))).toMatchObject({
+      kind: 'transient',
+      retryable: true,
+    })
+  })
+
+  it('default → unknown, not retryable', () => {
+    expect(classifyClaudeError(new Error('boom'))).toMatchObject({
+      kind: 'unknown',
+      retryable: false,
+    })
   })
 })

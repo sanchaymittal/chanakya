@@ -143,7 +143,15 @@ export class ClaudeAgentAdapter implements AgentAdapter {
 
     try {
       for await (const msg of q) {
+        const evts = translateSDKMessage(msg)
+        // fix-list claude.ts:146 (CRIT, seen 4×): the abort path must not
+        // discard a `result` SDKMessage already pulled from the queue. Yield
+        // any usage events first so session-level cost telemetry survives
+        // the cancellation; then surface the cancelled-error and exit.
         if (ac.signal.aborted) {
+          for (const evt of evts) {
+            if (evt.type === 'usage') yield evt
+          }
           yield {
             type: 'error',
             kind: 'unknown',
@@ -152,7 +160,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
           }
           return
         }
-        for (const evt of translateSDKMessage(msg)) {
+        for (const evt of evts) {
           if (evt.type === 'done' || evt.type === 'error') {
             yield evt
             return
@@ -162,12 +170,9 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       }
       yield { type: 'done', summary: '' }
     } catch (err: unknown) {
-      yield {
-        type: 'error',
-        kind: 'unknown',
-        message: err instanceof Error ? err.message : String(err),
-        retryable: false,
-      }
+      // fix-list claude.ts:164 — classify the thrown error so the fallback
+      // ladder can retry rate_limit / transient classes correctly.
+      yield classifyClaudeError(err)
     }
   }
 
@@ -246,8 +251,29 @@ export function translateSDKMessage(msg: unknown): AgentEvent[] {
     const events: AgentEvent[] = []
     const usageEvt = buildSessionUsageFromResult(m)
     if (usageEvt) events.push(usageEvt)
-    const summary = String(m.result ?? '')
-    events.push({ type: 'done', summary })
+    // fix-list claude.ts:245 — result.subtype carries the SDK's terminal
+    // classification. error_max_turns / error_during_execution must surface
+    // as an `error` event so the orchestrator can distinguish failure
+    // from clean completion. Subtype-less / 'success' stays as `done`.
+    const subtype = typeof m.subtype === 'string' ? m.subtype : ''
+    if (subtype === 'error_max_turns') {
+      events.push({
+        type: 'error',
+        kind: 'context_overflow',
+        message: subtype,
+        retryable: false,
+      })
+    } else if (subtype.startsWith('error_')) {
+      events.push({
+        type: 'error',
+        kind: 'unknown',
+        message: subtype,
+        retryable: false,
+      })
+    } else {
+      const summary = String(m.result ?? '')
+      events.push({ type: 'done', summary })
+    }
     return events
   }
 
@@ -296,6 +322,35 @@ function buildSessionUsageFromResult(m: Record<string, unknown>): AgentEvent | n
     serverToolUse: usage.server_tool_use as { web_search_requests?: number; web_fetch_requests?: number } | undefined,
     stopReason: typeof m.stop_reason === 'string' ? m.stop_reason : undefined,
   }
+}
+
+/**
+ * Classify a thrown SDK / transport error into a typed AgentEvent. Patterns:
+ * 401/403/unauthorized → auth; 429/rate-limit/quota → rate_limit; 5xx → transient.
+ * Default → unknown. Exported for unit tests (fix-list claude.ts:164).
+ */
+export function classifyClaudeError(err: unknown): Extract<AgentEvent, { type: 'error' }> {
+  const message = err instanceof Error ? err.message : String(err)
+  const lower = message.toLowerCase()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const status = typeof (err as any)?.status === 'number' ? (err as any).status : null
+
+  if (status === 401 || status === 403 || lower.includes('unauthorized') || lower.includes('authentication')) {
+    return { type: 'error', kind: 'auth', message, retryable: false }
+  }
+  if (
+    status === 429 ||
+    lower.includes('rate limit') ||
+    lower.includes('rate-limit') ||
+    lower.includes('quota') ||
+    lower.includes('resource_exhausted')
+  ) {
+    return { type: 'error', kind: 'rate_limit', message, retryable: true, retryAfterMs: 60_000 }
+  }
+  if ((typeof status === 'number' && status >= 500) || /\b5\d{2}\b/.test(message)) {
+    return { type: 'error', kind: 'transient', message, retryable: true }
+  }
+  return { type: 'error', kind: 'unknown', message, retryable: false }
 }
 
 function translateAssistantError(error: string): AgentEvent {
