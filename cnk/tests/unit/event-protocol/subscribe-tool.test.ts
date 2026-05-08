@@ -37,7 +37,7 @@ describe('mcp__cnk__subscribe', () => {
   it('rejects mode:binary + signed:true', () => {
     expect(() => subscribe({
       filter: "subject = 'abc'",
-      target: { kind: 'http', url: 'http://localhost:9090/e' },
+      target: { kind: 'file', path: '/tmp/binary-signed.ndjson' },
       mode: 'binary',
       signed: true,
     })).toThrow(/binary.*signed/i)
