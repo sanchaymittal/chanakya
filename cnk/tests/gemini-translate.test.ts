@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   translateGeminiEvent,
+  makeGeminiTranslator,
   terminateChildWithGrace,
   BoundedTextBuffer,
   GeminiStreamJsonParser,
@@ -155,9 +156,12 @@ describe('translateGeminiEvent', () => {
     ).toEqual([
       {
         type: 'usage',
+        sessionLevel: true,
         inputTokens: 120,
         outputTokens: 45,
         cachedTokens: 60,
+        costUsd: 0,
+        serviceTier: 'free-oauth',
       },
       { type: 'done', summary: '' },
     ])
@@ -195,9 +199,12 @@ describe('translateGeminiEvent', () => {
     const events = translateGeminiEvent({ type: 'result', status: 'success' })
     expect(events[0]).toEqual({
       type: 'usage',
+      sessionLevel: true,
       inputTokens: 0,
       outputTokens: 0,
       cachedTokens: 0,
+      costUsd: 0,
+      serviceTier: 'free-oauth',
     })
   })
 
@@ -401,5 +408,43 @@ describe('GeminiStreamJsonParser — brace-recovery type validation', () => {
     parser.end()
     // init emits no AgentEvent but parser should NOT error
     expect(events).toHaveLength(1) // raw event received by parser
+  })
+})
+
+describe('makeGeminiTranslator', () => {
+  it('returns a translator with translate() and getState()', () => {
+    const t = makeGeminiTranslator()
+    expect(typeof t.translate).toBe('function')
+    expect(typeof t.getState).toBe('function')
+    expect(t.getState()).toEqual({ lastAssistantText: '' })
+  })
+
+  it('captures init.session_id + init.model into state', () => {
+    const t = makeGeminiTranslator()
+    const out = t.translate({
+      type: 'init',
+      session_id: 'sess-abc',
+      model: 'auto-gemini-3',
+    })
+    expect(out).toEqual([])
+    expect(t.getState()).toEqual({
+      sessionId: 'sess-abc',
+      modelFromInit: 'auto-gemini-3',
+      lastAssistantText: '',
+    })
+  })
+
+  it('accumulates lastAssistantText from assistant message events (last write wins)', () => {
+    const t = makeGeminiTranslator()
+    t.translate({ type: 'message', role: 'assistant', content: 'partial', delta: true })
+    t.translate({ type: 'message', role: 'assistant', content: 'final answer' })
+    expect(t.getState().lastAssistantText).toBe('final answer')
+  })
+
+  it('does NOT update lastAssistantText for user or system messages', () => {
+    const t = makeGeminiTranslator()
+    t.translate({ type: 'message', role: 'user', content: 'prompt' })
+    t.translate({ type: 'message', role: 'system', content: 'system note' })
+    expect(t.getState().lastAssistantText).toBe('')
   })
 })

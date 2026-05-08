@@ -462,82 +462,102 @@ export class GeminiAgentAdapter implements AgentAdapter {
   }
 }
 
+export interface GeminiTranslator {
+  translate(raw: unknown): AgentEvent[]
+  getState(): TranslatorState
+}
+
 /**
- * Translate one Gemini stream-json event into zero or more cnk AgentEvents.
- * Exported for unit tests. Event shapes verified against gemini 0.38.1.
+ * Stateful translator factory. Closure state carries `init` metadata + last
+ * assistant text across translate() calls so terminal `result` events can
+ * synthesize a session-level usage event and a populated done.summary.
+ */
+export function makeGeminiTranslator(): GeminiTranslator {
+  const state: TranslatorState = { lastAssistantText: '' }
+  return {
+    getState: () => state,
+    translate(raw: unknown): AgentEvent[] {
+      if (!isRecord(raw) || typeof raw.type !== 'string') return []
+
+      switch (raw.type) {
+        case 'init': {
+          if (typeof raw.session_id === 'string') state.sessionId = raw.session_id
+          if (typeof raw.model === 'string') state.modelFromInit = raw.model
+          return []
+        }
+
+        case 'message': {
+          const text = typeof raw.content === 'string' ? raw.content : ''
+          if (!text) return []
+          // role:'user' is just the prompt echo — skip to avoid noise.
+          if (raw.role === 'user') return []
+          // delta:true chunks are streaming partials; emit each so the caller
+          // can stream. Non-delta finals are also `message` events.
+          if (raw.role === 'assistant') {
+            state.lastAssistantText = text
+            return [{ type: 'message', text }]
+          }
+          return [{ type: 'thought', text }]
+        }
+
+        case 'tool_use': {
+          const name = typeof raw.tool_name === 'string' ? raw.tool_name : ''
+          const callId = typeof raw.tool_id === 'string' ? raw.tool_id : ''
+          if (!name || !callId) return []
+          return [
+            {
+              type: 'tool_call',
+              name,
+              args: isRecord(raw.parameters) ? raw.parameters : {},
+              callId,
+            },
+          ]
+        }
+
+        case 'tool_result': {
+          const callId = typeof raw.tool_id === 'string' ? raw.tool_id : ''
+          if (!callId) return []
+          const status = typeof raw.status === 'string' ? raw.status : ''
+          const errBlock = isRecord(raw.error) ? raw.error : null
+          // tool_result with status='error' is a per-call failure the model is
+          // expected to recover from. Surface it as a tool_result and let the
+          // agent loop continue; do NOT emit a session-level error event.
+          const result: Record<string, unknown> = { status, output: raw.output }
+          if (errBlock) result.error = errBlock
+          return [{ type: 'tool_result', callId, result }]
+        }
+
+        case 'result': {
+          const stats = isRecord(raw.stats) ? (raw.stats as GeminiResultStats) : undefined
+          const status = typeof raw.status === 'string' ? raw.status.toLowerCase() : ''
+          const usage = buildSessionUsage(state, stats)
+          // Success-class statuses: 'success', 'ok', 'completed'.
+          // Empty/missing status → usage only (no terminal event).
+          // Any other non-empty status (error/failure/cancelled/partial) → terminal error.
+          if (!status) {
+            return [usage]
+          }
+          if (status === 'success' || status === 'ok' || status === 'completed') {
+            return [usage, { type: 'done', summary: state.lastAssistantText }]
+          }
+          return [usage, buildErrorEvent(`gemini result status=${status}`)]
+        }
+
+        default:
+          return []
+      }
+    },
+  }
+}
+
+/**
+ * Backwards-compat wrapper for callers that don't carry translator state.
+ * Each call gets a fresh translator — state is discarded after the single
+ * translate. Use `makeGeminiTranslator()` directly when accumulating state
+ * across an event stream.
  */
 export function translateGeminiEvent(raw: unknown): AgentEvent[] {
-  if (!isRecord(raw) || typeof raw.type !== 'string') return []
-
-  switch (raw.type) {
-    case 'init':
-      return []
-
-    case 'message': {
-      const text = typeof raw.content === 'string' ? raw.content : ''
-      if (!text) return []
-      // role:'user' is just the prompt echo — skip to avoid noise.
-      if (raw.role === 'user') return []
-      // delta:true chunks are streaming partials; emit each so the caller
-      // can stream. Non-delta finals are also `message` events.
-      return [
-        raw.role === 'assistant'
-          ? { type: 'message', text }
-          : { type: 'thought', text },
-      ]
-    }
-
-    case 'tool_use': {
-      const name = typeof raw.tool_name === 'string' ? raw.tool_name : ''
-      const callId = typeof raw.tool_id === 'string' ? raw.tool_id : ''
-      if (!name || !callId) return []
-      return [
-        {
-          type: 'tool_call',
-          name,
-          args: isRecord(raw.parameters) ? raw.parameters : {},
-          callId,
-        },
-      ]
-    }
-
-    case 'tool_result': {
-      const callId = typeof raw.tool_id === 'string' ? raw.tool_id : ''
-      if (!callId) return []
-      const status = typeof raw.status === 'string' ? raw.status : ''
-      const errBlock = isRecord(raw.error) ? raw.error : null
-      // tool_result with status='error' is a per-call failure the model is
-      // expected to recover from. Surface it as a tool_result and let the
-      // agent loop continue; do NOT emit a session-level error event.
-      const result: Record<string, unknown> = { status, output: raw.output }
-      if (errBlock) result.error = errBlock
-      return [{ type: 'tool_result', callId, result }]
-    }
-
-    case 'result': {
-      const stats = isRecord(raw.stats) ? raw.stats : {}
-      const status = typeof raw.status === 'string' ? raw.status.toLowerCase() : ''
-      const usage: AgentEvent = {
-        type: 'usage',
-        inputTokens: toTokenCount(stats.input_tokens),
-        outputTokens: toTokenCount(stats.output_tokens),
-        cachedTokens: toTokenCount(stats.cached),
-      }
-      // Success-class statuses: 'success', 'ok', 'completed'.
-      // Empty/missing status → usage only (no terminal event).
-      // Any other non-empty status (error/failure/cancelled/partial) → terminal error.
-      if (!status) {
-        return [usage]
-      }
-      if (status === 'success' || status === 'ok' || status === 'completed') {
-        return [usage, { type: 'done', summary: '' }]
-      }
-      return [usage, buildErrorEvent(`gemini result status=${status}`)]
-    }
-
-    default:
-      return []
-  }
+  return makeGeminiTranslator().translate(raw)
 }
 
 const STDERR_CAP_BYTES = 1_048_576 // 1 MB
