@@ -5,6 +5,9 @@
  */
 
 import { spawn, type ChildProcessByStdio } from 'node:child_process'
+import { readdirSync, readFileSync } from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
 import type { Readable } from 'node:stream'
 import type {
   AgentAdapter,
@@ -365,6 +368,15 @@ export class GeminiAgentAdapter implements AgentAdapter {
         if (terminalQueued) return
         const translated = translator.translate(raw)
         for (const evt of translated) {
+          if (evt.type === 'usage' && evt.sessionLevel) {
+            const currentSessionId = translator.getState().sessionId
+            if (currentSessionId) {
+              const thoughts = harvestGeminiReasoningTokens(currentSessionId)
+              if (thoughts !== undefined) {
+                evt.reasoningOutputTokens = thoughts
+              }
+            }
+          }
           if (evt.type === 'done') {
             sawResult = true
             terminalQueued = true
@@ -755,6 +767,62 @@ export function pickPrimaryModel(
 }
 
 /**
+ * Glob gemini-cli session files in ~/.gemini/tmp/ and sum reasoning tokens
+ * (thoughts) across all gemini messages matching the sessionId.
+ *
+ * Synchronous on purpose: invoked from the stream-json parser callback, which
+ * runs on the same call stack as the close-handler in `start()`. Async file
+ * I/O fire-and-forgets the Promise and races `waitForChildClose` — when the
+ * close-handler runs first, it sees `terminalQueued=false` and emits a
+ * synthetic `done` + `queue.end()`, dropping the real usage+done events the
+ * async closure would have pushed.
+ *
+ * Reads ~1-3 small JSON files per call → ms-cheap; the brief block during
+ * adapter teardown is negligible.
+ */
+export function harvestGeminiReasoningTokens(
+  sessionId: string,
+): number | undefined {
+  const slice = sessionId.slice(0, 8)
+  const home = os.homedir()
+  const tmpBase = path.join(home, '.gemini', 'tmp')
+  try {
+    const projects = readdirSync(tmpBase)
+    let totalThoughts = 0
+    let found = false
+    for (const project of projects) {
+      const chatsDir = path.join(tmpBase, project, 'chats')
+      try {
+        const files = readdirSync(chatsDir)
+        for (const file of files) {
+          if (file.startsWith('session-') && file.endsWith(`-${slice}.json`)) {
+            const content = readFileSync(path.join(chatsDir, file), 'utf8')
+            const data = JSON.parse(content)
+            if (data.sessionId === sessionId && Array.isArray(data.messages)) {
+              found = true
+              for (const msg of data.messages) {
+                if (
+                  msg.type === 'gemini' &&
+                  msg.tokens &&
+                  typeof msg.tokens.thoughts === 'number'
+                ) {
+                  totalThoughts += msg.tokens.thoughts
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        continue
+      }
+    }
+    return found ? totalThoughts : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Synthesize the cnk session-level `usage` AgentEvent from translator state +
  * `result.stats`. Always sets `costUsd: 0` and `serviceTier: 'free-oauth'`
  * (gemini OAuth-from-cache free tier).
@@ -765,8 +833,9 @@ export function pickPrimaryModel(
  * comparing across adapters should treat gemini's `numTurns` as a tool-rounds
  * proxy, not a strict turn count.
  *
- * `total_tokens` and bare `input` aliases on the stats payload are not
- * forwarded — `input_tokens` is the canonical input-token count.
+ * `total_tokens` aliases on the stats payload are not forwarded — `input` is
+ * the canonical uncached input-token count (falling back to `input_tokens` if
+ * `input` is missing).
  */
 export function buildSessionUsage(
   state: TranslatorState,
@@ -776,9 +845,15 @@ export function buildSessionUsage(
   const usage: Extract<AgentEvent, { type: 'usage' }> = {
     type: 'usage',
     sessionLevel: true,
-    inputTokens: toTokenCount(stats?.input_tokens),
+    inputTokens: toTokenCount(stats?.input ?? stats?.input_tokens),
     outputTokens: toTokenCount(stats?.output_tokens),
     cachedTokens: toTokenCount(stats?.cached),
+    // gemini caches server-implicit (no caller-side cache write); these fields
+    // exist for shape parity with claude.ts and are always zero. Cross-adapter
+    // consumers can rely on the keys being present.
+    cacheCreationInputTokens: 0,
+    ephemeral5mInputTokens: 0,
+    ephemeral1hInputTokens: 0,
     costUsd: 0,
     serviceTier: 'free-oauth',
   }
