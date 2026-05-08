@@ -51,23 +51,25 @@ export function permissionGates(
   }
 }
 
+// D7: DEFAULT_MODEL bumped from opencode/hy3-preview-free (retired, "Model not found")
+// to opencode/minimax-m2.5-free (validated working, free zen tier).
+// Spike 2026-05-09 confirmed hy3-preview-free → UnknownError: Model not found.
 // CI-allow-literal — adapter must pass provider/model strings to the SDK directly.
-// Default = opencode/hy3-preview-free: the only model that works out of the box
-// for users with only the zen-bundled `~/.local/share/opencode/auth.json` (no
-// payment method, no provider keys). anthropic/claude-* requires either a paid
-// zen plan OR a direct anthropic key via `opencode auth login`. Override via
-// args.model (or CNK_LIVE_OPENCODE_MODEL in the live test) for paid models.
-const DEFAULT_MODEL = 'opencode/hy3-preview-free' // CI-allow-literal
+const DEFAULT_MODEL = 'opencode/minimax-m2.5-free' // CI-allow-literal
 
 // CI-allow-literal
-// Free zen-tier models first (no billing required), then paid-tier examples.
+// D7: Updated model list. Free zen-tier first (no billing required), then paid.
+// Source-of-truth catalog query: client.config.providers() — dynamic catalog is
+// out of scope; cnk maintains a curated stable set.
 const DEFAULT_SUPPORTED_MODELS = [
-  'opencode/hy3-preview-free',     // CI-allow-literal — free zen tier
   'opencode/minimax-m2.5-free',    // CI-allow-literal — free zen tier
-  'anthropic/claude-sonnet-4-6',   // CI-allow-literal — paid zen / direct key
-  'anthropic/claude-haiku-4-5',    // CI-allow-literal — paid zen / direct key
-  'anthropic/claude-opus-4-5',     // CI-allow-literal — paid zen / direct key
-  'openai/gpt-4.1',                // CI-allow-literal — direct key
+  'opencode/minimax-m2.7',         // CI-allow-literal — paid zen
+  'opencode/claude-sonnet-4-6',    // CI-allow-literal — paid zen / direct anthropic key
+  'opencode/claude-haiku-4-5',     // CI-allow-literal — paid zen
+  'opencode/gpt-5.3-codex',        // CI-allow-literal — paid zen
+  'opencode/gemini-3.1-pro',       // CI-allow-literal — paid zen
+  'anthropic/claude-sonnet-4-6',   // CI-allow-literal — direct anthropic key
+  'openai/gpt-4.1',                // CI-allow-literal — direct openai key
 ] as const
 
 export class OpencodeAgentAdapter implements AgentAdapter {
@@ -122,6 +124,20 @@ export class OpencodeAgentAdapter implements AgentAdapter {
     // → completed); we emit `tool_call` once on first running/completed sighting,
     // and `tool_result` on completed.
     const seenCallIds = new Set<string>()
+
+    // D3/D5: Session-level state for usage + done.summary harvest.
+    // lastAssistant: cached final assistant info from message.updated events.
+    // On session.idle we build ONE sessionLevel:true usage event from this.
+    let lastAssistant: any | null = null
+
+    // D5: Text-part accumulation for done.summary.
+    // textByPartId: maps part.id → latest cumulative part.text (overwrite-not-append;
+    //   OpenCode message.part.updated carries full cumulative text on each event).
+    // partOrderByMessageId: insertion-ordered list of partIDs per messageID.
+    // lastAssistantMessageId: id of the most recently seen assistant message.
+    const textByPartId = new Map<string, string>()
+    const partOrderByMessageId = new Map<string, string[]>()
+    let lastAssistantMessageId: string | null = null
 
     // server is declared outside the try so finally can always close it.
     let server: { url: string; close(): void } | null = null
@@ -218,19 +234,72 @@ export class OpencodeAgentAdapter implements AgentAdapter {
           break
         }
 
+        // D3/D5: Capture session-level state BEFORE translateEvent (which drops
+        // message.updated entirely under D2). State capture runs on raw SSE value.
+        if (cur.value?.properties?.sessionID === sid) {
+          // D3: Cache latest assistant info for session-level usage at terminal.
+          if (
+            cur.value.type === 'message.updated' &&
+            cur.value.properties.info?.role === 'assistant'
+          ) {
+            lastAssistant = cur.value.properties.info
+            // D5: Track last assistant message id for text-part lookup.
+            lastAssistantMessageId = cur.value.properties.info.id ?? null
+          }
+
+          // D5: Accumulate text parts (overwrite semantics — each event carries
+          // cumulative text, not delta-only; spike fixture §2 confirms this).
+          if (
+            cur.value.type === 'message.part.updated' &&
+            cur.value.properties.part?.type === 'text'
+          ) {
+            const p = cur.value.properties.part
+            textByPartId.set(p.id, String(p.text ?? ''))
+            if (!partOrderByMessageId.has(p.messageID)) {
+              partOrderByMessageId.set(p.messageID, [])
+            }
+            const order = partOrderByMessageId.get(p.messageID)!
+            if (!order.includes(p.id)) order.push(p.id)
+          }
+        }
+
         const outEvents = translateEvent(cur.value, sid, seenCallIds)
         for (const out of outEvents) {
           // fix-list opencode.ts:348: a session.idle (translated to `done`)
           // arriving after cancel must surface as `error: cancelled`, not a
           // misleading clean completion.
-          const transformed: AgentEvent =
-            out.type === 'done' && ac.signal.aborted
-              ? { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
-              : out
+          if (out.type === 'done' && ac.signal.aborted) {
+            yieldedTerminal = true
+            yield { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
+            break
+          }
+
+          // D3/D5: On clean done, emit session-level usage FIRST, then done
+          // with harvested summary (replacing translateEvent's empty summary).
+          if (out.type === 'done' && !ac.signal.aborted) {
+            // D3: Emit one sessionLevel:true usage event if we captured lastAssistant.
+            if (lastAssistant !== null) {
+              const usageEvt = buildSessionUsageFromAssistantMessage(lastAssistant)
+              if (usageEvt !== null) {
+                yield usageEvt
+              }
+            }
+
+            // D5: Build summary from accumulated text parts of last assistant message.
+            const pids = lastAssistantMessageId
+              ? (partOrderByMessageId.get(lastAssistantMessageId) ?? [])
+              : []
+            const summary = pids.map(pid => textByPartId.get(pid) ?? '').join('').trim()
+
+            yieldedTerminal = true
+            yield { type: 'done', summary }
+            break
+          }
+
           // fix-list opencode.ts:213: use ||= so a non-terminal event later
           // in the same batch can never reset a terminal flag back to false.
-          yieldedTerminal ||= transformed.type === 'done' || transformed.type === 'error'
-          yield transformed
+          yieldedTerminal ||= out.type === 'done' || out.type === 'error'
+          yield out
           if (yieldedTerminal) break
         }
         if (yieldedTerminal) break
@@ -271,7 +340,19 @@ export class OpencodeAgentAdapter implements AgentAdapter {
         } else if (this._sessionId === null) {
           yield { type: 'agent_init_failed', reason: msg }
         } else {
-          yield { type: 'error', kind: 'unknown', message: msg, retryable: false }
+          // D6: Wire typed-error helper for transport-throw shapes that match
+          // known OpenCode SDK typed error names. Fall through to string-search
+          // classifyOpencodeError for generic fetch/network errors.
+          const typedNames = [
+            'ProviderAuthError', 'MessageOutputLengthError', 'MessageAbortedError',
+            'ApiError', 'APIError', 'UnknownError',
+          ]
+          const errAny = err as any
+          if (errAny?.name && typedNames.includes(errAny.name)) {
+            yield classifyOpencodeTypedError(errAny)
+          } else {
+            yield { type: 'error', kind: 'unknown', message: msg, retryable: false }
+          }
         }
       }
     } finally {
@@ -304,9 +385,144 @@ export class OpencodeAgentAdapter implements AgentAdapter {
 }
 
 /**
+ * Build a session-level `usage` AgentEvent from the final AssistantMessage `info`
+ * captured from a `message.updated` SSE event with `properties.info.role === 'assistant'`.
+ *
+ * D4 (spec §3): maps OpenCode wire token fields to claude.ts canonical shape.
+ * Token paths: info.tokens.{input, output, reasoning, cache.{read, write}}.
+ * Wire reality confirmed by spike fixture 2026-05-09 — real path is properties.info
+ * NOT properties.message (which was the original adapter bug).
+ *
+ * Returns null if info is null/undefined or info.role !== 'assistant'.
+ * Exported for unit tests.
+ */
+export function buildSessionUsageFromAssistantMessage(info: any): AgentEvent | null {
+  if (!info || info.role !== 'assistant') return null
+
+  const tokens = info.tokens
+  const cacheRead = tokens?.cache?.read
+  const cacheWrite = tokens?.cache?.write
+
+  return {
+    type: 'usage',
+    inputTokens: Number(tokens?.input ?? 0),
+    outputTokens: Number(tokens?.output ?? 0),
+    cachedTokens: Number(cacheRead ?? 0),
+    cacheCreationInputTokens: Number(cacheWrite ?? 0),
+    reasoningOutputTokens: Number(tokens?.reasoning ?? 0),
+    ephemeral5mInputTokens: 0,  // OpenCode does not expose 5m/1h breakdown
+    ephemeral1hInputTokens: 0,  // mirror gemini.ts unconditional-zero pattern
+    model: (info.providerID && info.modelID) ? `${info.providerID}/${info.modelID}` : undefined,
+    sessionId: typeof info.sessionID === 'string' ? info.sessionID : undefined,
+    costUsd: typeof info.cost === 'number' ? info.cost : undefined,
+    durationMs: (typeof info.time?.completed === 'number' && typeof info.time?.created === 'number')
+      ? info.time.completed - info.time.created
+      : undefined,
+    stopReason: typeof info.finish === 'string' ? info.finish : undefined,
+    serviceTier: typeof info.providerID === 'string' ? info.providerID : undefined,
+    numTurns: 1,
+    sessionLevel: true,
+    messageId: undefined,  // spec §3 D4 table: mirror claude.ts which skips messageId for session-level
+  }
+}
+
+/**
+ * Classify a typed OpenCode SDK error (from session.error SSE events or transport throws)
+ * into a typed AgentEvent. Switches on error.name from the OpenCode typed error union.
+ *
+ * D6 (spec §3): handles ProviderAuthError, MessageOutputLengthError, MessageAbortedError,
+ * ApiError/APIError, UnknownError. Default fallthrough → unknown/non-retryable.
+ *
+ * Wire source: session.error.properties.error carries the typed error shape.
+ * Exported for unit tests.
+ */
+export function classifyOpencodeTypedError(err: any): Extract<AgentEvent, { type: 'error' }> {
+  switch (err?.name) {
+    case 'ProviderAuthError':
+      return {
+        type: 'error',
+        kind: 'auth',
+        message: err.data?.message ?? 'auth failed',
+        retryable: false,
+      }
+
+    case 'MessageOutputLengthError':
+      return {
+        type: 'error',
+        kind: 'context_overflow',
+        message: 'output length exceeded',
+        retryable: false,
+      }
+
+    case 'MessageAbortedError':
+      // Non-local abort (server/provider): outer cancel handler catches local aborts
+      // (ac.signal.aborted) and emits 'cancelled' before we reach session.error.
+      return {
+        type: 'error',
+        kind: 'unknown',
+        message: 'aborted by server: ' + (err.data?.message ?? 'aborted'),
+        retryable: false,
+      }
+
+    case 'ApiError':
+    case 'APIError': {
+      const sc: number | undefined = err.statusCode ?? err.data?.statusCode
+      const msg: string = err.data?.message ?? 'API error'
+
+      if (sc === 401 || sc === 403) {
+        return { type: 'error', kind: 'auth', message: msg, retryable: false }
+      }
+
+      if (sc === 429) {
+        const header: string | undefined =
+          err.responseHeaders?.['retry-after'] ??
+          err.data?.responseHeaders?.['retry-after']
+        const headerNum = header !== undefined ? Number(header) : NaN
+        const retryAfterMs = !Number.isNaN(headerNum) ? headerNum * 1000 : 60_000
+        return {
+          type: 'error',
+          kind: 'rate_limit',
+          message: msg,
+          retryable: err.data?.isRetryable ?? true,
+          retryAfterMs,
+        }
+      }
+
+      if (typeof sc === 'number' && sc >= 500) {
+        return {
+          type: 'error',
+          kind: 'transient',
+          message: msg,
+          retryable: err.data?.isRetryable ?? true,
+        }
+      }
+
+      return {
+        type: 'error',
+        kind: 'unknown',
+        message: msg,
+        retryable: err.data?.isRetryable ?? false,
+      }
+    }
+
+    case 'UnknownError':
+    default:
+      return {
+        type: 'error',
+        kind: 'unknown',
+        message: err?.data?.message ?? String(err),
+        retryable: false,
+      }
+  }
+}
+
+/**
  * Classify an SSE/transport error into a typed AgentEvent. Recognises HTTP
  * 401/403 (auth) and 429 / rate-limit / quota (rate_limit). Defaults to
  * unknown / non-retryable. Exported for unit tests.
+ *
+ * This is the fallback for untyped transport/fetch errors. Use
+ * classifyOpencodeTypedError for SDK typed errors (error.name present).
  */
 export function classifyOpencodeError(err: unknown): Extract<AgentEvent, { type: 'error' }> {
   const message = err instanceof Error ? err.message : String(err)
@@ -334,6 +550,16 @@ export function classifyOpencodeError(err: unknown): Extract<AgentEvent, { type:
  * Translate a raw OpenCode SSE event into zero, one, or two AgentEvents.
  * Events for other sessions are filtered out (sessionID mismatch).
  *
+ * D1 (spec §3): The per-session filter at evt?.properties?.sessionID !== sessionId
+ * is CORRECT at runtime despite the type-def gap. @opencode-ai/sdk@1.14.31
+ * dist/gen/types.gen.d.ts declares EventMessagePartUpdated.properties without a
+ * top-level sessionID, but the wire denormalises sessionID onto every event's
+ * properties root. Spike fixture 2026-05-09 line 3 confirms this empirically.
+ * Do not change this filter.
+ *
+ * D2 (spec §3): message.updated → [] (drop). Usage is now session-level,
+ * emitted from start() at session.idle via buildSessionUsageFromAssistantMessage.
+ *
  * Tool parts: OpenCode emits three message.part.updated events per tool —
  * status pending (empty input) → running (full input) → completed (output).
  * We skip pending, emit `tool_call` on first running/completed sighting (the
@@ -345,10 +571,12 @@ export function translateEvent(
   sessionId: string,
   seenCallIds: Set<string>,
 ): AgentEvent[] {
-  // Strict per-session filter (fix-list opencode.ts:291). Events without a
+  // D1: Strict per-session filter (fix-list opencode.ts:291). Events without a
   // sessionID could otherwise leak across sessions or pollute the JSONL of
   // arbitrary subagents. Server-level events with no session context are
   // dropped by design — handle them upstream if needed.
+  // Wire reality: sessionID IS present on all session-scoped events at runtime
+  // despite type-def gap. See spec §2 D1 + spike fixture 2026-05-09.
   if (evt?.properties?.sessionID !== sessionId) return []
 
   switch (evt?.type) {
@@ -409,36 +637,25 @@ export function translateEvent(
       return []
     }
 
-    case 'message.updated': {
-      const tokens = evt.properties?.message?.tokens
-      if (tokens && typeof tokens.input === 'number') {
-        return [{
-          type: 'usage',
-          inputTokens: Number(tokens.input ?? 0),
-          outputTokens: Number(tokens.output ?? 0),
-          cachedTokens: Number(tokens.cached ?? 0),
-        }]
-      }
+    // D2: message.updated → drop entirely. Usage is now session-level, built
+    // from lastAssistant in start() on session.idle. Per-message usage events
+    // were emitted here before; that caused drift from claude.ts canonical shape
+    // (multiple per-message events vs one sessionLevel:true terminal event).
+    // TODO: surface delta as `message` events for streaming UX (see spec §7 D8)
+    case 'message.updated':
       return []
-    }
 
     case 'session.idle':
+      // translateEvent returns empty summary; start() replaces it with harvested text.
       return [{ type: 'done', summary: '' }]
 
     case 'session.error':
-      return [{
-        type: 'error',
-        kind: 'unknown',
-        // SDK error shape: { name, data: { message } } — fall back to .message
-        message: String(
-          evt.properties?.error?.data?.message ??
-          evt.properties?.error?.message ??
-          'unknown error',
-        ),
-        retryable: false,
-      }]
+      // D6: Use typed error classifier for SDK error shapes (error.name present).
+      // Falls back to simple unknown if no typed shape detected.
+      return [classifyOpencodeTypedError(evt.properties?.error)]
 
     default:
+      // TODO: surface delta as `message` events for streaming UX (see spec §7 D8)
       return []
   }
 }
