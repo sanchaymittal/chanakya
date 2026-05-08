@@ -95,3 +95,38 @@ describe('broker.emit', () => {
     expect(getRegistry().get(out.subId)).toBeUndefined()
   })
 })
+
+import { writeFileSync, chmodSync } from 'node:fs'
+import { verifyEnvelope } from '../../../src/event-protocol/hmac.js'
+
+describe('broker — exec + signed', () => {
+  it('emits to a kind=exec sub via execDriver', async () => {
+    const out = join(work, 'exec-recv.json')
+    const cmd = join(work, 'echo.sh')
+    writeFileSync(cmd, `#!/usr/bin/env bash\ncat > "${out}"\n`, 'utf8')
+    chmodSync(cmd, 0o755)
+    subscribe({
+      filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'",
+      target: { kind: 'exec', cmd },
+    })
+    await emit(envFor('cf8187cc-bc4f-4b71-90b0-2bd922959b88', 1))
+    expect(readFileSync(out, 'utf8').length).toBeGreaterThan(0)
+  })
+
+  it('signed sub receives a signed envelope verifiable with its key', async () => {
+    const fileOut = join(work, 'signed-out.ndjson')
+    const r = subscribe({
+      filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'",
+      target: { kind: 'file', path: fileOut },
+      signed: true,
+    })
+    await emit(envFor('cf8187cc-bc4f-4b71-90b0-2bd922959b88', 1))
+    const line = readFileSync(fileOut, 'utf8').trim()
+    const parsed = JSON.parse(line)
+    expect(parsed.signature).toMatch(/^sha256=/)
+    expect(parsed.event.id).toBe('id-1')
+    const key = Buffer.from(r.signingKey, 'base64')
+    const v = verifyEnvelope([key], parsed.signature, parsed.nonce, parsed.timestamp, parsed.event)
+    expect(v.ok).toBe(true)
+  })
+})

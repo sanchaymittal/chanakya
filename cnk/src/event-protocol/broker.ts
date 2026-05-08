@@ -1,6 +1,8 @@
 import { appendCEEvent } from './jsonl-events.js'
 import { getRegistry } from './registry.js'
 import { fileDriver } from './drivers/file.js'
+import { execDriver } from './drivers/exec.js'
+import { signEnvelope } from './hmac.js'
 import { quarantine, updateLastSeen, deleteSub, upsertSeq } from './sub-store.js'
 import type { CEEnvelope, Sub } from './types.js'
 
@@ -15,11 +17,10 @@ function withTimeout<T>(ms: number, p: Promise<T>): Promise<T> {
 }
 
 async function deliver(sub: Sub, env: CEEnvelope): Promise<void> {
-  // Phase B: file only. Phase C task C3 extends this to dispatch exec + signed.
-  if (sub.target.kind === 'file') {
-    return fileDriver(sub.target, env, undefined)
-  }
-  throw new Error(`unsupported transport kind in Phase B: ${sub.target.kind}`)
+  const sig = sub.signed ? await signEnvelope(sub.signingKey, env) : undefined
+  if (sub.target.kind === 'file') return fileDriver(sub.target, env, sig)
+  if (sub.target.kind === 'exec') return execDriver(sub.target, env, sig)
+  throw new Error(`unsupported transport kind in MVP: ${sub.target.kind}`)
 }
 
 export async function emit(env: CEEnvelope): Promise<void> {
