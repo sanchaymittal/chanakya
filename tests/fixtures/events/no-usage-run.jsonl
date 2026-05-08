@@ -1,4 +1,0 @@
-{"runId":"test-run-002","type":"run:created","payload":{"runId":"test-run-002","intent":"Simple test run"},"ts":"2026-04-20T11:00:00.000Z"}
-{"runId":"test-run-002","taskId":"task-bbb-222","type":"agent_started","payload":{"agent":"gemini","mcpUrl":"http://127.0.0.1:22222"},"ts":"2026-04-20T11:00:01.000Z"}
-{"runId":"test-run-002","taskId":"task-bbb-222","type":"task_complete","payload":{"taskId":"task-bbb-222","summary":"done"},"ts":"2026-04-20T11:00:10.000Z"}
-{"runId":"test-run-002","taskId":"task-bbb-222","type":"run_complete","payload":{"status":"success"},"ts":"2026-04-20T11:00:11.000Z"}

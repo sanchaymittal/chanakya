@@ -4,9 +4,10 @@ An agentic OS for coding agents. One process tree where any parent agent
 can spawn any other agent in its own SDK, with shared event semantics,
 push-notify, and provider-native auth.
 
-> **Current offering: `cnk/`** — cross-provider subagent relay (daemon +
-> thin CLI + MCP shim). The legacy `chanakya run` orchestrator under
-> `src/` is being phased out in favor of cnk. New work belongs in `cnk/`.
+> **Current offering: `packages/cnk/`** — cross-provider subagent relay
+> (daemon + thin CLI + MCP shim). The legacy `chanakya run` orchestrator
+> has been removed; reachable via `git log --all`. All new work lives
+> under `packages/`.
 
 ---
 
@@ -42,9 +43,8 @@ Adapters today: `claude-code`, `codex`, `gemini`, `opencode`,
 ## Quickstart (cnk)
 
 ```bash
-cd cnk
-npm install
-npm run build
+npm install            # installs all workspace packages
+npm run build          # builds packages/cnk + packages/notify
 
 # Notify-first dispatch — daemon writes terminal CE to inbox on completion.
 cnk dispatch \
@@ -57,8 +57,9 @@ cnk dispatch \
 
 Other CLI subcommands: `cnk tail`, `cnk cancel`, `cnk usage --runId`,
 `cnk status`, `cnk sub create|delete|list|ping`,
-`cnk daemon start|stop|status`. See [`cnk/README.md`](./cnk/README.md) for
-the full surface, MCP shim wiring (Claude Code etc.), and adapter notes.
+`cnk daemon start|stop|status`. See
+[`packages/cnk/README.md`](./packages/cnk/README.md) for the full surface,
+MCP shim wiring (Claude Code etc.), and adapter notes.
 
 ---
 
@@ -82,23 +83,24 @@ calling.
 
 The earlier orchestrator (`chanakya run "intent"`,
 `chanakya run-parallel`, scorer-based agent selection, per-task
-worktrees, Phoenix observability) lives under `src/` and is still
-installable as `@sanchaymittal/chanakya`, but is **decommissioned for new
-work**. Skill and harness conventions tied to it are documented in
-[`AGENTS.md`](./AGENTS.md) for history. If you have an existing
-deployment, it keeps working; new integrations should target `cnk/`.
+worktrees, Phoenix observability) has been removed from `main`. It was
+never published to npm. Source is reachable via `git log --all` if a
+historical reference is needed; nothing in `main` depends on it. New
+integrations target `packages/cnk/`.
 
 ---
 
 ## Repo layout
 
 ```
-cnk/         — active product: daemon + CLI + MCP shim + adapters
-src/         — legacy chanakya orchestrator (decommissioned)
-docs/        — architecture, MCP, observability, per-host wiring
-tools/       — auxiliary CLIs (e.g. cnk-notify dispatch helper)
-skills/      — agent behavior contracts (most legacy)
+packages/
+  cnk/        — current product: daemon + CLI + MCP shim + adapters
+  notify/     — kind=exec subscriber transport helper (cnk-notify CLI)
+docs/         — cnk-related specs + design docs (under docs/superpowers/)
+skills/       — utility skills (caveman/, cavecrew/, compress/)
 ```
+
+Built from npm workspaces; see `packages/`.
 
 ---
 
@@ -107,26 +109,21 @@ skills/      — agent behavior contracts (most legacy)
 ```bash
 git clone https://github.com/sanchaymittal/chanakya
 cd chanakya
-npm install
-npm run build
-npm test
-# cnk has its own tree:
-cd cnk && npm install && npm test
+npm install            # workspace install — fetches deps for all packages
+npm run build          # builds every package in packages/
+npm test               # runs every package's test suite
 ```
 
-See [`AGENTS.md`](./AGENTS.md) for harness conventions and
-[`cnk/README.md`](./cnk/README.md) for cnk specifics.
+See [`AGENTS.md`](./AGENTS.md) for repo conventions and
+[`packages/cnk/README.md`](./packages/cnk/README.md) for cnk specifics.
 
 ---
 
 ## Docs
 
-- [`cnk/README.md`](./cnk/README.md) — current product
-- [`docs/architecture.md`](./docs/architecture.md)
-- [`docs/mcp-server.md`](./docs/mcp-server.md)
-- [`docs/cli.md`](./docs/cli.md)
-- [`docs/observability.md`](./docs/observability.md)
-- [`docs/adding-an-agent.md`](./docs/adding-an-agent.md)
+- [`packages/cnk/README.md`](./packages/cnk/README.md) — current product
+- [`docs/superpowers/specs/`](./docs/superpowers/specs/) — design docs
+- [`docs/superpowers/plans/`](./docs/superpowers/plans/) — implementation plans
 
 ---
 

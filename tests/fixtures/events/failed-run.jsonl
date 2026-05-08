@@ -1,5 +1,0 @@
-{"runId":"test-run-003","type":"run:created","payload":{"runId":"test-run-003","intent":"Run that will fail"},"ts":"2026-04-20T12:00:00.000Z"}
-{"runId":"test-run-003","taskId":"task-ccc-333","type":"agent_started","payload":{"agent":"gemini","mcpUrl":"http://127.0.0.1:33333"},"ts":"2026-04-20T12:00:01.000Z"}
-{"runId":"test-run-003","taskId":"task-ccc-333","type":"tool_call","payload":{"tool":"run_command","input":{"cmd":"bad-command"},"ts":"2026-04-20T12:00:02.000Z"},"ts":"2026-04-20T12:00:02.000Z"}
-{"runId":"test-run-003","taskId":"task-ccc-333","type":"tool_result","payload":{"tool":"run_command","error":"command not found: bad-command"},"ts":"2026-04-20T12:00:02.100Z"}
-{"runId":"test-run-003","taskId":"task-ccc-333","type":"task_failed","payload":{"reason":"command not found"},"ts":"2026-04-20T12:00:03.000Z"}
