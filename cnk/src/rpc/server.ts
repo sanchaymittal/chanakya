@@ -1,6 +1,6 @@
 import net from 'node:net'
 import fs from 'node:fs'
-import { ndjsonReader, ndjsonWriter } from './ndjson-framing.js'
+import { ndjsonReader, ndjsonWriter, NdjsonParseError } from './ndjson-framing.js'
 
 export type Handler = (params: any) => Promise<unknown>
 export type HandlerMap = Record<string, Handler>
@@ -15,6 +15,12 @@ export async function startRpcServer(socketPath: string, handlers: HandlerMap): 
     ;(async () => {
       try {
         for await (const frame of ndjsonReader(socket)) {
+          if (frame instanceof NdjsonParseError) {
+            // JSON-RPC 2.0 §5.1 — parse error: respond with -32700 + id:null,
+            // do not destroy the connection.
+            write({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } })
+            continue
+          }
           const req = frame as { jsonrpc?: string; id?: number | string; method?: string; params?: any }
           if (req.jsonrpc !== '2.0' || typeof req.method !== 'string') {
             write({ jsonrpc: '2.0', id: req.id ?? null, error: { code: -32600, message: 'invalid request' } })

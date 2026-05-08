@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { Readable } from 'node:stream'
-import { ndjsonReader, ndjsonWriter } from '../src/rpc/ndjson-framing.js'
+import { ndjsonReader, ndjsonWriter, NdjsonParseError } from '../src/rpc/ndjson-framing.js'
 
 describe('ndjson framing', () => {
   it('reads one JSON value per line', async () => {
@@ -17,9 +17,21 @@ describe('ndjson framing', () => {
     expect(out).toEqual([{ a: 1 }, { b: 2 }])
   })
 
-  it('throws on invalid JSON', async () => {
-    const src = Readable.from(['not-json\n'])
-    await expect(async () => { for await (const _ of ndjsonReader(src)) {} }).rejects.toThrow(/JSON/)
+  it('yields NdjsonParseError on invalid JSON (no throw, stream continues)', async () => {
+    const src = Readable.from(['not-json\n{"after":1}\n'])
+    const out: unknown[] = []
+    for await (const v of ndjsonReader(src)) out.push(v)
+    expect(out).toHaveLength(2)
+    expect(out[0]).toBeInstanceOf(NdjsonParseError)
+    expect((out[0] as NdjsonParseError).raw).toBe('not-json')
+    expect(out[1]).toEqual({ after: 1 })
+  })
+
+  it('drops trailing unterminated buffer (incomplete frame)', async () => {
+    const src = Readable.from(['{"a":1}\n{"b"'])
+    const out: unknown[] = []
+    for await (const v of ndjsonReader(src)) out.push(v)
+    expect(out).toEqual([{ a: 1 }])
   })
 
   it('writes one JSON value per line', () => {
