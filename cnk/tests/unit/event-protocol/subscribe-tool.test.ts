@@ -83,3 +83,24 @@ describe('mcp__cnk__unsubscribe', () => {
     expect(r).toEqual({ ok: false })
   })
 })
+
+import { listSubscriptions } from '../../../src/mcp-tools/list-subscriptions.js'
+
+describe('mcp__cnk__list_subscriptions', () => {
+  it('returns metadata for all active subs', () => {
+    subscribe({
+      filter: "subject = 'a'",
+      target: { kind: 'file', path: '/tmp/a.ndjson' },
+      consumerLabel: 'alpha',
+    })
+    subscribe({
+      filter: "subject = 'b'",
+      target: { kind: 'file', path: '/tmp/b.ndjson' },
+      consumerLabel: 'beta',
+    })
+    const r = listSubscriptions({})
+    expect(r.length).toBe(2)
+    expect((r[0] as unknown as { signingKey?: string }).signingKey).toBeUndefined()
+    expect(r.map(s => s.consumerLabel).sort()).toEqual(['alpha', 'beta'])
+  })
+})
