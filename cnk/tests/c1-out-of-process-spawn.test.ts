@@ -50,15 +50,22 @@ describe('C1 — out-of-process subagent spawn', () => {
     expect(types).toContain('done')
   })
 
-  it('daemon dispatch handler with _inProcess: true runs adapter inline', async () => {
-    const { HANDLERS } = await import('../src/daemon/handlers.js')
-    const out = (await HANDLERS.dispatch({
-      intent: 'inline',
+  it('validateDispatchInput strips all _underscore fields (trust-boundary)', async () => {
+    const { validateDispatchInput } = await import('../src/mcp/tool-defs.js')
+    const cleaned = validateDispatchInput({
+      intent: 'x',
       agent: 'mock',
+      _subagentId: 'attacker-injected-id',
+      _skipSetup: true,
       _inProcess: true,
-    } as unknown as Record<string, unknown>)) as { subagentId: string }
-    expect(out.subagentId).toMatch(/^[0-9a-f-]{36}$/)
-    // No _pumpPromise wired through (handler strips it for JSON-RPC).
+      _adapterOptions: { mock: { events: [] } },
+    } as unknown as Record<string, unknown>) as Record<string, unknown>
+    expect(cleaned._subagentId).toBeUndefined()
+    expect(cleaned._skipSetup).toBeUndefined()
+    expect(cleaned._inProcess).toBeUndefined()
+    expect(cleaned._adapterOptions).toBeUndefined()
+    expect(cleaned.intent).toBe('x')
+    expect(cleaned.agent).toBe('mock')
   })
 
   it('spawnRunnerForDispatch records pid in pid_store', async () => {

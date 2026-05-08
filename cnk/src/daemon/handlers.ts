@@ -11,22 +11,13 @@ import { spawnRunnerForDispatch } from './spawn-runner.js'
 
 // C2 + C1: daemon-side trust boundary AND out-of-process subagent spawn.
 // validateDispatchInput is the canonical boundary for ALL transports (CLI,
-// UDS, MCP). spawnRunnerForDispatch spawns the adapter pump in a detached
-// child so subagents survive daemon death (spec §6.2).
-//
-// Override via `_inProcess: true` for tests + the in-process daemon mode
-// (startDaemon({inProcess: true})). Out-of-process is the production path.
+// UDS, MCP) — strips all underscore-prefixed internal flags so callers
+// cannot target another subagent's JSONL via _subagentId, skip audit
+// events via _skipSetup, or bypass spec §6.2 via _inProcess.
+// spawnRunnerForDispatch spawns the adapter pump in a detached child so
+// subagents survive daemon death.
 async function dispatchHandler(params: Record<string, unknown>): Promise<DispatchOutput> {
   const input = validateDispatchInput(params)
-  // _inProcess escape hatch — runs adapter inside the daemon for tests &
-  // legacy callers. Default = spawn detached child (spec §6.2).
-  const inProcess = (params as { _inProcess?: boolean })._inProcess === true
-  if (inProcess) {
-    const { dispatch } = await import('../tools/dispatch.js')
-    const out = dispatch(input)
-    // Strip the internal pump promise — wire format is plain JSON.
-    return { subagentId: out.subagentId }
-  }
   return spawnRunnerForDispatch(input)
 }
 

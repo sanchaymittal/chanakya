@@ -55,10 +55,19 @@ export async function startRpcServer(socketPath: string, handlers: HandlerMap): 
     })()
   })
 
+  // Important #13 — TOCTOU race: listen() creates socket with default mode;
+  // chmod after listen leaves a window during which other users could
+  // connect. Set umask BEFORE listen so the socket is born 0600. Restore
+  // umask after.
+  const prevUmask = process.umask(0o077)
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
-    server.listen(socketPath, () => { fs.chmodSync(socketPath, 0o600); resolve() })
+    server.listen(socketPath, () => {
+      try { fs.chmodSync(socketPath, 0o600) } catch { /* belt-and-suspenders */ }
+      resolve()
+    })
   })
+  process.umask(prevUmask)
 
   const stop = (async (): Promise<void> => {
     await new Promise<void>((resolve) => { server.close(() => resolve()) })

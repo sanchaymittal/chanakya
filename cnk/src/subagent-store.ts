@@ -98,6 +98,12 @@ function sweepIdle(): void {
     if (!_aborters.has(id) && now - lastAccess > IDLE_SWEEP_MS) {
       _hotEvents.delete(id)
       _hotLastAccess.delete(id)
+      // C1 — daemon-side maps grow per OOP-spawned subagent (daemon writes
+      // subagent_started for each; child writes terminal in its own process,
+      // daemon never sees it). Drop counters + size cache on idle sweep so
+      // the maps stay bounded.
+      _eventCounters.delete(id)
+      _cachedDiskSize.delete(id)
     }
   }
 }

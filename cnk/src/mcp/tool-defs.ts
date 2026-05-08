@@ -34,7 +34,18 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
       throw new Error(`sandboxMode must be one of: ${VALID_SANDBOX_MODES.join(', ')}`)
     }
   }
-  return args as unknown as DispatchInput
+  // Trust boundary — strip ALL underscore-prefixed fields. These are
+  // internal flags (e.g. _subagentId, _skipSetup, _inProcess, _adapterOptions)
+  // used by trusted internal callers (spawn-runner spawning a child, tests
+  // injecting mock options). Untrusted UDS/CLI/MCP callers must not be able
+  // to set them — _subagentId would let them target another subagent's
+  // JSONL, _skipSetup would skip audit-trail events, _inProcess would
+  // bypass spec §6.2 detached spawn.
+  const cleaned: Record<string, unknown> = {}
+  for (const k of Object.keys(args)) {
+    if (!k.startsWith('_')) cleaned[k] = args[k]
+  }
+  return cleaned as unknown as DispatchInput
 }
 
 export const TOOL_DEFS = [
