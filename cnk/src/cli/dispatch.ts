@@ -13,11 +13,45 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
   const writeOut = opts.writeOut ?? ((s) => process.stdout.write(s))
   const args: Record<string, string> = {}
   for (let i = 0; i < argv.length; i += 2) args[argv[i].replace(/^--/, '')] = argv[i + 1] ?? ''
-  if (!args.intent || !args.agent) { process.stderr.write('usage: cnk dispatch --intent <txt> --agent <name> [--model <id>] [--cwd <dir>]\n'); return 1 }
+
+  // C3 — --input-json escape hatch: full payload as JSON, overrides individual
+  // flags. Useful when calling from scripts that already serialize payloads.
+  let payload: Record<string, unknown>
+  if (args['input-json']) {
+    try { payload = JSON.parse(args['input-json']) as Record<string, unknown> }
+    catch (err) { process.stderr.write(`invalid --input-json: ${err instanceof Error ? err.message : String(err)}\n`); return 1 }
+    if (!payload.intent || !payload.agent) { process.stderr.write('--input-json must contain intent + agent\n'); return 1 }
+  } else {
+    if (!args.intent || !args.agent) {
+      process.stderr.write(
+        'usage: cnk dispatch --intent <txt> --agent <name> [--model <id>] [--cwd <dir>]\n' +
+        '  [--permission-mode default|plan|acceptEdits|bypassPermissions]\n' +
+        '  [--sandbox-mode read-only|workspace-write|danger-full-access]\n' +
+        '  [--notify-file <path> | --notify-exec <cmd>]\n' +
+        '  [--parent-context-json <json>]\n' +
+        '  [--input-json <full-payload-json>]\n',
+      )
+      return 1
+    }
+    payload = { intent: args.intent, agent: args.agent }
+    if (args.model) payload.model = args.model
+    if (args.cwd) payload.cwd = args.cwd
+    if (args['permission-mode']) payload.permissionMode = args['permission-mode']
+    if (args['sandbox-mode']) payload.sandboxMode = args['sandbox-mode']
+    const notify: Array<{ kind: string; target: string }> = []
+    if (args['notify-file']) notify.push({ kind: 'file', target: args['notify-file'] })
+    if (args['notify-exec']) notify.push({ kind: 'exec', target: args['notify-exec'] })
+    if (notify.length > 0) payload.notify = notify
+    if (args['parent-context-json']) {
+      try { payload.parentContext = JSON.parse(args['parent-context-json']) }
+      catch (err) { process.stderr.write(`invalid --parent-context-json: ${err instanceof Error ? err.message : String(err)}\n`); return 1 }
+    }
+  }
+
   await ensureDaemonRunning({ spawnFn: opts.spawnFn ?? defaultSpawn, expectedVersion: expected })
   const client = new UdsClient(sockPath())
   try {
-    const r = await client.call<{ subagentId: string }>('dispatch', { intent: args.intent, agent: args.agent, model: args.model, cwd: args.cwd })
+    const r = await client.call<{ subagentId: string }>('dispatch', payload)
     writeOut(JSON.stringify(r) + '\n')
     return 0
   } finally { await client.close() }
