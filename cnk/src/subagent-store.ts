@@ -105,6 +105,27 @@ function readAllEvents(path: string): StoredEvent[] {
   return all
 }
 
+/**
+ * Highest id present on disk for a subagent, or 0 if file is missing/empty.
+ * Used to re-seed _eventCounters after process restart so new appendEvent
+ * calls don't collide with existing JSONL ids (fix-list:69/153).
+ */
+function readLastIdFromDisk(path: string): number {
+  if (!existsSync(path)) return 0
+  let last = 0
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    try {
+      const parsed = JSON.parse(trimmed) as StoredEvent
+      if (typeof parsed.id === 'number' && parsed.id > last) last = parsed.id
+    } catch {
+      // skip malformed line
+    }
+  }
+  return last
+}
+
 function cacheEvent(subagentId: string, stored: StoredEvent): void {
   sweepIdle()
 
@@ -113,11 +134,15 @@ function cacheEvent(subagentId: string, stored: StoredEvent): void {
     cached.push(stored)
     touchHot(subagentId)
   } else {
-    // Evict LRU entry when at cap
+    // Evict LRU entry when at cap. Drop _eventCounters too so the counter
+    // map cannot grow unboundedly across long-running cnk processes
+    // (fix-list:119); the next appendEvent for the evicted id will re-seed
+    // its counter from disk via readLastIdFromDisk.
     if (_hotEvents.size >= HOT_EVENTS_CAP) {
       const lruKey = _hotEvents.keys().next().value!
       _hotEvents.delete(lruKey)
       _hotLastAccess.delete(lruKey)
+      _eventCounters.delete(lruKey)
     }
     _hotEvents.set(subagentId, [stored])
     _hotLastAccess.set(subagentId, Date.now())
@@ -150,13 +175,20 @@ export function appendEvent(
 ): StoredEvent {
   assertValidSubagentId(subagentId)
   mkdirSync(subagentDir(), { recursive: true })
+  // fix-list:69/153 — _eventCounters resets on process restart (and on LRU
+  // eviction per fix-list:119). Seed from the highest id on disk before
+  // computing the next id so we never collide with an existing JSONL line.
+  const path = subagentPath(subagentId)
+  if (!_eventCounters.has(subagentId)) {
+    _eventCounters.set(subagentId, readLastIdFromDisk(path))
+  }
   const id = (_eventCounters.get(subagentId) ?? 0) + 1
   const stored: StoredEvent = {
     id,
     ts: new Date().toISOString(),
     event,
   }
-  appendFileSync(subagentPath(subagentId), JSON.stringify(stored) + '\n', 'utf8')
+  appendFileSync(path, JSON.stringify(stored) + '\n', 'utf8')
   _eventCounters.set(subagentId, id)
   cacheEvent(subagentId, stored)
   return stored
@@ -178,9 +210,18 @@ export function readEventsAfter(
   if (cached) {
     touchHot(subagentId)
   }
-  let all = cached
+  const path = subagentPath(subagentId)
+  let all: StoredEvent[] | undefined = cached
+  // fix-list:122 (CRIT) — when the entry was LRU-evicted and re-seeded with
+  // only one new event, `cached` is partial. If the caller wants events
+  // earlier than the cache's first id, the cache cannot satisfy them; fall
+  // back to a full disk read so we never silently drop earlier events.
+  if (cached && cached.length > 0 && cached[0]!.id > since + 1) {
+    if (existsSync(path)) {
+      all = readAllEvents(path)
+    }
+  }
   if (!all) {
-    const path = subagentPath(subagentId)
     if (!existsSync(path)) {
       return { events: [], nextCursor: since, terminalReached: false }
     }

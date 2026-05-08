@@ -27,6 +27,54 @@ afterEach(() => {
   delete process.env.CNK_HOME
 })
 
+// ── fix-list r24-r27 — LRU + counter regressions ─────────────────────────
+
+describe('subagent-store: cache + counter survive LRU evict and restart', () => {
+  function mkUuid(n: number): string {
+    const hex = n.toString(16).padStart(8, '0')
+    return `${hex}-1111-4111-8111-111111111111`
+  }
+
+  it('R: readEventsAfter returns all events even after the entry was LRU-evicted (fix-list:122)', async () => {
+    const id = mkUuid(0xaaaa)
+    appendEvent(id, { type: 'message', text: 'one' })
+    appendEvent(id, { type: 'message', text: 'two' })
+
+    // Force LRU eviction by overflowing the hot cache cap.
+    const HOT_EVENTS_CAP = 64
+    for (let i = 0; i < HOT_EVENTS_CAP + 1; i++) {
+      appendEvent(mkUuid(i + 1), { type: 'message', text: `noise-${i}` })
+    }
+
+    // Now append one more event for the original — cache will be re-seeded
+    // with ONLY this event under the buggy implementation.
+    appendEvent(id, { type: 'message', text: 'three' })
+
+    const tail = readEventsAfter(id, 0, 100)
+    // Must see all 3 events for `id`, not just the one after re-seed.
+    expect(tail.events.length).toBe(3)
+    const texts = tail.events.map((e) => (e.event as any).text)
+    expect(texts).toEqual(['one', 'two', 'three'])
+  })
+
+  it('S: appendEvent seeds id-counter from disk after process-restart (fix-list:69/153)', () => {
+    const id = mkUuid(0xbbbb)
+    appendEvent(id, { type: 'message', text: 'pre-restart-1' })
+    appendEvent(id, { type: 'message', text: 'pre-restart-2' })
+
+    // Simulate process restart — clear in-memory counters but keep JSONL on disk.
+    _resetForTests()
+
+    const next = appendEvent(id, { type: 'message', text: 'post-restart' })
+    // Must continue at id=3, not collide back to id=1.
+    expect(next.id).toBe(3)
+
+    // Tail should see all three with monotonic ids.
+    const tail = readEventsAfter(id, 0, 100)
+    expect(tail.events.map((e) => e.id)).toEqual([1, 2, 3])
+  })
+})
+
 describe('subagent-store audit fixes', () => {
   for (const invalidSubagentId of INVALID_SUBAGENT_IDS) {
     it(`rejects invalid subagentId ${JSON.stringify(invalidSubagentId)} across public store entrypoints`, () => {
