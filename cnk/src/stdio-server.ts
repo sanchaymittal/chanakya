@@ -12,16 +12,10 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
-import { dispatch, type DispatchInput } from './tools/dispatch.js'
-import { tail, type TailInput } from './tools/tail.js'
-import { cancel, type CancelInput } from './tools/cancel.js'
+import { type DispatchInput } from './tools/dispatch.js'
 import { SUPPORTED_ADAPTERS } from './adapters/index.js'
-import { subscribe, type SubscribeInput } from './mcp-tools/subscribe.js'
-import { unsubscribe, type UnsubscribeInput } from './mcp-tools/unsubscribe.js'
-import { listSubscriptions, type ListSubscriptionsInput } from './mcp-tools/list-subscriptions.js'
-import { subPing, type SubPingInput } from './mcp-tools/sub-ping.js'
-import { rotateSigningKey, type RotateSigningKeyInput } from './mcp-tools/rotate-signing-key.js'
 import { startDaemon } from './daemon/index.js'
+import { HANDLERS, type HandlerName } from './daemon/handlers.js'
 
 const VALID_PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'bypassPermissions'] as const
 const VALID_SANDBOX_MODES = ['read-only', 'workspace-write', 'danger-full-access'] as const
@@ -204,35 +198,11 @@ export async function startServer(): Promise<void> {
     const { name, arguments: args } = req.params
     const input = (args ?? {}) as Record<string, unknown>
     try {
-      let result: unknown
-      switch (name) {
-        case 'dispatch':
-          result = dispatch(validateDispatchInput(input))
-          break
-        case 'tail':
-          result = tail(input as unknown as TailInput)
-          break
-        case 'cancel':
-          result = cancel(input as unknown as CancelInput)
-          break
-        case 'subscribe':
-          result = subscribe(input as unknown as SubscribeInput)
-          break
-        case 'unsubscribe':
-          result = unsubscribe(input as unknown as UnsubscribeInput)
-          break
-        case 'list_subscriptions':
-          result = listSubscriptions(input as unknown as ListSubscriptionsInput)
-          break
-        case 'sub_ping':
-          result = subPing(input as unknown as SubPingInput)
-          break
-        case 'rotate_signing_key':
-          result = rotateSigningKey(input as unknown as RotateSigningKeyInput)
-          break
-        default:
-          throw new Error(`unknown tool: ${name}`)
-      }
+      const handler = HANDLERS[name as HandlerName]
+      if (!handler) throw new Error(`unknown tool: ${name}`)
+      let resolvedArgs: unknown = input
+      if (name === 'dispatch') resolvedArgs = validateDispatchInput(input)
+      const result = await (handler as (a: unknown) => Promise<unknown>)(resolvedArgs)
       return {
         content: [{ type: 'text' as const, text: JSON.stringify(result) }],
         isError: false,
