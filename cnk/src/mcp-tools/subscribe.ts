@@ -22,13 +22,13 @@ export interface SubscribeOutput {
   createdAt: string
 }
 
-const VALID_KINDS: ReadonlySet<string> = new Set(['file', 'fifo', 'exec', 'http'])
+const VALID_KINDS: ReadonlySet<string> = new Set(['file', 'exec'])
 
-function validateTarget(t: unknown): NotifyTarget {
+export function validateTarget(t: unknown): NotifyTarget {
   if (t === null || typeof t !== 'object') throw new Error('target must be an object')
   const obj = t as { kind?: unknown }
   if (typeof obj.kind !== 'string' || !VALID_KINDS.has(obj.kind)) {
-    throw new Error(`invalid target.kind; expected one of file|fifo|exec|http`)
+    throw new Error('invalid target.kind; expected one of file|exec')
   }
   if (obj.kind === 'file' || obj.kind === 'fifo') {
     const tp = t as { kind: string; path?: unknown }
@@ -50,6 +50,9 @@ function validateTarget(t: unknown): NotifyTarget {
 
 export function subscribe(input: SubscribeInput): SubscribeOutput {
   const target = validateTarget(input.target)
+  if (input.expiresAt !== undefined && !Number.isFinite(Date.parse(input.expiresAt))) {
+    throw new Error('expiresAt must be a valid RFC3339 timestamp')
+  }
   const mode = input.mode ?? 'structured'
   const signed = input.signed ?? false
   if (mode === 'binary' && signed) {
