@@ -210,8 +210,17 @@ export class OpencodeAgentAdapter implements AgentAdapter {
 
         const outEvents = translateEvent(cur.value, sid, seenCallIds)
         for (const out of outEvents) {
-          yieldedTerminal = out.type === 'done' || out.type === 'error'
-          yield out
+          // fix-list opencode.ts:348: a session.idle (translated to `done`)
+          // arriving after cancel must surface as `error: cancelled`, not a
+          // misleading clean completion.
+          const transformed: AgentEvent =
+            out.type === 'done' && ac.signal.aborted
+              ? { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
+              : out
+          // fix-list opencode.ts:213: use ||= so a non-terminal event later
+          // in the same batch can never reset a terminal flag back to false.
+          yieldedTerminal ||= transformed.type === 'done' || transformed.type === 'error'
+          yield transformed
           if (yieldedTerminal) break
         }
         if (yieldedTerminal) break
@@ -224,14 +233,23 @@ export class OpencodeAgentAdapter implements AgentAdapter {
             yieldedTerminal = true
             yield ac.signal.aborted
               ? { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
-              : {
-                  type: 'error',
-                  kind: 'unknown',
-                  message: err instanceof Error ? err.message : String(err),
-                  retryable: false,
-                }
+              : classifyOpencodeError(err)
           }
           break
+        }
+      }
+
+      // fix-list opencode.ts:200 (CRIT, seen 6×): SSE stream closed cleanly
+      // (cur.done=true) without ever emitting session.idle/session.error.
+      // Without this, the dispatch pump never sees a terminal and tail polls
+      // forever. Surface as an explicit error so the orchestrator retries.
+      if (!yieldedTerminal && cur.done) {
+        yieldedTerminal = true
+        yield {
+          type: 'error',
+          kind: 'unknown',
+          message: 'opencode SSE stream ended without a terminal event',
+          retryable: true,
         }
       }
     } catch (err: unknown) {
@@ -274,6 +292,33 @@ export class OpencodeAgentAdapter implements AgentAdapter {
 }
 
 /**
+ * Classify an SSE/transport error into a typed AgentEvent. Recognises HTTP
+ * 401/403 (auth) and 429 / rate-limit / quota (rate_limit). Defaults to
+ * unknown / non-retryable. Exported for unit tests.
+ */
+export function classifyOpencodeError(err: unknown): Extract<AgentEvent, { type: 'error' }> {
+  const message = err instanceof Error ? err.message : String(err)
+  const lower = message.toLowerCase()
+  // Some SDK errors carry a numeric status field on the thrown object.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const status = typeof (err as any)?.status === 'number' ? (err as any).status : null
+
+  if (status === 401 || status === 403 || lower.includes('unauthorized') || lower.includes('authentication')) {
+    return { type: 'error', kind: 'auth', message, retryable: false }
+  }
+  if (
+    status === 429 ||
+    lower.includes('rate limit') ||
+    lower.includes('rate-limit') ||
+    lower.includes('quota') ||
+    lower.includes('resource_exhausted')
+  ) {
+    return { type: 'error', kind: 'rate_limit', message, retryable: true, retryAfterMs: 60_000 }
+  }
+  return { type: 'error', kind: 'unknown', message, retryable: false }
+}
+
+/**
  * Translate a raw OpenCode SSE event into zero, one, or two AgentEvents.
  * Events for other sessions are filtered out (sessionID mismatch).
  *
@@ -288,7 +333,11 @@ export function translateEvent(
   sessionId: string,
   seenCallIds: Set<string>,
 ): AgentEvent[] {
-  if (evt?.properties?.sessionID && evt.properties.sessionID !== sessionId) return []
+  // Strict per-session filter (fix-list opencode.ts:291). Events without a
+  // sessionID could otherwise leak across sessions or pollute the JSONL of
+  // arbitrary subagents. Server-level events with no session context are
+  // dropped by design — handle them upstream if needed.
+  if (evt?.properties?.sessionID !== sessionId) return []
 
   switch (evt?.type) {
     case 'message.part.updated': {
@@ -307,8 +356,15 @@ export function translateEvent(
 
         const out: AgentEvent[] = []
 
-        // Emit tool_call once on first running/completed sighting per callId.
-        if ((status === 'running' || status === 'completed') && !seenCallIds.has(callId)) {
+        // Emit tool_call once on first running/completed/failed/error sighting
+        // per callId (fix-list opencode.ts:322 — failed/error were dropped
+        // entirely, leaving orphan tool_calls in any callId-keyed state).
+        const isTerminalCall =
+          status === 'completed' || status === 'failed' || status === 'error'
+        if (
+          (status === 'running' || isTerminalCall) &&
+          !seenCallIds.has(callId)
+        ) {
           seenCallIds.add(callId)
           out.push({
             type: 'tool_call',
@@ -318,13 +374,15 @@ export function translateEvent(
           })
         }
 
-        // Emit tool_result on completed so the protocol state-machine closes.
-        if (status === 'completed') {
-          out.push({
-            type: 'tool_result',
-            callId,
-            result: state.output ?? state.metadata ?? null,
-          })
+        // Emit tool_result on any terminal status so the protocol state-
+        // machine closes. Per-call failure must surface as tool_result, not
+        // a session-level error (matches gemini.ts:407 pattern).
+        if (isTerminalCall) {
+          const result =
+            status === 'completed'
+              ? (state.output ?? state.metadata ?? null)
+              : { status, error: state.error ?? state.message ?? null, output: state.output ?? null }
+          out.push({ type: 'tool_result', callId, result })
         }
 
         return out

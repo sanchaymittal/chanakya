@@ -8,7 +8,11 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { translateEvent, permissionGates } from '../src/adapters/opencode.js'
+import {
+  translateEvent,
+  permissionGates,
+  classifyOpencodeError,
+} from '../src/adapters/opencode.js'
 
 const SID = 'ses_xyz'
 
@@ -20,6 +24,18 @@ describe('translateEvent (opencode)', () => {
   it('drops events from other sessions', () => {
     const out = translateEvent(
       { type: 'message.part.updated', properties: { sessionID: 'ses_other', part: { type: 'text', text: 'hi' } } },
+      SID,
+      freshSeen(),
+    )
+    expect(out).toEqual([])
+  })
+
+  it('drops events with NO sessionID (strict filter — fix-list opencode.ts:291)', () => {
+    // Server-level / global events without a sessionID could otherwise leak
+    // into the per-session stream. Dropping them is safer than letting them
+    // pollute the JSONL of arbitrary subagents.
+    const out = translateEvent(
+      { type: 'message.part.updated', properties: { part: { type: 'text', text: 'leak' } } },
       SID,
       freshSeen(),
     )
@@ -131,6 +147,57 @@ describe('translateEvent (opencode)', () => {
       callId: 'cc-3',
       result: 'Wrote file successfully.',
     })
+  })
+
+  it('tool part status=failed → tool_call + tool_result (fix-list opencode.ts:322)', () => {
+    // Per-call failure must surface as tool_result so the protocol state
+    // machine closes; previously dropped silently → orphan tool_call.
+    const seen = freshSeen()
+    const out = translateEvent(
+      {
+        type: 'message.part.updated',
+        properties: {
+          sessionID: SID,
+          part: {
+            type: 'tool',
+            tool: 'write',
+            callID: 'cc-fail',
+            state: {
+              status: 'failed',
+              input: { filePath: '/tmp/no' },
+              error: 'permission denied',
+            },
+          },
+        },
+      },
+      SID,
+      seen,
+    )
+    expect(out).toHaveLength(2)
+    expect(out[0]).toMatchObject({ type: 'tool_call', callId: 'cc-fail' })
+    expect(out[1]).toMatchObject({ type: 'tool_result', callId: 'cc-fail' })
+  })
+
+  it('tool part status=error → tool_call + tool_result', () => {
+    const seen = freshSeen()
+    const out = translateEvent(
+      {
+        type: 'message.part.updated',
+        properties: {
+          sessionID: SID,
+          part: {
+            type: 'tool',
+            tool: 'bash',
+            callID: 'cc-err',
+            state: { status: 'error', input: { cmd: 'false' } },
+          },
+        },
+      },
+      SID,
+      seen,
+    )
+    expect(out).toHaveLength(2)
+    expect(out[1]).toMatchObject({ type: 'tool_result', callId: 'cc-err' })
   })
 
   it('tool dedup: running then completed → tool_call once, tool_result once', () => {
@@ -299,5 +366,41 @@ describe('permissionGates — opencode permission gate mapping', () => {
     for (const mode of ['default', 'plan', 'acceptEdits', 'bypassPermissions', undefined] as const) {
       expect(permissionGates(mode).external_directory).toBe('allow')
     }
+  })
+})
+
+// ── classifyOpencodeError — fix-list opencode.ts:226 ────────────────────────
+
+describe('classifyOpencodeError — typed error classification', () => {
+  it('401 status → auth, retryable:false', () => {
+    const err = Object.assign(new Error('Unauthorized'), { status: 401 })
+    expect(classifyOpencodeError(err)).toMatchObject({ kind: 'auth', retryable: false })
+  })
+
+  it('429 status → rate_limit, retryable:true, retryAfterMs set', () => {
+    const err = Object.assign(new Error('Too Many Requests'), { status: 429 })
+    const out = classifyOpencodeError(err)
+    expect(out).toMatchObject({ kind: 'rate_limit', retryable: true })
+    expect(out.retryAfterMs).toBeGreaterThan(0)
+  })
+
+  it('rate-limit phrase in message → rate_limit', () => {
+    expect(classifyOpencodeError(new Error('rate limit exceeded'))).toMatchObject({
+      kind: 'rate_limit',
+      retryable: true,
+    })
+  })
+
+  it('unauthorized phrase → auth', () => {
+    expect(classifyOpencodeError(new Error('unauthorized'))).toMatchObject({
+      kind: 'auth',
+    })
+  })
+
+  it('default → unknown, retryable:false', () => {
+    expect(classifyOpencodeError(new Error('boom'))).toMatchObject({
+      kind: 'unknown',
+      retryable: false,
+    })
   })
 })
