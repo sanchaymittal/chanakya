@@ -39,8 +39,14 @@ export interface DispatchOutput {
  * Module-level set of subagent IDs for which a terminal event has already been
  * written. Prevents double-terminal when cancel() races with the adapter's own
  * abort-path terminal event. Single-threaded JS: Set.has + Set.add is atomic.
+ *
+ * fix-list dispatch.ts:43 (HIGH, seen 5×): cap the set size so a long-lived
+ * MCP server doesn't accumulate one entry per ever-dispatched subagent
+ * forever. Subagent UUIDs are not reused, so FIFO eviction is safe — once
+ * a terminal is in the JSONL, the cancel race window is closed for that id.
  */
 const _terminalEmitted = new Set<string>()
+const _TERMINAL_EMITTED_CAP = 10_000
 
 /** Used by cancel.ts to check before writing its synthetic terminal. */
 export function _hasTerminalEmitted(subagentId: string): boolean {
@@ -50,7 +56,23 @@ export function _hasTerminalEmitted(subagentId: string): boolean {
 /** Used by cancel.ts to claim the terminal slot before writing. */
 export function _markTerminalEmitted(subagentId: string): void {
   _terminalEmitted.add(subagentId)
+  if (_terminalEmitted.size > _TERMINAL_EMITTED_CAP) {
+    const iter = _terminalEmitted.values()
+    while (_terminalEmitted.size > _TERMINAL_EMITTED_CAP) {
+      const next = iter.next()
+      if (next.done) break
+      _terminalEmitted.delete(next.value)
+    }
+  }
 }
+
+/** Test-only: current size of the terminal-emitted set. */
+export function _terminalEmittedSizeForTests(): number {
+  return _terminalEmitted.size
+}
+
+/** Test-only: cap exposed for assertions. */
+export const _TERMINAL_EMITTED_CAP_FOR_TESTS = _TERMINAL_EMITTED_CAP
 
 /**
  * Used by cancel.ts ONLY when its appendEvent throws — rolls back the slot
@@ -121,17 +143,21 @@ export function dispatch(
         cwd: input.cwd ?? process.cwd(),
         signal: ac.signal,
       })) {
+        // fix-list dispatch.ts:128 (CRIT) + :113 (HIGH, seen 3×): once a
+        // terminal has been written (by cancel.ts or an earlier iteration),
+        // the adapter may still yield in-flight events — DO NOT append
+        // anything more or the JSONL will have non-terminal events past the
+        // terminal, breaking the "terminal is last" invariant.
+        if (_terminalEmitted.has(subagentId)) break
         if (evt.type === 'done' || evt.type === 'error' || evt.type === 'agent_init_failed') {
           // H7: exactly one terminal per subagent — cancel() may have already written one.
-          if (!_terminalEmitted.has(subagentId)) {
-            _terminalEmitted.add(subagentId)
-            const stored = appendEvent(subagentId, evt)
-            if (onProgress) {
-              try {
-                onProgress(stored)
-              } catch {
-                // never throw out of the pump
-              }
+          _markTerminalEmitted(subagentId)
+          const stored = appendEvent(subagentId, evt)
+          if (onProgress) {
+            try {
+              onProgress(stored)
+            } catch {
+              // never throw out of the pump
             }
           }
           break
@@ -149,7 +175,7 @@ export function dispatch(
       try {
         // H7: skip if cancel() already wrote the terminal event.
         if (!_terminalEmitted.has(subagentId)) {
-          _terminalEmitted.add(subagentId)
+          _markTerminalEmitted(subagentId)
           appendEvent(subagentId, {
             type: 'error',
             kind: 'unknown',

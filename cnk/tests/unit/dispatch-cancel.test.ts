@@ -15,7 +15,10 @@ import { join } from 'node:path'
 import { cancel } from '../../src/tools/cancel.js'
 import {
   _hasTerminalEmitted,
+  _markTerminalEmitted,
   _resetTerminalEmittedForTests,
+  _terminalEmittedSizeForTests,
+  _TERMINAL_EMITTED_CAP_FOR_TESTS,
   dispatch,
 } from '../../src/tools/dispatch.js'
 import * as store from '../../src/subagent-store.js'
@@ -179,6 +182,81 @@ describe('cancel: terminal slot rolled back on appendEvent failure', () => {
 // deregisterAborter must run BEFORE ac.abort(); otherwise synchronous abort
 // listeners that read getAborter() see a stale registration.
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// fix-list r24-r27 dispatch.ts:128/113 (CRIT/HIGH):
+// After cancel writes a terminal at id=N, the in-flight adapter's still-
+// streaming non-terminal events (message, tool_call, etc.) must NOT be
+// appended at id=N+1 — that violates the "terminal is the last event"
+// invariant and can cause tail() to misreport state.
+// ---------------------------------------------------------------------------
+
+describe('dispatch: pump skips non-terminal events after cancel-side terminal', () => {
+  it('post-cancel non-terminal events are NOT appended past terminal', async () => {
+    const { subagentId } = dispatch({
+      intent: 'test',
+      agent: 'mock',
+      _adapterOptions: {
+        mock: {
+          delayMs: 30,
+          ignoreAbort: true,
+          events: [
+            { type: 'agent_init_started' },
+            { type: 'agent_init_ok' },
+            { type: 'message', text: 'pre-cancel' },
+            { type: 'message', text: 'post-cancel-1' },
+            { type: 'message', text: 'post-cancel-2' },
+            { type: 'message', text: 'post-cancel-3' },
+            { type: 'done', summary: '' },
+          ],
+        },
+      },
+    })
+
+    // Wait until init+pre-cancel emitted, then cancel.
+    await new Promise((r) => setTimeout(r, 100))
+    cancel({ subagentId })
+
+    // Let the still-running mock continue yielding for a while.
+    await new Promise((r) => setTimeout(r, 250))
+
+    const events = readJsonl(subagentId)
+    const terminalIdx = events.findIndex((e) => TERMINAL_TYPES.has(e.event.type))
+    expect(terminalIdx).toBeGreaterThanOrEqual(0)
+    // Nothing must come after the terminal event.
+    expect(events.slice(terminalIdx + 1)).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// fix-list r24-r27 dispatch.ts:43 (HIGH, seen 5×):
+// _terminalEmitted Set must not grow unboundedly. After CAP+N additions,
+// the size stays at CAP and the oldest entries are evicted.
+// ---------------------------------------------------------------------------
+
+describe('dispatch: _terminalEmitted set is bounded', () => {
+  function uuid(n: number): string {
+    const hex = n.toString(16).padStart(8, '0')
+    return `${hex}-2222-4222-8222-222222222222`
+  }
+
+  it('size stays at cap after CAP+N adds; oldest evicted', () => {
+    const cap = _TERMINAL_EMITTED_CAP_FOR_TESTS
+    const oldest = uuid(0)
+    _markTerminalEmitted(oldest)
+    expect(_hasTerminalEmitted(oldest)).toBe(true)
+
+    // Fill past the cap.
+    for (let i = 1; i < cap + 5; i++) {
+      _markTerminalEmitted(uuid(i))
+    }
+
+    expect(_terminalEmittedSizeForTests()).toBeLessThanOrEqual(cap)
+    expect(_hasTerminalEmitted(oldest)).toBe(false)
+    // The most-recent entry must still be present.
+    expect(_hasTerminalEmitted(uuid(cap + 4))).toBe(true)
+  })
+})
 
 describe('cancel: deregister-before-abort ordering', () => {
   it('synchronous abort listener observes deregistered aborter', async () => {

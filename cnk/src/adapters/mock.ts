@@ -13,6 +13,12 @@ import type {
 export interface MockAdapterOptions {
   events?: AgentEvent[]
   delayMs?: number
+  /**
+   * Test-only: if true, the mock keeps yielding events after abort instead
+   * of short-circuiting to a cancelled-error. Used to reproduce the
+   * post-cancel-event-leak bug (fix-list dispatch.ts:128).
+   */
+  ignoreAbort?: boolean
 }
 
 const DEFAULT_SEQUENCE: AgentEvent[] = [
@@ -44,8 +50,9 @@ export class MockAdapter implements AgentAdapter {
     const sequence = this._options.events ?? DEFAULT_SEQUENCE
     const delayMs = this._options.delayMs ?? 0
 
+    const ignoreAbort = this._options.ignoreAbort === true
     for (const evt of sequence) {
-      if (ac.signal.aborted) {
+      if (!ignoreAbort && ac.signal.aborted) {
         yield {
           type: 'error',
           kind: 'unknown',
@@ -57,14 +64,16 @@ export class MockAdapter implements AgentAdapter {
       if (delayMs > 0) {
         await new Promise<void>((resolve) => {
           const t = setTimeout(resolve, delayMs)
-          ac.signal.addEventListener(
-            'abort',
-            () => {
-              clearTimeout(t)
-              resolve()
-            },
-            { once: true },
-          )
+          if (!ignoreAbort) {
+            ac.signal.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(t)
+                resolve()
+              },
+              { once: true },
+            )
+          }
         })
       }
       yield evt
