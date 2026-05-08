@@ -1,21 +1,6 @@
-/**
- * stdio MCP server. Registers three tools — dispatch, tail, cancel — and
- * forwards each call to the corresponding handler. The handler results are
- * JSON-stringified into the standard MCP `content: [{ type: 'text', text }]`
- * envelope so any compliant client can consume them.
- */
-
 import path from 'node:path'
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-} from '@modelcontextprotocol/sdk/types.js'
-import { type DispatchInput } from './tools/dispatch.js'
-import { SUPPORTED_ADAPTERS } from './adapters/index.js'
-import { startDaemon } from './daemon/index.js'
-import { HANDLERS, type HandlerName } from './daemon/handlers.js'
+import { type DispatchInput } from '../tools/dispatch.js'
+import { SUPPORTED_ADAPTERS } from '../adapters/index.js'
 
 const VALID_PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'bypassPermissions'] as const
 const VALID_SANDBOX_MODES = ['read-only', 'workspace-write', 'danger-full-access'] as const
@@ -181,46 +166,3 @@ export const TOOL_DEFS = [
     },
   },
 ]
-
-export async function startServer(): Promise<void> {
-  const daemon = await startDaemon({ inProcess: true })
-
-  const server = new Server(
-    { name: 'cnk', version: '0.0.1' },
-    { capabilities: { tools: {} } },
-  )
-
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: TOOL_DEFS,
-  }))
-
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
-    const { name, arguments: args } = req.params
-    const input = (args ?? {}) as Record<string, unknown>
-    try {
-      const handler = HANDLERS[name as HandlerName]
-      if (!handler) throw new Error(`unknown tool: ${name}`)
-      let resolvedArgs: unknown = input
-      if (name === 'dispatch') resolvedArgs = validateDispatchInput(input)
-      const result = await (handler as unknown as (a: unknown) => unknown)(resolvedArgs)
-      return {
-        content: [{ type: 'text' as const, text: JSON.stringify(result) }],
-        isError: false,
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err)
-      return {
-        content: [
-          { type: 'text' as const, text: JSON.stringify({ error: msg }) },
-        ],
-        isError: true,
-      }
-    }
-  })
-
-  const transport = new StdioServerTransport()
-  await server.connect(transport)
-
-  process.on('SIGTERM', async () => { await daemon.close(); process.exit(0) })
-  process.on('SIGINT', async () => { await daemon.close(); process.exit(0) })
-}
