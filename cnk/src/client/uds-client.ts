@@ -9,6 +9,7 @@ export class UdsClient {
   private nextId = 1
   private pending = new Map<number, Pending>()
   private connected!: Promise<void>
+  private closed = false
 
   constructor(socketPath: string) {
     this.sock = net.connect(socketPath)
@@ -17,6 +18,18 @@ export class UdsClient {
       this.sock.once('connect', () => resolve())
       this.sock.once('error', reject)
     })
+    // C4 — drain pending on disconnect. Without these listeners every
+    // in-flight call() Promise hangs forever when the daemon dies or the
+    // socket closes mid-RPC.
+    const drain = (reason: string): void => {
+      if (this.closed) return
+      this.closed = true
+      const err = new Error(reason)
+      for (const p of this.pending.values()) p.reject(err)
+      this.pending.clear()
+    }
+    this.sock.on('close', () => drain('connection closed'))
+    this.sock.on('error', () => drain('connection error'))
     ;(async () => {
       try {
         for await (const frame of ndjsonReader(this.sock)) {
@@ -28,12 +41,14 @@ export class UdsClient {
           if (f.error) { const e = new Error(f.error.message); ;(e as any).data = f.error.data; p.reject(e) }
           else p.resolve(f.result)
         }
-      } catch { /* socket closed */ }
+      } catch { /* socket closed — pending already drained by 'close' handler */ }
     })()
   }
 
   async call<T>(method: string, params: unknown): Promise<T> {
+    if (this.closed) throw new Error('connection closed')
     await this.connected
+    if (this.closed) throw new Error('connection closed')
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as never, reject })
@@ -41,5 +56,11 @@ export class UdsClient {
     })
   }
 
-  async close(): Promise<void> { await new Promise<void>((r) => { this.sock.end(); this.sock.once('close', () => r()) }) }
+  async close(): Promise<void> {
+    if (this.closed) return
+    await new Promise<void>((r) => {
+      this.sock.end()
+      this.sock.once('close', () => r())
+    })
+  }
 }
