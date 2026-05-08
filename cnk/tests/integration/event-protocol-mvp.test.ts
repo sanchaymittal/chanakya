@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync, chmodSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, chmodSync, readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { closeDb } from '../../src/event-protocol/sqlite.js'
@@ -52,7 +52,15 @@ describe('Event Protocol MVP gate (spec §10.2)', () => {
       ],
       parentContext: { harness: 'claude-code', sessionId: 'sess-mvp', callId: 'tool-mvp' },
     })
-    await new Promise(resolve => setTimeout(resolve, 500))
+    const orphansDir = join(inbox, 'orphans')
+    const deadline = Date.now() + 10_000
+    while (Date.now() < deadline) {
+      const fileReady = existsSync(filePath) && statSync(filePath).size > 0
+      const execReady = existsSync(orphansDir)
+        && readdirSync(orphansDir).some(f => statSync(join(orphansDir, f)).size > 0)
+      if (fileReady && execReady) break
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
 
     const fileText = readFileSync(filePath, 'utf8').trim()
     const fileEnv = JSON.parse(fileText)
@@ -60,9 +68,9 @@ describe('Event Protocol MVP gate (spec §10.2)', () => {
     expect(fileEnv.subject).toBe(out.subagentId)
     expect(fileEnv.data.terminal).toBe('done')
 
-    const orphans = readdirSync(join(inbox, 'orphans'))
+    const orphans = readdirSync(orphansDir)
     expect(orphans.length).toBe(1)
-    const execText = readFileSync(join(inbox, 'orphans', orphans[0]!), 'utf8').trim()
+    const execText = readFileSync(join(orphansDir, orphans[0]!), 'utf8').trim()
     const execEnv = JSON.parse(execText)
     expect(execEnv.subject).toBe(out.subagentId)
     expect(execEnv.data.terminal).toBe('done')
