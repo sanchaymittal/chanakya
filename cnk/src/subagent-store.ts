@@ -15,6 +15,7 @@ import {
   openSync,
   readSync,
   fstatSync,
+  statSync,
   closeSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
@@ -73,6 +74,10 @@ const SWEEP_EVERY_N = 100
 const _aborters = new Map<string, AbortController>()
 const _eventCounters = new Map<string, number>()
 const _hotEvents = new Map<string, StoredEvent[]>()
+/** C1 — track disk-file size at last cache reconcile, per subagentId. If
+ * an out-of-process writer (spawn-runner child) has appended events,
+ * statSync(disk).size > _cachedDiskSize.get(id) → re-read disk. */
+const _cachedDiskSize = new Map<string, number>()
 const _hotLastAccess = new Map<string, number>()
 let _appendCount = 0
 
@@ -197,6 +202,7 @@ function cacheEvent(subagentId: string, stored: StoredEvent): void {
       _hotEvents.delete(lruKey)
       _hotLastAccess.delete(lruKey)
       _eventCounters.delete(lruKey)
+      _cachedDiskSize.delete(lruKey)
     }
     _hotEvents.set(subagentId, [stored])
     _hotLastAccess.set(subagentId, Date.now())
@@ -207,6 +213,7 @@ function cacheEvent(subagentId: string, stored: StoredEvent): void {
     _hotEvents.delete(subagentId)
     _hotLastAccess.delete(subagentId)
     _eventCounters.delete(subagentId)
+    _cachedDiskSize.delete(subagentId)
   }
 }
 
@@ -247,6 +254,9 @@ export function appendEvent(
   appendFileSync(path, JSON.stringify(stored) + '\n', 'utf8')
   _eventCounters.set(subagentId, id)
   cacheEvent(subagentId, stored)
+  // C1 — keep _cachedDiskSize in sync after our own append so readEventsAfter
+  // doesn't see a stale "disk grew" signal next time.
+  try { _cachedDiskSize.set(subagentId, statSync(path).size) } catch { /* race ok */ }
   return stored
 }
 
@@ -268,6 +278,18 @@ export function readEventsAfter(
   }
   const path = subagentPath(subagentId)
   let all: StoredEvent[] | undefined = cached
+  // C1 — out-of-process subagents (spawned via spawn-runner) write events
+  // directly to JSONL without populating THIS process's _hotEvents cache.
+  // If disk has grown beyond what we last cached for this subagent, force
+  // a re-read so the daemon's tail handler returns fresh events.
+  if (cached && existsSync(path)) {
+    const diskSize = statSync(path).size
+    const lastSize = _cachedDiskSize.get(subagentId) ?? 0
+    if (diskSize > lastSize) {
+      all = readAllEvents(path, subagentId)
+      _cachedDiskSize.set(subagentId, diskSize)
+    }
+  }
   // fix-list:122 (CRIT) — partial cache after LRU eviction: fall back to disk
   // if cached first id is ahead of since+1 (gap exists). Note: L219 brief says
   // >= but that defeats the hot cache on every read; > correctly detects gaps.
@@ -307,6 +329,7 @@ export function _resetForTests(): void {
   _eventCounters.clear()
   _hotEvents.clear()
   _hotLastAccess.clear()
+  _cachedDiskSize.clear()
   _appendCount = 0
 }
 

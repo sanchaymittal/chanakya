@@ -7,6 +7,7 @@ import { runTailCli } from './cli/tail.js'
 import { runStatusCli } from './cli/status.js'
 import { runUsageCli } from './cli/usage.js'
 import { runDaemonCli } from './cli/daemon-cmd.js'
+import { runSubagentCli } from './cli/run-subagent.js'
 import { startMcpShim } from './mcp/shim.js'
 
 const cmd = process.argv[2]
@@ -21,6 +22,9 @@ const route: Record<string, (a: string[]) => Promise<number>> = {
   status: runStatusCli,
   usage: runUsageCli,
   daemon: runDaemonCli,
+  // C1 — `cnk run-subagent --json '{...}'` is the out-of-process pump child
+  // spawned by the daemon. Not user-facing; spec §6.2.
+  'run-subagent': runSubagentCli,
   serve: async () => { await startMcpShim(); return 0 },
 }
 
