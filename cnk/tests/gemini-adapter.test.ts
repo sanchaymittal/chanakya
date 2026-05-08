@@ -131,17 +131,28 @@ describe('buildSpawnArgs — intent argv injection + size (#1, #3)', () => {
 
   it('includes --allowed-tools allowlist matching cnk worker discipline', () => {
     const { spawnArgs } = buildSpawnArgs({ intent: 'hello', model: undefined })
-    // Flag should appear once, followed by 6 tool names in declared order.
-    const idx = spawnArgs.indexOf('--allowed-tools')
-    expect(idx).toBeGreaterThanOrEqual(0)
-    expect(spawnArgs.slice(idx + 1, idx + 7)).toEqual([
-      'read_file',
-      'write_file',
-      'glob',
-      'grep_search',
-      'replace',
-      'run_shell_command',
-    ])
+    // Flag is repeated per tool (yargs no longer greedy-consumes barewords;
+    // space-separated form leaked names into positional [query..]).
+    const expected = ['read_file', 'write_file', 'glob', 'grep_search', 'replace', 'run_shell_command']
+    for (const tool of expected) {
+      const idx = spawnArgs.findIndex((a, i) => a === '--allowed-tools' && spawnArgs[i + 1] === tool)
+      expect(idx, `--allowed-tools ${tool} pair not found`).toBeGreaterThanOrEqual(0)
+    }
+    const flagCount = spawnArgs.filter(a => a === '--allowed-tools').length
+    expect(flagCount).toBe(expected.length)
+  })
+
+  it('intent does NOT collide with --allowed-tools positionals (regression: -p + positional)', () => {
+    const { spawnArgs } = buildSpawnArgs({ intent: 'hello', model: undefined })
+    // Every bareword after --allowed-tools must be a known tool name; no tool name
+    // should appear without a preceding --allowed-tools flag (otherwise it leaks
+    // into [query..] and gemini errors with "positional + -p flag together").
+    const tools = new Set(['read_file', 'write_file', 'glob', 'grep_search', 'replace', 'run_shell_command'])
+    for (let i = 0; i < spawnArgs.length; i++) {
+      if (tools.has(spawnArgs[i])) {
+        expect(spawnArgs[i - 1], `tool ${spawnArgs[i]} at index ${i} not preceded by --allowed-tools`).toBe('--allowed-tools')
+      }
+    }
   })
 })
 

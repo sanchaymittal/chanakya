@@ -244,14 +244,18 @@ export function buildSpawnArgs(opts: {
   model: string | undefined
 }): { spawnArgs: string[]; stdinData: string | null } {
   const { intent, model } = opts
-  // gemini-cli-core 0.41.2: --allowed-tools is yargs.array(), accepting
-  // space-separated names as positional siblings until the next --flag.
-  // Defense-in-depth alongside --yolo (which auto-approves all tool calls).
+  // gemini-cli yargs no longer greedy-consumes barewords after --allowed-tools;
+  // space-separated form leaks names into positional [query..] → collides with -p.
+  // Repeat the flag per tool — yargs .array() accumulates across repeats.
   const spawnArgs = [
     '--output-format', 'stream-json',
     '--yolo',
-    '--allowed-tools',
-    'read_file', 'write_file', 'glob', 'grep_search', 'replace', 'run_shell_command',
+    '--allowed-tools', 'read_file',
+    '--allowed-tools', 'write_file',
+    '--allowed-tools', 'glob',
+    '--allowed-tools', 'grep_search',
+    '--allowed-tools', 'replace',
+    '--allowed-tools', 'run_shell_command',
   ]
   if (model) {
     spawnArgs.push('--model', model)
