@@ -672,6 +672,13 @@ function toTokenCount(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
+/**
+ * Returns the name of the model with the largest `input_tokens` from the
+ * `result.stats.models` map. Ties are broken by insertion order — first
+ * encountered wins (deterministic per V8 / ECMA-262 string-key order).
+ * Falls back to the supplied `fallback` (typically `init.model`) when the
+ * map is absent or empty. Returns undefined when both are absent.
+ */
 export function pickPrimaryModel(
   models: Record<string, { input_tokens?: number }> | undefined,
   fallback: string | undefined,

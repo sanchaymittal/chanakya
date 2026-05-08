@@ -43,4 +43,13 @@ describe('pickPrimaryModel', () => {
   it('returns undefined when both models map and fallback are absent', () => {
     expect(pickPrimaryModel({}, undefined)).toBeUndefined()
   })
+
+  it('on tie returns first-encountered entry (insertion order)', () => {
+    expect(
+      pickPrimaryModel(
+        { 'a': { input_tokens: 100 }, 'b': { input_tokens: 100 } },
+        'fallback',
+      ),
+    ).toBe('a')
+  })
 })
