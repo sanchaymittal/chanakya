@@ -724,10 +724,24 @@ export function pickPrimaryModel(
   return bestName ?? fallback
 }
 
+/**
+ * Synthesize the cnk session-level `usage` AgentEvent from translator state +
+ * `result.stats`. Always sets `costUsd: 0` and `serviceTier: 'free-oauth'`
+ * (gemini OAuth-from-cache free tier).
+ *
+ * `numTurns` is mapped from `stats.tool_calls`. Note: gemini's `tool_calls`
+ * counts tool invocations, not agent turns — the claude adapter's
+ * `numTurns` comes from `result.num_turns` (true agent-turn count). Consumers
+ * comparing across adapters should treat gemini's `numTurns` as a tool-rounds
+ * proxy, not a strict turn count.
+ *
+ * `total_tokens` and bare `input` aliases on the stats payload are not
+ * forwarded — `input_tokens` is the canonical input-token count.
+ */
 export function buildSessionUsage(
   state: TranslatorState,
   stats: GeminiResultStats | undefined,
-): AgentEvent {
+): Extract<AgentEvent, { type: 'usage' }> {
   const primaryModel = pickPrimaryModel(stats?.models, state.modelFromInit)
   const usage: Extract<AgentEvent, { type: 'usage' }> = {
     type: 'usage',
