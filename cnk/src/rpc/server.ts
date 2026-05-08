@@ -1,0 +1,50 @@
+import net from 'node:net'
+import fs from 'node:fs'
+import { ndjsonReader, ndjsonWriter } from './ndjson-framing.js'
+
+export type Handler = (params: any) => Promise<unknown>
+export type HandlerMap = Record<string, Handler>
+
+export interface RpcStop { (): Promise<void> }
+
+export async function startRpcServer(socketPath: string, handlers: HandlerMap): Promise<RpcStop> {
+  try { fs.unlinkSync(socketPath) } catch { /* sock not present */ }
+
+  const server = net.createServer((socket) => {
+    const write = ndjsonWriter((b) => socket.write(b))
+    ;(async () => {
+      try {
+        for await (const frame of ndjsonReader(socket)) {
+          const req = frame as { jsonrpc?: string; id?: number | string; method?: string; params?: any }
+          if (req.jsonrpc !== '2.0' || typeof req.method !== 'string') {
+            write({ jsonrpc: '2.0', id: req.id ?? null, error: { code: -32600, message: 'invalid request' } })
+            continue
+          }
+          const handler = handlers[req.method]
+          if (!handler) {
+            write({ jsonrpc: '2.0', id: req.id ?? null, error: { code: -32601, message: 'method not found' } })
+            continue
+          }
+          try {
+            const result = await handler(req.params ?? {})
+            write({ jsonrpc: '2.0', id: req.id ?? null, result })
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err)
+            const data = (err as { data?: unknown })?.data
+            write({ jsonrpc: '2.0', id: req.id ?? null, error: { code: -32001, message: msg, data } })
+          }
+        }
+      } catch { socket.destroy() }
+    })()
+  })
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(socketPath, () => { fs.chmodSync(socketPath, 0o600); resolve() })
+  })
+
+  return async (): Promise<void> => {
+    await new Promise<void>((resolve) => { server.close(() => resolve()) })
+    try { fs.unlinkSync(socketPath) } catch { /* already gone */ }
+  }
+}
