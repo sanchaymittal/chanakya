@@ -3,7 +3,11 @@ import {
   deregisterAborter,
   getAborter,
 } from '../subagent-store.js'
-import { _hasTerminalEmitted, _markTerminalEmitted } from './dispatch.js'
+import {
+  _hasTerminalEmitted,
+  _markTerminalEmitted,
+  _unmarkTerminalEmittedForCancelRollback,
+} from './dispatch.js'
 
 export interface CancelInput {
   subagentId: string
@@ -33,17 +37,28 @@ export function cancel(input: CancelInput): CancelOutput {
     return { ok: false, alreadyTerminal: true }
   }
   const reason = input.reason ?? 'cancelled by caller'
-  // H7: claim the terminal slot before aborting so the pump skips its own write.
+  // H7: claim the terminal slot first so the dispatch pump won't race a
+  // duplicate terminal in. If appendEvent throws (ENOSPC/EPERM) we MUST
+  // roll the slot back so the pump can still write its own terminal —
+  // otherwise the JSONL ends with no terminal and tail polls forever
+  // (fix-list r24-r27 cancel.ts:37/38, seen 7×).
   if (!_hasTerminalEmitted(input.subagentId)) {
     _markTerminalEmitted(input.subagentId)
-    appendEvent(input.subagentId, {
-      type: 'error',
-      kind: 'unknown',
-      message: `cancelled: ${reason}`,
-      retryable: false,
-    })
+    try {
+      appendEvent(input.subagentId, {
+        type: 'error',
+        kind: 'unknown',
+        message: `cancelled: ${reason}`,
+        retryable: false,
+      })
+    } catch (err) {
+      _unmarkTerminalEmittedForCancelRollback(input.subagentId)
+      throw err
+    }
   }
-  ac.abort()
+  // Deregister BEFORE abort so synchronous abort listeners that re-enter
+  // getAborter see a clean state (fix-list cancel.ts:47).
   deregisterAborter(input.subagentId)
+  ac.abort()
   return { ok: true }
 }
