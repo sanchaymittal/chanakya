@@ -39,4 +39,22 @@ export class Registry {
     }
     return out
   }
+
+  all(): Iterable<Sub> {
+    return this.subs.values()
+  }
+}
+
+let _singleton: Registry | null = null
+
+export function getRegistry(): Registry {
+  if (_singleton === null) {
+    _singleton = new Registry()
+    _singleton.hydrate()
+  }
+  return _singleton
+}
+
+export function _resetRegistryForTests(): void {
+  _singleton = null
 }

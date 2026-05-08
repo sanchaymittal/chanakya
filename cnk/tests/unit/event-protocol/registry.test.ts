@@ -91,3 +91,16 @@ describe('Registry', () => {
     expect(reg.size()).toBe(0)
   })
 })
+
+import { getRegistry, _resetRegistryForTests } from '../../../src/event-protocol/registry.js'
+
+describe('Registry singleton', () => {
+  it('getRegistry returns same instance until reset', () => {
+    const r1 = getRegistry()
+    const r2 = getRegistry()
+    expect(r1).toBe(r2)
+    _resetRegistryForTests()
+    const r3 = getRegistry()
+    expect(r3).not.toBe(r1)
+  })
+})
