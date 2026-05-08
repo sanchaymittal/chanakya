@@ -258,6 +258,38 @@ describe('dispatch: _terminalEmitted set is bounded', () => {
   })
 })
 
+// ---------------------------------------------------------------------------
+// L45 (race-28): cancel() returns same shape for two distinct no-aborter cases:
+//   1. subagent already terminal (aborter deregistered by dispatch finally block)
+//   2. subagent ID never existed (typo / race / deleted state)
+// These must be distinguishable via cause:'terminal'|'unknown' so callers can
+// tell "already finished" from "never existed".
+//
+// Note: _hasTerminalEmitted is bounded (CAP entries). Very old terminals may be
+// evicted, yielding cause:'unknown' as a false negative — acceptable window.
+// ---------------------------------------------------------------------------
+
+describe('cancel: cause field distinguishes terminal vs unknown-id', () => {
+  it('never-existed subagentId returns ok=false alreadyTerminal=true cause=unknown', () => {
+    const neverExisted = '12345678-1234-4234-8234-123456789abc'
+    const result = cancel({ subagentId: neverExisted })
+    expect(result).toEqual({ ok: false, alreadyTerminal: true, cause: 'unknown' })
+  })
+
+  it('already-terminal subagentId returns ok=false alreadyTerminal=true cause=terminal', async () => {
+    const { subagentId } = dispatch({
+      intent: 'test',
+      agent: 'mock',
+      _adapterOptions: { mock: { events: [{ type: 'done', summary: 'ok' }] } },
+    })
+    // Wait for natural completion so dispatch finally-block deregisters aborter
+    await new Promise((r) => setTimeout(r, 80))
+
+    const result = cancel({ subagentId })
+    expect(result).toEqual({ ok: false, alreadyTerminal: true, cause: 'terminal' })
+  })
+})
+
 describe('cancel: deregister-before-abort ordering', () => {
   it('synchronous abort listener observes deregistered aborter', async () => {
     const { subagentId } = dispatch({
