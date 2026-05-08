@@ -464,7 +464,8 @@ export class GeminiAgentAdapter implements AgentAdapter {
 
 export interface GeminiTranslator {
   translate(raw: unknown): AgentEvent[]
-  getState(): TranslatorState
+  /** Read-only snapshot of the closure state. Callers must not mutate. */
+  getState(): Readonly<TranslatorState>
 }
 
 /**
