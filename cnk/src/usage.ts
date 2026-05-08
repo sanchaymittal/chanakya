@@ -117,6 +117,50 @@ function findLatestSessionJsonl(projectDir: string): string | null {
   return ranked[0]!.path
 }
 
+/**
+ * Find the Claude session JSONL by sessionId — looks for `<sessionId>.jsonl`
+ * directly in the project dir. Eliminates the mtime-race attribution bug
+ * (fix-list usage.ts:113/117/105) by correlating the cnk run to its specific
+ * session via the sessionId recorded in cnk's `usage` event.
+ */
+function findSessionJsonlBySessionId(
+  projectDir: string,
+  sessionId: string,
+): string | null {
+  if (!existsSync(projectDir) || !sessionId) return null
+  const candidate = join(projectDir, `${sessionId}.jsonl`)
+  return existsSync(candidate) ? candidate : null
+}
+
+interface CnkUsageEvent {
+  type?: string
+  sessionLevel?: boolean
+  sessionId?: string
+}
+
+function readSessionIdFromCnkJsonl(path: string): string | null {
+  if (!existsSync(path)) return null
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    try {
+      const parsed = JSON.parse(trimmed) as { event?: CnkUsageEvent }
+      const ev = parsed.event
+      if (
+        ev?.type === 'usage' &&
+        ev.sessionLevel === true &&
+        typeof ev.sessionId === 'string' &&
+        ev.sessionId.length > 0
+      ) {
+        return ev.sessionId
+      }
+    } catch {
+      // skip malformed lines
+    }
+  }
+  return null
+}
+
 function readCnkSubagentCwd(subagentId: string): string {
   const path = join(cnkHome(), 'subagents', `${subagentId}.jsonl`)
   if (!existsSync(path)) {
@@ -138,24 +182,25 @@ function readCnkSubagentCwd(subagentId: string): string {
 }
 
 interface SessionAggregate {
-  model: string
+  /** Per-model token totals (fix-list usage.ts:175 — was last-seen-wins). */
+  perModel: Map<string, UsageTokens>
+  /** Aggregated tokens across all models (preserves UsageResult.tokens shape). */
   tokens: UsageTokens
+  /** Primary model (largest output_tokens share) — for the public model field. */
+  primaryModel: string
   turns: number
+}
+
+function emptyTokens(): UsageTokens {
+  return { input: 0, output: 0, cacheCreate5m: 0, cacheCreate1h: 0, cacheRead: 0 }
 }
 
 function readClaudeSession(sessionJsonlPath: string): SessionAggregate {
   if (!existsSync(sessionJsonlPath)) {
     throw new Error(`Claude session JSONL not found: ${sessionJsonlPath}`)
   }
-  const tokens: UsageTokens = {
-    input: 0,
-    output: 0,
-    cacheCreate5m: 0,
-    cacheCreate1h: 0,
-    cacheRead: 0,
-  }
+  const perModel = new Map<string, UsageTokens>()
   const seen = new Set<string>()
-  let model = DEFAULT_MODEL
 
   for (const line of readFileSync(sessionJsonlPath, 'utf8').split('\n')) {
     const trimmed = line.trim()
@@ -172,17 +217,70 @@ function readClaudeSession(sessionJsonlPath: string): SessionAggregate {
     if (seen.has(message.id)) continue
     seen.add(message.id)
 
-    if (message.model) model = message.model
+    // fix-list usage.ts:175 (HIGH, seen 4×): a multi-model session (e.g.
+    // haiku→sonnet fallback) was previously priced entirely at the LAST
+    // seen model's rates. Track per-model token buckets here and let
+    // computeCost sum across them so each turn is billed at its own rates.
+    const model = message.model ?? DEFAULT_MODEL
+    let bucket = perModel.get(model)
+    if (!bucket) {
+      bucket = emptyTokens()
+      perModel.set(model, bucket)
+    }
 
     const u = message.usage
-    tokens.input += u.input_tokens ?? 0
-    tokens.output += u.output_tokens ?? 0
-    tokens.cacheRead += u.cache_read_input_tokens ?? 0
-    tokens.cacheCreate5m += u.cache_creation?.ephemeral_5m_input_tokens ?? 0
-    tokens.cacheCreate1h += u.cache_creation?.ephemeral_1h_input_tokens ?? 0
+    bucket.input += u.input_tokens ?? 0
+    bucket.output += u.output_tokens ?? 0
+    bucket.cacheRead += u.cache_read_input_tokens ?? 0
+    bucket.cacheCreate5m += u.cache_creation?.ephemeral_5m_input_tokens ?? 0
+    bucket.cacheCreate1h += u.cache_creation?.ephemeral_1h_input_tokens ?? 0
   }
 
-  return { model, tokens, turns: seen.size }
+  // Aggregate buckets for the public single-bucket UsageResult.tokens shape.
+  const tokens = emptyTokens()
+  let primaryModel = DEFAULT_MODEL
+  let maxOutput = -1
+  for (const [model, t] of perModel) {
+    tokens.input += t.input
+    tokens.output += t.output
+    tokens.cacheCreate5m += t.cacheCreate5m
+    tokens.cacheCreate1h += t.cacheCreate1h
+    tokens.cacheRead += t.cacheRead
+    if (t.output > maxOutput) {
+      maxOutput = t.output
+      primaryModel = model
+    }
+  }
+  if (perModel.size === 0) primaryModel = DEFAULT_MODEL
+
+  return { perModel, tokens, primaryModel, turns: seen.size }
+}
+
+/**
+ * Per-model cost: sum each model's tokens at its own pricing tier.
+ * Resolves fix-list usage.ts:175 multi-model misattribution.
+ */
+function computeCostMultiModel(
+  perModel: Map<string, UsageTokens>,
+): UsageCost {
+  const cost: UsageCost = {
+    input: 0,
+    output: 0,
+    cacheCreate5m: 0,
+    cacheCreate1h: 0,
+    cacheRead: 0,
+    total: 0,
+  }
+  for (const [model, tokens] of perModel) {
+    const c = computeCost(model, tokens)
+    cost.input += c.input
+    cost.output += c.output
+    cost.cacheCreate5m += c.cacheCreate5m
+    cost.cacheCreate1h += c.cacheCreate1h
+    cost.cacheRead += c.cacheRead
+    cost.total += c.total
+  }
+  return cost
 }
 
 function pickPricing(model: string): { rates: PricingRow; matchedModel: string } {
@@ -213,9 +311,14 @@ export interface ComputeUsageOptions {
   subagentJsonlPath?: string
   /** Override the Claude session JSONL path (test seam). */
   sessionJsonlPath?: string
+  /** Override the Claude project dir (test seam). */
+  _projectDirOverride?: string
 }
 
 export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {}): UsageResult {
+  const subagentJsonlPath =
+    opts.subagentJsonlPath ??
+    join(cnkHome(), 'subagents', `${subagentId}.jsonl`)
   const cwd =
     opts.subagentJsonlPath !== undefined
       ? readCwdFromCnkJsonl(opts.subagentJsonlPath)
@@ -225,8 +328,19 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
   if (opts.sessionJsonlPath !== undefined) {
     sessionPath = opts.sessionJsonlPath
   } else {
-    const projectDir = join(claudeProjectsBase(), sanitizeCwdForProjectDir(cwd))
-    const found = findLatestSessionJsonl(projectDir)
+    const projectDir =
+      opts._projectDirOverride ??
+      join(claudeProjectsBase(), sanitizeCwdForProjectDir(cwd))
+    // fix-list usage.ts:113/117/105 (HIGH, seen 3×/2×/MED): mtime-based
+    // selection misattributes cost when multiple cnk runs share a cwd.
+    // Prefer the sessionId recorded in cnk's session-level usage event
+    // and fall back to mtime only if the event is absent or the file is
+    // missing (older runs / pre-fix subagent JSONLs).
+    const cnkSessionId = readSessionIdFromCnkJsonl(subagentJsonlPath)
+    const exact = cnkSessionId
+      ? findSessionJsonlBySessionId(projectDir, cnkSessionId)
+      : null
+    const found = exact ?? findLatestSessionJsonl(projectDir)
     if (!found) {
       throw new Error(`no Claude session JSONL found for cwd ${cwd} (project dir: ${projectDir})`)
     }
@@ -234,14 +348,14 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
   }
 
   const sessionId = sessionPath.split('/').pop()?.replace(/\.jsonl$/, '') ?? 'unknown'
-  const { model, tokens, turns } = readClaudeSession(sessionPath)
-  const cost = computeCost(model, tokens)
+  const { perModel, tokens, primaryModel, turns } = readClaudeSession(sessionPath)
+  const cost = computeCostMultiModel(perModel)
 
   return {
     runId: subagentId,
     cwd,
     sessionId,
-    model,
+    model: primaryModel,
     turns,
     tokens,
     cost,

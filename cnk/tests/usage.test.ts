@@ -147,6 +147,80 @@ describe('computeUsage', () => {
   })
 })
 
+// ── fix-list r24-r27 usage.ts:175 — multi-model session pricing ───────────
+
+describe('computeUsage: multi-model session prices each turn at correct rates', () => {
+  it('haiku→sonnet fallback within one session prices each model at its own rates', () => {
+    const dir = tmp()
+    const subagentPath = join(dir, 'sub.jsonl')
+    const sessionPath = join(dir, 'session.jsonl')
+    writeJsonl(subagentPath, [{ event: { type: 'subagent_started', cwd: dir } }])
+
+    // 1M input tokens billed at haiku ($1/M) + 1M input billed at sonnet ($3/M)
+    writeJsonl(sessionPath, [
+      makeAssistantLine('m1', { input_tokens: 1_000_000 }, 'claude-haiku-4-5'),
+      makeAssistantLine('m2', { input_tokens: 1_000_000 }, 'claude-sonnet-4-6'),
+    ])
+
+    const result = computeUsage('multi', {
+      subagentJsonlPath: subagentPath,
+      sessionJsonlPath: sessionPath,
+    })
+
+    // Was previously priced at $6 (both turns at sonnet rates).
+    // Correct cost: 1*$1 (haiku input) + 1*$3 (sonnet input) = $4.
+    expect(result.cost.input).toBeCloseTo(4, 5)
+  })
+})
+
+// ── fix-list r24-r27 usage.ts:113/117/105 — session-id selection ──────────
+
+describe('computeUsage: prefers cnk-recorded sessionId over mtime', () => {
+  it('finds the session JSONL via sessionId when both candidates exist', () => {
+    const dir = tmp()
+    const subagentPath = join(dir, 'sub.jsonl')
+    const projectDir = join(dir, 'project')
+    mkdirSync(projectDir, { recursive: true })
+
+    // The "older" file is the one that actually belongs to this run; the
+    // "newer" file is from a sibling run that ran after.
+    const oursPath = join(projectDir, 'sess-mine.jsonl')
+    const otherPath = join(projectDir, 'sess-other.jsonl')
+    writeJsonl(oursPath, [
+      makeAssistantLine('mine-1', { input_tokens: 100 }),
+    ])
+    writeJsonl(otherPath, [
+      makeAssistantLine('other-1', { input_tokens: 9_999_999 }),
+    ])
+
+    // Make the "other" session newer so mtime-based selection would pick it.
+    const now = Date.now() / 1000
+    utimesSync(oursPath, now - 60, now - 60)
+    utimesSync(otherPath, now, now)
+
+    // cnk JSONL records the session usage event with the sessionId we own.
+    writeJsonl(subagentPath, [
+      { event: { type: 'subagent_started', cwd: projectDir } },
+      {
+        event: {
+          type: 'usage',
+          sessionLevel: true,
+          sessionId: 'sess-mine',
+        },
+      },
+    ])
+
+    const result = computeUsage('mine', {
+      subagentJsonlPath: subagentPath,
+      // No sessionJsonlPath override — must use project-dir discovery.
+      _projectDirOverride: projectDir,
+    } as any)
+
+    expect(result.sessionId).toBe('sess-mine')
+    expect(result.tokens.input).toBe(100)
+  })
+})
+
 describe('formatters', () => {
   it('human-readable output contains required fields', () => {
     const dir = tmp()
