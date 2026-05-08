@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.cnk.dev/subagent.terminal.v1.json",
+  "title": "subagent.terminal v1",
+  "type": "object",
+  "required": ["terminal", "summary", "tokenUsage", "wallMs"],
+  "additionalProperties": false,
+  "properties": {
+    "terminal":     { "enum": ["done", "error", "cancelled", "timeout"] },
+    "summary":      { "type": "string", "maxLength": 2048 },
+    "tokenUsage":   { "$ref": "#/$defs/tokenUsage" },
+    "wallMs":       { "type": "integer", "minimum": 0 },
+    "errorMessage": { "type": "string" },
+    "resultRef":    { "type": "string", "format": "uri" },
+    "parentContext":{ "$ref": "#/$defs/parentContext" }
+  },
+  "$defs": {
+    "tokenUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "inputTokens":     { "type": "integer", "minimum": 0 },
+        "outputTokens":    { "type": "integer", "minimum": 0 },
+        "cacheReadTokens": { "type": "integer", "minimum": 0 },
+        "cacheCreate5m":   { "type": "integer", "minimum": 0 },
+        "cacheCreate1h":   { "type": "integer", "minimum": 0 }
+      }
+    },
+    "parentContext": {
+      "type": "object",
+      "properties": {
+        "harness":   { "type": "string", "maxLength": 64 },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "threadId":  { "type": "string", "maxLength": 128 },
+        "callId":    { "type": "string", "maxLength": 128 }
+      },
+      "additionalProperties": true
+    }
+  }
+}
