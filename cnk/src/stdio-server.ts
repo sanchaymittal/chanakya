@@ -16,31 +16,28 @@ import { dispatch, type DispatchInput } from './tools/dispatch.js'
 import { tail, type TailInput } from './tools/tail.js'
 import { cancel, type CancelInput } from './tools/cancel.js'
 import { SUPPORTED_ADAPTERS } from './adapters/index.js'
+import { subscribe, type SubscribeInput } from './mcp-tools/subscribe.js'
+import { unsubscribe, type UnsubscribeInput } from './mcp-tools/unsubscribe.js'
+import { listSubscriptions, type ListSubscriptionsInput } from './mcp-tools/list-subscriptions.js'
+import { subPing, type SubPingInput } from './mcp-tools/sub-ping.js'
+import { rotateSigningKey, type RotateSigningKeyInput } from './mcp-tools/rotate-signing-key.js'
+import { startGcTick } from './event-protocol/gc.js'
+import { getRegistry } from './event-protocol/registry.js'
 
 const VALID_PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'bypassPermissions'] as const
 const VALID_SANDBOX_MODES = ['read-only', 'workspace-write', 'danger-full-access'] as const
 const INTENT_MAX_BYTES = 262144 // 256 KB
 
-/**
- * Validate and coerce raw MCP args for the `dispatch` tool.
- * Throws with a descriptive message on any violation so the server
- * can return an isError=true response to the MCP client.
- */
 export function validateDispatchInput(args: Record<string, unknown>): DispatchInput {
-  // intent — required, non-empty, max 256 KB
   if (typeof args['intent'] !== 'string' || args['intent'].length === 0) {
     throw new Error('intent must be a non-empty string')
   }
   if (args['intent'].length > INTENT_MAX_BYTES) {
     throw new Error(`intent exceeds maximum length of ${INTENT_MAX_BYTES} characters`)
   }
-
-  // agent — required, must be one of SUPPORTED_ADAPTERS
   if (typeof args['agent'] !== 'string' || !(SUPPORTED_ADAPTERS as readonly string[]).includes(args['agent'])) {
     throw new Error(`agent must be one of: ${SUPPORTED_ADAPTERS.join(', ')}`)
   }
-
-  // cwd — optional, must be absolute and must not contain '..'
   if (args['cwd'] !== undefined) {
     if (typeof args['cwd'] !== 'string') {
       throw new Error('cwd must be a string')
@@ -49,25 +46,20 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
       throw new Error('cwd must be an absolute path and must not contain ".."')
     }
   }
-
-  // permissionMode — optional enum
   if (args['permissionMode'] !== undefined) {
     if (!(VALID_PERMISSION_MODES as readonly string[]).includes(args['permissionMode'] as string)) {
       throw new Error(`permissionMode must be one of: ${VALID_PERMISSION_MODES.join(', ')}`)
     }
   }
-
-  // sandboxMode — optional enum
   if (args['sandboxMode'] !== undefined) {
     if (!(VALID_SANDBOX_MODES as readonly string[]).includes(args['sandboxMode'] as string)) {
       throw new Error(`sandboxMode must be one of: ${VALID_SANDBOX_MODES.join(', ')}`)
     }
   }
-
   return args as unknown as DispatchInput
 }
 
-const TOOL_DEFS = [
+export const TOOL_DEFS = [
   {
     name: 'dispatch',
     description:
@@ -101,6 +93,15 @@ const TOOL_DEFS = [
           type: 'string',
           enum: ['read-only', 'workspace-write', 'danger-full-access'],
           description: 'Sandbox mode for the codex adapter. Default: workspace-write.',
+        },
+        notify: {
+          type: 'array',
+          description: 'Per-dispatch transient subscriptions; each entry creates a oneShot sub for terminal events of this subagent.',
+          items: { type: 'object' },
+        },
+        parentContext: {
+          type: 'object',
+          description: 'Opaque metadata echoed back in the terminal CE envelope; commonly { harness, sessionId, callId }.',
         },
       },
       required: ['intent', 'agent'],
@@ -136,6 +137,56 @@ const TOOL_DEFS = [
       required: ['subagentId'],
     },
   },
+  {
+    name: 'subscribe',
+    description:
+      'Register a persistent subscription for cnk events. Returns subId + signingKey (returned ONCE; persist on caller side). filter is a CESQL-subset string (spec §4.4).',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        filter: { type: 'string' },
+        target: { type: 'object' },
+        mode: { type: 'string', enum: ['structured', 'binary'] },
+        signed: { type: 'boolean' },
+        oneShot: { type: 'boolean' },
+        expiresAt: { type: 'string' },
+        consumerLabel: { type: 'string' },
+      },
+      required: ['filter', 'target'],
+    },
+  },
+  {
+    name: 'unsubscribe',
+    description: 'Remove a subscription. Returns ok:false on unknown subId.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: { subId: { type: 'string' } },
+      required: ['subId'],
+    },
+  },
+  {
+    name: 'list_subscriptions',
+    description: 'List all active + quarantined subscriptions; signingKey is never returned.',
+    inputSchema: { type: 'object' as const, properties: {}, required: [] },
+  },
+  {
+    name: 'sub_ping',
+    description: 'Refresh lastSeenAt for a sub without delivering events. Used by long-lived subscribers to signal liveness.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: { subId: { type: 'string' } },
+      required: ['subId'],
+    },
+  },
+  {
+    name: 'rotate_signing_key',
+    description: 'Issue a new HMAC signing key for a sub; old key remains valid for ~5 minutes (spec §6.4).',
+    inputSchema: {
+      type: 'object' as const,
+      properties: { subId: { type: 'string' } },
+      required: ['subId'],
+    },
+  },
 ]
 
 export async function startServer(): Promise<void> {
@@ -143,6 +194,10 @@ export async function startServer(): Promise<void> {
     { name: 'cnk', version: '0.0.1' },
     { capabilities: { tools: {} } },
   )
+
+  // Hydrate registry + start GC tick on server startup.
+  getRegistry()  // triggers hydrate via singleton
+  startGcTick()
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: TOOL_DEFS,
@@ -162,6 +217,21 @@ export async function startServer(): Promise<void> {
           break
         case 'cancel':
           result = cancel(input as unknown as CancelInput)
+          break
+        case 'subscribe':
+          result = subscribe(input as unknown as SubscribeInput)
+          break
+        case 'unsubscribe':
+          result = unsubscribe(input as unknown as UnsubscribeInput)
+          break
+        case 'list_subscriptions':
+          result = listSubscriptions(input as unknown as ListSubscriptionsInput)
+          break
+        case 'sub_ping':
+          result = subPing(input as unknown as SubPingInput)
+          break
+        case 'rotate_signing_key':
+          result = rotateSigningKey(input as unknown as RotateSigningKeyInput)
           break
         default:
           throw new Error(`unknown tool: ${name}`)
