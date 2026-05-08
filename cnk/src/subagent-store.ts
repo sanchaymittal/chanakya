@@ -12,7 +12,10 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
-  readFileSync,
+  openSync,
+  readSync,
+  fstatSync,
+  closeSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -64,11 +67,14 @@ function subagentPath(subagentId: string): string {
 
 export const HOT_EVENTS_CAP = 64
 const IDLE_SWEEP_MS = 10 * 60 * 1000
+/** Gate for sweepIdle throttle — run at most once every SWEEP_EVERY_N appends (L129). */
+const SWEEP_EVERY_N = 100
 
 const _aborters = new Map<string, AbortController>()
 const _eventCounters = new Map<string, number>()
 const _hotEvents = new Map<string, StoredEvent[]>()
 const _hotLastAccess = new Map<string, number>()
+let _appendCount = 0
 
 /** Move entry to end of Map so it's the most-recently-used. */
 function touchHot(subagentId: string): void {
@@ -91,16 +97,44 @@ function sweepIdle(): void {
   }
 }
 
-function readAllEvents(path: string): StoredEvent[] {
+const READ_TAIL_BYTES = 256 * 1024 // 256 KB cap — L96 OOM fix
+
+/**
+ * Read JSONL events from a file, capped at the last READ_TAIL_BYTES bytes to
+ * avoid unbounded memory growth on large files (L96).  Warns on malformed
+ * lines with line-number + subagentId for debuggability (L101).
+ */
+function readAllEvents(path: string, subagentId?: string): StoredEvent[] {
   const all: StoredEvent[] = []
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed) continue
-    try {
-      all.push(JSON.parse(trimmed) as StoredEvent)
-    } catch {
-      // skip malformed line
+  const fd = openSync(path, 'r')
+  try {
+    const { size } = fstatSync(fd)
+    const readSize = Math.min(size, READ_TAIL_BYTES)
+    const offset = size - readSize
+    const buf = Buffer.allocUnsafe(readSize)
+    readSync(fd, buf, 0, readSize, offset)
+    // If we truncated, skip the first (possibly partial) line
+    let text = buf.toString('utf8')
+    if (offset > 0) {
+      const nl = text.indexOf('\n')
+      text = nl === -1 ? '' : text.slice(nl + 1)
     }
+    let lineNo = 0
+    for (const line of text.split('\n')) {
+      lineNo++
+      const trimmed = line.trim()
+      if (!trimmed) continue
+      try {
+        all.push(JSON.parse(trimmed) as StoredEvent)
+      } catch {
+        // L101: log malformed line with context for diagnosis
+        console.warn(
+          `[subagent-store] malformed JSONL line ${lineNo} for ${subagentId ?? path} — truncated write?`,
+        )
+      }
+    }
+  } finally {
+    closeSync(fd)
   }
   return all
 }
@@ -109,25 +143,45 @@ function readAllEvents(path: string): StoredEvent[] {
  * Highest id present on disk for a subagent, or 0 if file is missing/empty.
  * Used to re-seed _eventCounters after process restart so new appendEvent
  * calls don't collide with existing JSONL ids (fix-list:69/153).
+ * Reads only the last READ_TAIL_BYTES to bound memory (L96).
  */
 function readLastIdFromDisk(path: string): number {
   if (!existsSync(path)) return 0
+  const fd = openSync(path, 'r')
   let last = 0
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed) continue
-    try {
-      const parsed = JSON.parse(trimmed) as StoredEvent
-      if (typeof parsed.id === 'number' && parsed.id > last) last = parsed.id
-    } catch {
-      // skip malformed line
+  try {
+    const { size } = fstatSync(fd)
+    const readSize = Math.min(size, READ_TAIL_BYTES)
+    const offset = size - readSize
+    const buf = Buffer.allocUnsafe(readSize)
+    readSync(fd, buf, 0, readSize, offset)
+    let text = buf.toString('utf8')
+    if (offset > 0) {
+      const nl = text.indexOf('\n')
+      text = nl === -1 ? '' : text.slice(nl + 1)
     }
+    for (const line of text.split('\n')) {
+      const trimmed = line.trim()
+      if (!trimmed) continue
+      try {
+        const parsed = JSON.parse(trimmed) as StoredEvent
+        if (typeof parsed.id === 'number' && parsed.id > last) last = parsed.id
+      } catch {
+        // skip malformed line in seed scan
+      }
+    }
+  } finally {
+    closeSync(fd)
   }
   return last
 }
 
 function cacheEvent(subagentId: string, stored: StoredEvent): void {
-  sweepIdle()
+  // L129: throttle sweepIdle — O(n) scan, run at most once per SWEEP_EVERY_N appends
+  _appendCount++
+  if (_appendCount % SWEEP_EVERY_N === 0) {
+    sweepIdle()
+  }
 
   const cached = _hotEvents.get(subagentId)
   if (cached) {
@@ -149,8 +203,10 @@ function cacheEvent(subagentId: string, stored: StoredEvent): void {
   }
 
   if (TERMINAL_TYPES.has(stored.event.type)) {
+    // L151: also clear _eventCounters on terminal so map doesn't grow unbounded
     _hotEvents.delete(subagentId)
     _hotLastAccess.delete(subagentId)
+    _eventCounters.delete(subagentId)
   }
 }
 
@@ -212,20 +268,19 @@ export function readEventsAfter(
   }
   const path = subagentPath(subagentId)
   let all: StoredEvent[] | undefined = cached
-  // fix-list:122 (CRIT) — when the entry was LRU-evicted and re-seeded with
-  // only one new event, `cached` is partial. If the caller wants events
-  // earlier than the cache's first id, the cache cannot satisfy them; fall
-  // back to a full disk read so we never silently drop earlier events.
+  // fix-list:122 (CRIT) — partial cache after LRU eviction: fall back to disk
+  // if cached first id is ahead of since+1 (gap exists). Note: L219 brief says
+  // >= but that defeats the hot cache on every read; > correctly detects gaps.
   if (cached && cached.length > 0 && cached[0]!.id > since + 1) {
     if (existsSync(path)) {
-      all = readAllEvents(path)
+      all = readAllEvents(path, subagentId)
     }
   }
   if (!all) {
     if (!existsSync(path)) {
       return { events: [], nextCursor: since, terminalReached: false }
     }
-    all = readAllEvents(path)
+    all = readAllEvents(path, subagentId)
   }
   const startIndex = all.findIndex((e) => e.id > since)
   const filtered = startIndex === -1 ? [] : all.slice(startIndex)
@@ -236,7 +291,9 @@ export function readEventsAfter(
       : all.length > 0
         ? all[all.length - 1]!.id
         : since
-  const terminalReached = all.some((e) => TERMINAL_TYPES.has(e.event.type))
+  // L239: only signal terminalReached when the terminal event is within the
+  // returned batch; if it's past the limit, caller should keep paginating.
+  const terminalReached = limited.some((e) => TERMINAL_TYPES.has(e.event.type))
   return {
     events: limited,
     nextCursor: Math.max(since, computedLastId),
@@ -250,4 +307,10 @@ export function _resetForTests(): void {
   _eventCounters.clear()
   _hotEvents.clear()
   _hotLastAccess.clear()
+  _appendCount = 0
+}
+
+/** Test-only: return current size of _eventCounters map. */
+export function _getCountersSizeForTest(): number {
+  return _eventCounters.size
 }

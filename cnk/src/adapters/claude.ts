@@ -53,7 +53,7 @@ export function buildClaudeQueryOptions(
     permissionMode: NonNullable<ClaudeAdapterOptions['permissionMode']>
   }>
   thinking: { type: 'disabled' }
-  env: { [k: string]: string | undefined }
+  env: Record<string, string>
 } {
   const mode = opts.permissionMode ?? 'bypassPermissions'
   return {
@@ -94,7 +94,17 @@ export function buildClaudeQueryOptions(
     // with no long reuse window, so paying the 1h premium is wasteful.
     // FORCE_PROMPT_CACHING_5M=1 pins to 5m tier ($3.75/Mtok). SDK option
     // `env` defaults to process.env, so spread preserves auth/HOME/PATH.
-    env: { ...process.env, FORCE_PROMPT_CACHING_5M: '1' },
+    //
+    // L97 fix: filter undefined values before spread. `process.env` is typed
+    // Record<string, string|undefined> — undefined values coerce to the literal
+    // string "undefined" when serialized to subprocess env, corrupting variables
+    // like PATH that may have been unset programmatically.
+    env: {
+      ...Object.fromEntries(
+        Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+      ),
+      FORCE_PROMPT_CACHING_5M: '1',
+    },
   }
 }
 
@@ -118,7 +128,14 @@ export class ClaudeAgentAdapter implements AgentAdapter {
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
     this._abort = new AbortController()
     const ac = this._abort
-    args.signal?.addEventListener('abort', () => ac.abort(), { once: true })
+    // L121 fix: pre-check already-aborted signal so we don't add a listener
+    // that fires after the generator is torn down (listener leak). If the
+    // caller's signal is already aborted, mirror that state immediately.
+    if (args.signal?.aborted) {
+      ac.abort()
+    } else {
+      args.signal?.addEventListener('abort', () => ac.abort(), { once: true })
+    }
 
     yield { type: 'agent_init_started' }
 
@@ -168,8 +185,33 @@ export class ClaudeAgentAdapter implements AgentAdapter {
           yield evt
         }
       }
+      // L171 fix: natural drain after abort yields cancelled-error, not done.
+      // The SDK may exhaust the iterator gracefully on abort rather than throw,
+      // leaving ac.signal.aborted=true at loop exit. Treat this as cancellation.
+      if (ac.signal.aborted) {
+        yield {
+          type: 'error',
+          kind: 'unknown',
+          message: 'cancelled',
+          retryable: false,
+        }
+        return
+      }
       yield { type: 'done', summary: '' }
     } catch (err: unknown) {
+      // L175 fix: if the SDK throws because of abort (AbortError or similar),
+      // pre-check ac.signal.aborted and surface cancelled-error directly.
+      // classifyClaudeError has no abort context and would classify this as
+      // 'unknown' with the wrong message.
+      if (ac.signal.aborted) {
+        yield {
+          type: 'error',
+          kind: 'unknown',
+          message: 'cancelled',
+          retryable: false,
+        }
+        return
+      }
       // fix-list claude.ts:164 — classify the thrown error so the fallback
       // ladder can retry rate_limit / transient classes correctly.
       yield classifyClaudeError(err)
