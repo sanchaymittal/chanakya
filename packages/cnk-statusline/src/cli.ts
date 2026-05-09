@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { listLiveSubagents, defaultIsAlive } from './pids.js'
 import { firstLineCwd } from './cwd-filter.js'
 import { tailEvents, lastEventTs, classifyPhase } from './phase.js'
@@ -62,7 +61,7 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   let stdinJson: unknown = null
   try {
     const raw = await readStdin()
@@ -82,20 +81,4 @@ async function main(): Promise<void> {
     process.stdout.write('⏺ cnk?\n')
     process.stderr.write(`cnk-statusline: ${(e as Error)?.message ?? 'error'}\n`)
   }
-}
-
-import { fileURLToPath, pathToFileURL } from 'node:url'
-
-const isDirectInvocation = (() => {
-  try {
-    return import.meta.url === pathToFileURL(fileURLToPath(import.meta.url)).href &&
-      process.argv[1] !== undefined &&
-      pathToFileURL(process.argv[1]).href === import.meta.url
-  } catch {
-    return false
-  }
-})()
-
-if (isDirectInvocation) {
-  void main()
 }
