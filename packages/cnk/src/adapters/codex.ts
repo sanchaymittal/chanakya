@@ -26,6 +26,51 @@ import type {
 } from '../adapter.js'
 
 // ---------------------------------------------------------------------------
+// Session state — accumulated across all turns within one start() call.
+// ---------------------------------------------------------------------------
+export interface CodexSessionState {
+  /** thread_id from thread.started, undefined if that event never arrived. */
+  sessionId: string | undefined
+  inputTokens: number
+  outputTokens: number
+  cachedTokens: number
+  reasoningOutputTokens: number
+  numTurns: number
+  startMs: number
+  /** Idempotency guard — prevents double-emission across multiple terminal paths. */
+  sessionUsageEmitted: boolean
+}
+
+/**
+ * Build the session-level aggregate usage event.
+ * Mirrors buildSessionUsageFromResult (claude.ts) / buildSessionUsage (opencode.ts).
+ * Exported for unit tests (D3-D9).
+ */
+export function buildCodexSessionUsage(
+  session: CodexSessionState,
+  model: string | undefined,
+): Extract<AgentEvent, { type: 'usage' }> {
+  return {
+    type: 'usage',
+    sessionLevel: true,
+    inputTokens:               session.inputTokens,
+    outputTokens:              session.outputTokens,
+    cachedTokens:              session.cachedTokens,
+    cacheCreationInputTokens:  0,    // codex SDK does not expose
+    ephemeral5mInputTokens:    0,    // codex SDK does not expose
+    ephemeral1hInputTokens:    0,    // codex SDK does not expose
+    reasoningOutputTokens:     session.reasoningOutputTokens,
+    model,
+    // Normalise empty-string to undefined per §4.4 (defence-in-depth)
+    sessionId:                 session.sessionId || undefined,
+    costUsd:                   0,    // codex SDK does not expose pricing
+    durationMs:                Date.now() - session.startMs,
+    numTurns:                  session.numTurns,
+    serviceTier:               'codex',
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Error classification (Finding L109-117, L148-154)
 // Mirrors classifyClaudeError / classifyOpencodeError in respective adapters.
 // ---------------------------------------------------------------------------
@@ -97,6 +142,17 @@ export class CodexAgentAdapter implements AgentAdapter {
 
   private _abort: AbortController | null = null
 
+  /**
+   * Injection seam for tests. If set, replaces the real `import('@openai/codex-sdk')` call.
+   * Tests assign a fake SDK factory here; production leaves this null.
+   * Mirrors AntigravityAgentAdapter._loadAgModules pattern.
+   */
+  _loadCodex: (() => Promise<{ Codex: new (opts: Record<string, unknown>) => {
+    startThread: (opts: Record<string, unknown>) => {
+      runStreamed: (input: string, opts: { signal: AbortSignal }) => Promise<{ events: AsyncGenerator<unknown> }>
+    }
+  } }>) | null = null
+
   constructor(private readonly _options: CodexAdapterOptions = {}) {}
 
   supportedModels(): readonly string[] {
@@ -123,9 +179,33 @@ export class CodexAgentAdapter implements AgentAdapter {
       return
     }
 
+    // §4.2 session state — accumulated across all turns within this start() call.
+    const session: CodexSessionState = {
+      sessionId: undefined,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      reasoningOutputTokens: 0,
+      numTurns: 0,
+      startMs: Date.now(),
+      sessionUsageEmitted: false,
+    }
+
+    // Helper: emit session-level usage event if not already emitted and a
+    // thread was started (§7 empty-session edge: suppress if thread.started never arrived).
+    // Idempotency guard (§4.3) prevents double-emit across multiple terminal paths.
+    function* emitSessionUsage(): Generator<AgentEvent> {
+      if (session.sessionUsageEmitted) return
+      if (session.sessionId === undefined) return // no thread.started ever arrived
+      session.sessionUsageEmitted = true
+      yield buildCodexSessionUsage(session, args.model)
+    }
+
     let codexThread: { runStreamed: (input: string, opts: { signal: AbortSignal }) => Promise<{ events: AsyncGenerator<unknown> }> }
     try {
-      const sdk = await import('@openai/codex-sdk')
+      const sdk = this._loadCodex
+        ? await this._loadCodex()
+        : await import('@openai/codex-sdk')
       const codex = new sdk.Codex({
         apiKey: this._options.apiKey ?? process.env.OPENAI_API_KEY,
         baseUrl: this._options.baseUrl,
@@ -159,16 +239,34 @@ export class CodexAgentAdapter implements AgentAdapter {
 
     try {
       for await (const evt of stream.events) {
+        // §4.2 accumulate raw session state BEFORE translating (translator is pure).
+        // §4.4 trust-boundary: validate thread_id type before assignment.
+        const raw = evt && typeof evt === 'object' ? (evt as Record<string, unknown>) : null
+        if (raw?.type === 'thread.started') {
+          const tid = raw.thread_id
+          if (typeof tid === 'string' && tid) session.sessionId = tid
+        }
+        if (raw?.type === 'turn.completed') {
+          const u = (raw.usage as Record<string, unknown> | undefined) ?? {}
+          session.numTurns++
+          session.inputTokens           += Number(u.input_tokens ?? 0)
+          session.outputTokens          += Number(u.output_tokens ?? 0)
+          session.cachedTokens          += Number(u.cached_input_tokens ?? 0)
+          session.reasoningOutputTokens += Number(u.reasoning_output_tokens ?? 0)
+        }
+
         const out = translateThreadEvent(evt)
         const events = out ? (Array.isArray(out) ? out : [out]) : []
         // fix-list codex.ts:122 (CRIT, seen 4×): the abort path must NOT
         // drop a turn.completed (usage) event already pulled from the
         // stream. Yield any usage events first so per-turn cost telemetry
         // survives cancellation; then surface cancelled-error and exit.
+        // §4.3 path 5: emit session-level usage AFTER per-turn flush.
         if (ac.signal.aborted) {
           for (const e of events) {
             if (e.type === 'usage') yield e
           }
+          yield* emitSessionUsage()
           yield {
             type: 'error',
             kind: 'unknown',
@@ -178,22 +276,35 @@ export class CodexAgentAdapter implements AgentAdapter {
           return
         }
         for (const e of events) {
+          // §4.3 path 2: emit session-level usage before any terminal event
+          // produced by translateThreadEvent. translateThreadEvent never emits
+          // 'done' — only 'error' (from turn.failed / item error / top-level error).
+          if (e.type === 'error') {
+            yield* emitSessionUsage()
+            yield e
+            return
+          }
           yield e
-          if (e.type === 'done' || e.type === 'error') return
         }
       }
       // Stream ended without explicit terminal.
       // Finding L147: if abort was signalled, emit cancelled-error not done —
       // done after abort = misclassification that hides the cancellation.
+      // §4.3 path 3: emit session-level usage before cancelled-error.
       if (ac.signal.aborted) {
+        yield* emitSessionUsage()
         yield { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
       } else {
+        // §4.3 path 1: emit session-level usage before synthesized done.
+        yield* emitSessionUsage()
         // Synthesize done so subagent-store sees a terminal event and
         // tail.terminalReached flips.
         yield { type: 'done', summary: '' }
       }
     } catch (err: unknown) {
+      // §4.3 path 4: emit session-level usage before classifyCodexError terminal.
       // Finding L148-154: classify instead of always emitting kind:'unknown'
+      yield* emitSessionUsage()
       yield classifyCodexError(err)
     }
   }
@@ -359,12 +470,14 @@ export function translateThreadEvent(evt: unknown): AgentEvent | AgentEvent[] | 
     }
 
     case 'turn.completed': {
+      // §4.1: forward all 4 SDK Usage fields; no sessionLevel on per-turn events.
       const usage = (e.usage as Record<string, unknown> | undefined) ?? {}
       return {
         type: 'usage',
-        inputTokens: Number(usage.input_tokens ?? 0),
-        outputTokens: Number(usage.output_tokens ?? 0),
-        cachedTokens: Number(usage.cached_input_tokens ?? 0),
+        inputTokens:            Number(usage.input_tokens ?? 0),
+        outputTokens:           Number(usage.output_tokens ?? 0),
+        cachedTokens:           Number(usage.cached_input_tokens ?? 0),
+        reasoningOutputTokens:  Number(usage.reasoning_output_tokens ?? 0),
       }
     }
 
