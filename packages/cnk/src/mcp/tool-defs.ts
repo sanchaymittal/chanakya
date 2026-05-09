@@ -52,7 +52,11 @@ export const TOOL_DEFS = [
   {
     name: 'dispatch',
     description:
-      'Spawn a subagent in the named coding-agent. Returns subagentId immediately; events stream into ~/.cnk/subagents/<id>.jsonl. Poll via the `tail` tool until terminalReached is true.',
+      'Spawn a subagent in the named coding-agent. Non-blocking: returns {subagentId} immediately; the daemon runs the worker in a detached pump. ' +
+      'CANONICAL TERMINAL DELIVERY = `notify[]` (push). Pass one or more NotifyTarget entries; the daemon writes a CloudEvents terminal envelope to each on `done`/`error`. ' +
+      'Caller burns ZERO model tokens between dispatch and terminal — the inbound channel is owned by the harness/OS (file write, exec spawn, FIFO, HTTP POST). ' +
+      'Echo `parentContext` ({harness,sessionId,callId,...}) so the terminal envelope can be correlated by the harness wake-hook. ' +
+      'Use `tail` ONLY for human/CLI debugging or when streaming progress to a TTY — orchestrators MUST NOT poll.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -85,12 +89,30 @@ export const TOOL_DEFS = [
         },
         notify: {
           type: 'array',
-          description: 'Per-dispatch transient subscriptions; each entry creates a oneShot sub for terminal events of this subagent.',
-          items: { type: 'object' },
+          description:
+            'Per-dispatch transient subscriptions (oneShot, filtered to terminal events of this subagent). ' +
+            'Recommended for ALL non-debug callers — replaces tail-polling. ' +
+            'Each entry is a NotifyTarget: ' +
+            '`{kind:"file", path:"/abs/inbox.ndjson"}` (append CE envelope) | ' +
+            '`{kind:"fifo", path:"/abs/fifo"}` (write CE envelope) | ' +
+            '`{kind:"exec", cmd:"/abs/hook", args?:string[], env?:Record<string,string>}` (spawn cmd with envelope on stdin) | ' +
+            '`{kind:"http", url:"https://..."}` (POST envelope). ' +
+            'cmd must be absolute or PATH-resolvable; relative paths and `..` are rejected.',
+          items: {
+            type: 'object',
+            oneOf: [
+              { properties: { kind: { const: 'file' }, path: { type: 'string' } }, required: ['kind', 'path'] },
+              { properties: { kind: { const: 'fifo' }, path: { type: 'string' } }, required: ['kind', 'path'] },
+              { properties: { kind: { const: 'exec' }, cmd: { type: 'string' }, args: { type: 'array', items: { type: 'string' } }, env: { type: 'object' } }, required: ['kind', 'cmd'] },
+              { properties: { kind: { const: 'http' }, url: { type: 'string' } }, required: ['kind', 'url'] },
+            ],
+          },
         },
         parentContext: {
           type: 'object',
-          description: 'Opaque metadata echoed back in the terminal CE envelope; commonly { harness, sessionId, callId }.',
+          description:
+            'Opaque metadata echoed verbatim in the terminal CE envelope so the harness can correlate the wake-up to the originating session/call. ' +
+            'Conventionally `{harness, sessionId, callId}`; harness-specific fields allowed.',
         },
       },
       required: ['intent', 'agent'],
@@ -99,7 +121,9 @@ export const TOOL_DEFS = [
   {
     name: 'tail',
     description:
-      'Cursor-poll events for a subagent. Returns events with id > since, up to limit (default 100, max 1000). terminalReached=true once a `done` or `error` event has been written for the subagent.',
+      'DEBUG / CLI-streaming use only. Cursor-poll events for a subagent. ' +
+      'Orchestrator/agentic callers MUST NOT use this for terminal-event detection — pass `notify[]` to dispatch instead (zero-token-burn push). ' +
+      'Returns events with id > since, up to limit (default 100, max 1000). terminalReached=true once a `done` or `error` event has been written for the subagent.',
     inputSchema: {
       type: 'object' as const,
       properties: {
