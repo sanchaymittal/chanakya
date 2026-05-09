@@ -2,17 +2,28 @@
  * Antigravity adapter — wraps @sanchaymittal/antigravity-cli in-process.
  * Auth: AG sidecar auto-discovered from a running `ag` process. No API key.
  *
- * Uses dynamic import() to load CommonJS AG modules from ESM context.
- * Type declarations live in src/antigravity-cli.d.ts.
+ * Uses createRequire() to load CommonJS AG modules from ESM context, which
+ * allows property-patching the mutable exports object (await import() returns
+ * a frozen Module Namespace). Type declarations live in src/antigravity-cli.d.ts.
  *
- * Note: AG's runAgent does not surface tool_call/tool_result events through its
+ * AG's runAgent does not surface tool_call/tool_result events through its
  * public logger interface (printToolCall writes directly to process.stderr).
- * This adapter emits message + done + error only. Usage events are unavailable
- * because AG has no streaming token-count callback — snapshotUsage/diffUsage
- * require a completed run and produce no yield-able event after drain.
+ * This adapter emits message + usage + done + error.
+ *
+ * Usage counts are estimated from char-counts at the _raw.callRawInference
+ * boundary because the AG sidecar's GetModelResponse RPC currently returns
+ * only {response}, with no usage/tokens/usageMetadata field. See
+ * antigravity-usage-patch.ts and the cost-parity spec.
  */
 
+import { createRequire } from 'node:module'
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent } from '../adapter.js'
+import {
+  installUsagePatch,
+  attachAccumulator,
+  readAccumulator,
+  detachAccumulator,
+} from './antigravity-usage-patch.js'
 import type { runAgent as RunAgentFn } from '@sanchaymittal/antigravity-cli/src/agent'
 import type { resolveModel as ResolveModelFn } from '@sanchaymittal/antigravity-cli/src/models'
 import type {
@@ -35,20 +46,39 @@ const SUPPORTED_MODELS = [
 
 type AgMcpData = { tools: unknown[]; clients: Map<string, unknown> }
 
+// createRequire gives back the mutable CJS exports object (Node holds in
+// Module._cache), enabling property-patching of callRawInference. Using
+// await import() here would return a frozen Module Namespace (TypeError on write).
+const requireCjs = createRequire(import.meta.url)
+
 async function loadAgModules() {
-  const [modelsModule, agentModule, mcpModule, sidecarModule] = await Promise.all([
-    import('@sanchaymittal/antigravity-cli/src/models'),
-    import('@sanchaymittal/antigravity-cli/src/agent'),
-    import('@sanchaymittal/antigravity-cli/src/mcp/client'),
-    import('@sanchaymittal/antigravity-cli/src/sidecar/discovery'),
-  ])
-  return {
-    resolveModel: modelsModule.resolveModel as typeof ResolveModelFn,
-    runAgent: agentModule.runAgent as typeof RunAgentFn,
-    initMcpServers: mcpModule.initMcpServers as typeof InitMcpServersFn,
-    shutdownMcpServers: mcpModule.shutdownMcpServers as typeof ShutdownMcpServersFn,
-    discoverSidecar: sidecarModule.discoverSidecar as typeof DiscoverSidecarFn,
+  // Install usage patch on the raw module BEFORE agent.js loads (or uses it).
+  // rawMod is the same mutable object agent.js holds via its own require('./sidecar/raw'),
+  // so our wrapper is observed at every callRawInference call site inside agent.js.
+  const rawMod = requireCjs('@sanchaymittal/antigravity-cli/src/sidecar/raw.js') as {
+    callRawInference: (ctx: object, messages: unknown[], modelEnum: number, tools: unknown) => Promise<{ content?: unknown; toolCalls?: unknown[] }>
+    [key: symbol]: boolean
   }
+  installUsagePatch(rawMod)
+  return {
+    resolveModel:       requireCjs('@sanchaymittal/antigravity-cli/src/models.js').resolveModel as typeof ResolveModelFn,
+    runAgent:           requireCjs('@sanchaymittal/antigravity-cli/src/agent.js').runAgent as typeof RunAgentFn,
+    initMcpServers:     requireCjs('@sanchaymittal/antigravity-cli/src/mcp/client.js').initMcpServers as typeof InitMcpServersFn,
+    shutdownMcpServers: requireCjs('@sanchaymittal/antigravity-cli/src/mcp/client.js').shutdownMcpServers as typeof ShutdownMcpServersFn,
+    discoverSidecar:    requireCjs('@sanchaymittal/antigravity-cli/src/sidecar/discovery.js').discoverSidecar as typeof DiscoverSidecarFn,
+  }
+}
+
+/**
+ * Char-to-token ratio lookup by model family prefix.
+ * Source: Anthropic/Google/OpenAI published rule-of-thumb averages.
+ * Documented as estimates via serviceTier: 'antigravity-estimate'.
+ */
+function ratioFor(modelKey: string): number {
+  if (modelKey.includes('claude')) return 3.5
+  if (modelKey.includes('gemini')) return 4.0
+  if (modelKey.includes('gpt-oss')) return 4.0
+  return 4.0 // default for unknown model families
 }
 
 export class AntigravityAgentAdapter implements AgentAdapter {
@@ -78,7 +108,7 @@ export class AntigravityAgentAdapter implements AgentAdapter {
 
     yield { type: 'agent_init_started' }
 
-    // Load AG modules — dynamic import keeps us in ESM while consuming CJS.
+    // Load AG modules — createRequire gives mutable CJS exports for patching.
     let ag: Awaited<ReturnType<typeof loadAgModules>>
     try {
       ag = await (this._loadAgModules ? this._loadAgModules() : loadAgModules())
@@ -98,6 +128,11 @@ export class AntigravityAgentAdapter implements AgentAdapter {
       sidecarInfoTimestamp: 0,
       SIDECAR_CACHE_TTL: 60_000,
     }
+
+    // Attach per-dispatch accumulator keyed by ctx (unique per start() call).
+    // Placed before discoverSidecar so any init failure → turns===0 → no usage event.
+    attachAccumulator(ctx)
+    const runStartMs = Date.now()
 
     const modelKey = args.model ?? DEFAULT_MODEL_KEY
     let resolved: { value: number } | undefined
@@ -157,6 +192,30 @@ export class AntigravityAgentAdapter implements AgentAdapter {
       return new Promise<void>(res => { notify = res })
     }
 
+    // Emit a session-level usage event before the terminal done/error.
+    // All ops are synchronous (memory reads + Math.round) — no race risk.
+    function pushUsageEvent(): void {
+      const acc = readAccumulator(ctx)
+      if (!acc || acc.turns === 0) return // init failed before any inference
+      const ratio = ratioFor(modelKey)
+      push({
+        type: 'usage',
+        inputTokens:              Math.round(acc.inputChars / ratio),
+        outputTokens:             Math.round(acc.outputChars / ratio),
+        cachedTokens:             0,
+        cacheCreationInputTokens: 0,
+        ephemeral5mInputTokens:   0,
+        ephemeral1hInputTokens:   0,
+        reasoningOutputTokens:    0,
+        model:                    modelKey,
+        serviceTier:              'antigravity-estimate',
+        sessionLevel:             true,
+        numTurns:                 acc.turns,
+        durationMs:               Date.now() - runStartMs,
+        costUsd:                  0,
+      })
+    }
+
     const runPromise = ag.runAgent(
       ctx,
       args.intent,
@@ -194,9 +253,11 @@ export class AntigravityAgentAdapter implements AgentAdapter {
       },
     )
       .then(({ done }) => {
+        pushUsageEvent()
         push({ type: 'done', summary: done ? '' : 'max turns reached' })
       })
       .catch((err: unknown) => {
+        pushUsageEvent()
         const msg = err instanceof Error ? err.message : String(err)
         if (ac.signal.aborted || msg === 'cancelled') {
           push({
@@ -210,6 +271,7 @@ export class AntigravityAgentAdapter implements AgentAdapter {
         }
       })
       .finally(() => {
+        detachAccumulator(ctx)
         terminated = true
         notify?.()
       })
