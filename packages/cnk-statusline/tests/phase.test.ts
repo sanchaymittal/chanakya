@@ -110,4 +110,35 @@ describe('lastEventTs', () => {
     append('a', { type: 'thought' }, '2026-05-10T00:01:00Z')
     expect(lastEventTs('a')).toBe('2026-05-10T00:01:00Z')
   })
+
+  it('returns ts when last line is large (> 4KB tool_result)', () => {
+    const big = 'x'.repeat(8000)
+    append('a', { type: 'thought' }, '2026-05-10T00:00:00Z')
+    appendFileSync(
+      join(tmp, 'subagents', 'a.jsonl'),
+      JSON.stringify({
+        id: 2,
+        ts: '2026-05-10T00:01:00Z',
+        event: { type: 'tool_result', callId: 'x', result: big },
+      }) + '\n',
+    )
+    expect(lastEventTs('a')).toBe('2026-05-10T00:01:00Z')
+  })
+})
+
+describe('tailEvents large-line resilience', () => {
+  it('parses last event when its line is large', () => {
+    const big = 'x'.repeat(20_000)
+    append('a', { type: 'thought' })
+    appendFileSync(
+      join(tmp, 'subagents', 'a.jsonl'),
+      JSON.stringify({
+        id: 2,
+        ts: '2026-05-10T00:01:00Z',
+        event: { type: 'tool_result', callId: 'x', result: big },
+      }) + '\n',
+    )
+    const evs = tailEvents('a')
+    expect(evs[evs.length - 1]?.type).toBe('tool_result')
+  })
 })

@@ -2,9 +2,14 @@ import { openSync, readSync, closeSync, existsSync, statSync } from 'node:fs'
 import { jsonlPath } from './paths.js'
 import type { AgentEvent, Phase } from './types.js'
 
-const DEFAULT_TAIL_BYTES = 8192
+const DEFAULT_TAIL_BYTES = 32768
 
-export function tailEvents(subagentId: string, maxBytes = DEFAULT_TAIL_BYTES): AgentEvent[] {
+interface RawLine {
+  line: string
+  parsed: { ts?: string; event?: AgentEvent } | null
+}
+
+function readTailLines(subagentId: string, maxBytes: number): RawLine[] {
   const path = jsonlPath(subagentId)
   if (!existsSync(path)) return []
   let fd: number
@@ -15,6 +20,7 @@ export function tailEvents(subagentId: string, maxBytes = DEFAULT_TAIL_BYTES): A
   }
   try {
     const size = statSync(path).size
+    if (size === 0) return []
     const readLen = Math.min(size, maxBytes)
     const start = size - readLen
     const buf = Buffer.alloc(readLen)
@@ -25,52 +31,36 @@ export function tailEvents(subagentId: string, maxBytes = DEFAULT_TAIL_BYTES): A
       text = firstNl >= 0 ? text.slice(firstNl + 1) : ''
     }
     const lines = text.split('\n').filter((l) => l.length > 0)
-    const out: AgentEvent[] = []
-    for (const line of lines) {
+    return lines.map((line) => {
       try {
-        const parsed = JSON.parse(line) as { event?: AgentEvent }
-        if (parsed.event && typeof parsed.event === 'object' && 'type' in parsed.event) {
-          out.push(parsed.event)
-        }
+        return { line, parsed: JSON.parse(line) as { ts?: string; event?: AgentEvent } }
       } catch {
-        continue
+        return { line, parsed: null }
       }
-    }
-    return out
+    })
   } finally {
     closeSync(fd)
   }
 }
 
-export function lastEventTs(subagentId: string): string | null {
-  const path = jsonlPath(subagentId)
-  if (!existsSync(path)) return null
-  let fd: number
-  try {
-    fd = openSync(path, 'r')
-  } catch {
-    return null
-  }
-  try {
-    const size = statSync(path).size
-    if (size === 0) return null
-    const readLen = Math.min(size, 1024)
-    const start = size - readLen
-    const buf = Buffer.alloc(readLen)
-    readSync(fd, buf, 0, readLen, start)
-    const text = buf.toString('utf8')
-    const lines = text.split('\n').filter((l) => l.length > 0)
-    if (lines.length === 0) return null
-    const last = lines[lines.length - 1]
-    try {
-      const parsed = JSON.parse(last) as { ts?: string }
-      return typeof parsed.ts === 'string' ? parsed.ts : null
-    } catch {
-      return null
+export function tailEvents(subagentId: string, maxBytes = DEFAULT_TAIL_BYTES): AgentEvent[] {
+  const raws = readTailLines(subagentId, maxBytes)
+  const out: AgentEvent[] = []
+  for (const r of raws) {
+    if (r.parsed?.event && typeof r.parsed.event === 'object' && 'type' in r.parsed.event) {
+      out.push(r.parsed.event)
     }
-  } finally {
-    closeSync(fd)
   }
+  return out
+}
+
+export function lastEventTs(subagentId: string, maxBytes = DEFAULT_TAIL_BYTES): string | null {
+  const raws = readTailLines(subagentId, maxBytes)
+  for (let i = raws.length - 1; i >= 0; i--) {
+    const r = raws[i]
+    if (r.parsed && typeof r.parsed.ts === 'string') return r.parsed.ts
+  }
+  return null
 }
 
 export function classifyPhase(events: AgentEvent[]): Phase {
@@ -87,7 +77,6 @@ export function classifyPhase(events: AgentEvent[]): Phase {
   }
   if (openCalls.size > 0) return 'tool'
 
-  // init only if no later meaningful events
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]
     if (

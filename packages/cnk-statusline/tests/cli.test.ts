@@ -57,13 +57,16 @@ describe('runStatusline', () => {
     expect(out).toBe('')
   })
 
+  const UUID_A = '11111111-1111-4111-8111-111111111111'
+  const UUID_B = '22222222-2222-4222-8222-222222222222'
+
   it('filters by cwd', async () => {
     seedDb([
-      { id: 'a', pid: 100, adapter: 'codex', ts: 1700000000000 - 12000 },
-      { id: 'b', pid: 200, adapter: 'gemini', ts: 1700000000000 - 8000 },
+      { id: UUID_A, pid: 100, adapter: 'codex', ts: 1700000000000 - 12000 },
+      { id: UUID_B, pid: 200, adapter: 'gemini', ts: 1700000000000 - 8000 },
     ])
-    seedJsonl('a', '/repo/x')
-    seedJsonl('b', '/repo/y')
+    seedJsonl(UUID_A, '/repo/x')
+    seedJsonl(UUID_B, '/repo/y')
     const out = await runStatusline({
       stdinJson: { workspace: { current_dir: '/repo/x' } },
       isAlive: () => true,
@@ -75,8 +78,8 @@ describe('runStatusline', () => {
   })
 
   it('falls back to top-level cwd when workspace missing', async () => {
-    seedDb([{ id: 'a', pid: 100, adapter: 'codex', ts: 1700000000000 - 5000 }])
-    seedJsonl('a', '/repo/x')
+    seedDb([{ id: UUID_A, pid: 100, adapter: 'codex', ts: 1700000000000 - 5000 }])
+    seedJsonl(UUID_A, '/repo/x')
     const out = await runStatusline({
       stdinJson: { cwd: '/repo/x' },
       isAlive: () => true,
@@ -86,8 +89,8 @@ describe('runStatusline', () => {
   })
 
   it('filters dead pids', async () => {
-    seedDb([{ id: 'a', pid: 100, adapter: 'codex', ts: 1700000000000 - 5000 }])
-    seedJsonl('a', '/repo/x')
+    seedDb([{ id: UUID_A, pid: 100, adapter: 'codex', ts: 1700000000000 - 5000 }])
+    seedJsonl(UUID_A, '/repo/x')
     const out = await runStatusline({
       stdinJson: { workspace: { current_dir: '/repo/x' } },
       isAlive: () => false,

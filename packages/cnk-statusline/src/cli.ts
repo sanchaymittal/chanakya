@@ -78,12 +78,24 @@ async function main(): Promise<void> {
       now: () => Date.now(),
     })
     if (out.length > 0) process.stdout.write(out + '\n')
-  } catch {
+  } catch (e) {
     process.stdout.write('⏺ cnk?\n')
+    process.stderr.write(`cnk-statusline: ${(e as Error)?.message ?? 'error'}\n`)
   }
 }
 
-const argv1 = process.argv[1] ?? ''
-if (argv1.endsWith('cli.js') || argv1.endsWith('cli.ts')) {
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const isDirectInvocation = (() => {
+  try {
+    return import.meta.url === pathToFileURL(fileURLToPath(import.meta.url)).href &&
+      process.argv[1] !== undefined &&
+      pathToFileURL(process.argv[1]).href === import.meta.url
+  } catch {
+    return false
+  }
+})()
+
+if (isDirectInvocation) {
   void main()
 }

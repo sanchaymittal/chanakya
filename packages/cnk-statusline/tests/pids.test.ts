@@ -36,14 +36,38 @@ describe('listLiveSubagents', () => {
     expect(listLiveSubagents(() => true)).toEqual([])
   })
 
+  const UUID_A = '11111111-1111-4111-8111-111111111111'
+  const UUID_B = '22222222-2222-4222-8222-222222222222'
+  const UUID_C = '33333333-3333-4333-8333-333333333333'
+
   it('reads rows and applies liveness predicate', () => {
     seed([
-      { id: 'a', pid: 100, adapter: 'claude-code', ts: 1000 },
-      { id: 'b', pid: 200, adapter: 'codex', ts: 2000 },
-      { id: 'c', pid: 300, adapter: 'gemini', ts: 3000 },
+      { id: UUID_A, pid: 100, adapter: 'claude-code', ts: 1000 },
+      { id: UUID_B, pid: 200, adapter: 'codex', ts: 2000 },
+      { id: UUID_C, pid: 300, adapter: 'gemini', ts: 3000 },
     ])
     const live = listLiveSubagents((pid) => pid !== 200)
-    expect(live.map((r) => r.subagentId).sort()).toEqual(['a', 'c'])
+    expect(live.map((r) => r.subagentId).sort()).toEqual([UUID_A, UUID_C])
+  })
+
+  it('filters rows with malformed (non-UUID) subagent_id', () => {
+    seed([
+      { id: UUID_A, pid: 100, adapter: 'codex', ts: 1000 },
+      { id: '../../etc/passwd', pid: 200, adapter: 'codex', ts: 2000 },
+      { id: 'abc', pid: 300, adapter: 'codex', ts: 3000 },
+    ])
+    const live = listLiveSubagents(() => true)
+    expect(live.map((r) => r.subagentId)).toEqual([UUID_A])
+  })
+
+  it('returns rows in started_at ASC order', () => {
+    seed([
+      { id: UUID_C, pid: 300, adapter: 'gemini', ts: 3000 },
+      { id: UUID_A, pid: 100, adapter: 'claude-code', ts: 1000 },
+      { id: UUID_B, pid: 200, adapter: 'codex', ts: 2000 },
+    ])
+    const live = listLiveSubagents(() => true)
+    expect(live.map((r) => r.subagentId)).toEqual([UUID_A, UUID_B, UUID_C])
   })
 
   it('returns [] on malformed db (graceful)', () => {

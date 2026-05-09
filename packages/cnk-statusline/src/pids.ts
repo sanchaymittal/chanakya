@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { existsSync } from 'node:fs'
-import { dbPath } from './paths.js'
+import { dbPath, isValidSubagentId } from './paths.js'
 import type { SubagentPid } from './types.js'
 
 export function listLiveSubagents(isAlive: (pid: number) => boolean): SubagentPid[] {
@@ -15,10 +15,10 @@ export function listLiveSubagents(isAlive: (pid: number) => boolean): SubagentPi
   try {
     const rows = db
       .prepare(
-        'SELECT subagent_id as subagentId, pid, adapter, started_at as startedAt FROM subagent_pids',
+        'SELECT subagent_id as subagentId, pid, adapter, started_at as startedAt FROM subagent_pids ORDER BY started_at ASC',
       )
       .all() as SubagentPid[]
-    return rows.filter((r) => isAlive(r.pid))
+    return rows.filter((r) => isValidSubagentId(r.subagentId) && isAlive(r.pid))
   } catch {
     return []
   } finally {

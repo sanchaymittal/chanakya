@@ -190,8 +190,10 @@ scripts in the chain are unaffected.
 ### Error state
 
 Any internal error (DB lock, malformed JSONL, etc.): print a one-char
-hint and exit 0 — never throw to CC. Recommended hint: `⏺ cnk?`. Logging
-to `~/.cnk/cnk-statusline.log` (truncated 1 MB) for debugging.
+hint and exit 0 — never throw to CC. Recommended hint: `⏺ cnk?`. No
+side-channel log file in v1 (statusline must remain a zero-dependency,
+zero-side-effect read path); diagnose by running the binary manually
+with `echo '<json>' | cnk-statusline` and reading stderr.
 
 ### Color / ANSI
 
