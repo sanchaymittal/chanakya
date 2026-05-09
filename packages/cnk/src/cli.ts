@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { runDispatchCli } from './cli/dispatch.js'
+import { runRunCli } from './cli/run.js'
 import { runCancelCli } from './cli/cancel.js'
 import { runSubCli } from './cli/sub.js'
 import { runRotateCli } from './cli/rotate.js'
@@ -14,6 +15,7 @@ const cmd = process.argv[2]
 const rest = process.argv.slice(3)
 
 const route: Record<string, (a: string[]) => Promise<number>> = {
+  run: runRunCli,
   dispatch: runDispatchCli,
   cancel: runCancelCli,
   sub: runSubCli,
@@ -30,7 +32,7 @@ const route: Record<string, (a: string[]) => Promise<number>> = {
 
 const fn = route[cmd ?? '']
 if (!fn) {
-  process.stderr.write('usage: cnk <dispatch|cancel|sub|rotate|tail|status|usage|daemon|serve> ...\n')
+  process.stderr.write('usage: cnk <run|dispatch|cancel|sub|rotate|tail|status|usage|daemon|serve> ...\n')
   process.exit(1)
 }
 fn(rest).then((code) => process.exit(code)).catch((err) => {

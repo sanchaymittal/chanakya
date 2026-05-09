@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- `cnk run` — sync subcommand modeled on `gh pr view`. Blocks until terminal CE envelope via OS-level push (`fs.watch` → kqueue/inotify, no polling, ~zero CPU/tokens during subagent run); prints to stdout; exits with status code derived from `data.terminal` (0 done, 1 error, 124 timeout, 130 cancelled, 2 invalid). Internally manages a `notify-file` in `$TMPDIR` — caller never sees the temp path. `--timeout <ms>` opt-in (no default; cancel via SIGINT or wrap in shell `timeout(1)`). `--format json|summary|text` selects output shape; harness callers should prefer `--format summary` for ~5-50 tok stdout vs ~500-tok JSON envelope. Replaces the previous multi-step `cnk dispatch ... --notify-exec ... && until [ -s $OUT ]; cat $OUT` recipe with one command.
+
 ### Changed
 
 - `cnk dispatch` now requires non-empty `notify[]` — zero-token-burn architecturally enforced; dropped dead `fifo`/`http` `NotifyTarget` kinds.

@@ -33,22 +33,48 @@ npm test
 
 ## Quickstart — CLI (recommended)
 
-The CLI is the primary surface. Notify is the default integration pattern:
-the parent registers a callback (file or exec), dispatches, and the daemon
-pushes a terminal CE envelope when the subagent finishes. No polling.
+The CLI is the primary surface. `cnk run` is sync — block until terminal,
+print the CE envelope on stdout, exit with a status code derived from the
+terminal kind. Modeled on `gh pr view`: one command, no temp-file plumbing
+exposed to the caller.
 
 ```bash
-# Fire and forget. Daemon spawns handler with CE envelope on stdin (true push).
-# Single-command shell recipe via --notify-exec-args (JSON array):
+# Single-command sync — blocks until done, prints CE envelope JSON, exit 0
+cnk run --agent claude-code 'print Hello, World! and exit'
+
+# Just the summary string (data.summary)
+cnk run --agent claude-code --format summary 'print Hello, World!'
+
+# Summary + trailing newline
+cnk run --agent claude-code --format text 'print Hello, World!'
+```
+
+Exit codes: `0` done, `1` error, `124` timeout, `130` cancelled (SIGINT),
+`2` invalid input.
+
+`cnk run` blocks via OS-level push (`fs.watch` → kqueue/inotify) — no
+polling, ~zero CPU and zero tokens during the subagent run. `--timeout <ms>`
+is opt-in (no default — wait forever). Cancel via SIGINT or wrap in shell
+`timeout(1)` if a hard bound is needed.
+
+**For AI orchestrator / harness callers**: prefer `--format summary` — the
+exit code carries the terminal kind, and stdout becomes a short string
+(typically ~5-50 tokens) instead of the full ~500-token CE envelope. The
+default `--format json` is for human/scripting use where you want the full
+envelope.
+
+For async / fan-out use `cnk dispatch` (returns `{subagentId}` immediately,
+caller registers a notify target):
+
+```bash
+# Push-on-terminal via exec (true push, CE envelope on stdin)
 OUT=$(mktemp -t cnk-out.jsonl)
 cnk dispatch \
-  --intent 'print Hello, World! and exit' \
+  --intent 'long-running task' \
   --agent claude-code \
-  --model claude-sonnet-4-6 \
   --notify-exec /bin/sh \
   --notify-exec-args "[\"-c\",\"cat >> $OUT\"]"
 # → {"subagentId":"<uuid>"}
-# Then: until [ -s "$OUT" ]; do sleep 1; done; cat "$OUT"
 ```
 
 `--notify-exec <cmd>` runs `cmd` directly (no shell). Pass `--notify-exec-args
