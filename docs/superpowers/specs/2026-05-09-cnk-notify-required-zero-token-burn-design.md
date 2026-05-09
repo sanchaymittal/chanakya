@@ -67,7 +67,7 @@ for (const k of Object.keys(args)) {
   if (!k.startsWith('_')) cleaned[k] = args[k]
 }
 if (!Array.isArray(cleaned.notify) || cleaned.notify.length === 0) {
-  throw new Error('notify[] required: pass at least one NotifyTarget — orchestrators MUST use push delivery (file or exec); see docs/superpowers/specs/2026-05-09-cnk-notify-required-zero-token-burn-design.md')
+  throw new Error('notify[] required: pass at least one NotifyTarget {kind:"file",path} | {kind:"exec",cmd} — orchestrators MUST use push delivery (zero-token-burn architecture).')
 }
 return cleaned as unknown as DispatchInput
 ```

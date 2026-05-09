@@ -50,7 +50,7 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
   // not a polling loop burning model tokens.
   if (!Array.isArray(cleaned.notify) || cleaned.notify.length === 0) {
     throw new Error(
-      'notify[] required: pass at least one NotifyTarget — orchestrators MUST use push delivery (file or exec); see docs/superpowers/specs/2026-05-09-cnk-notify-required-zero-token-burn-design.md',
+      'notify[] required: pass at least one NotifyTarget {kind:"file",path} | {kind:"exec",cmd} — orchestrators MUST use push delivery (zero-token-burn architecture).',
     )
   }
   return cleaned as unknown as DispatchInput
