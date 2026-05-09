@@ -289,3 +289,96 @@ describe('CodexAgentAdapter — D13: idempotency guard', () => {
     expect(sessionLevelUsages.length).toBe(0)
   })
 })
+
+// ---------------------------------------------------------------------------
+// Summary capture: synthesized `done` must carry the last agent_message text,
+// not an empty string. Without this, terminal envelope `data.summary` is '' and
+// orchestrator callers using `cnk run --format summary` get no answer.
+// ---------------------------------------------------------------------------
+
+describe('CodexAgentAdapter — summary capture from agent_message', () => {
+  it('synthesized done.summary equals the last agent_message text', async () => {
+    const adapter = new CodexAgentAdapter()
+    adapter._loadCodex = async () => makeFakeSdk([
+      { type: 'thread.started', thread_id: 'ses_sum' },
+      { type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'first message' } },
+      { type: 'item.completed', item: { id: 'm2', type: 'agent_message', text: 'final answer' } },
+      {
+        type: 'turn.completed',
+        usage: { input_tokens: 10, output_tokens: 5, cached_input_tokens: 0, reasoning_output_tokens: 0 },
+      },
+    ]) as any
+
+    const events = await collectEvents(adapter)
+    const done = events.find(e => e.type === 'done') as Extract<AgentEvent, { type: 'done' }> | undefined
+    expect(done).toBeDefined()
+    expect(done!.summary).toBe('final answer')
+  })
+
+  it('session usage event echoes args.model when caller passed --model', async () => {
+    const adapter = new CodexAgentAdapter()
+    adapter._loadCodex = async () => makeFakeSdk([
+      { type: 'thread.started', thread_id: 'ses_model_passed' },
+      { type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'ok' } },
+      {
+        type: 'turn.completed',
+        usage: { input_tokens: 10, output_tokens: 2, cached_input_tokens: 0, reasoning_output_tokens: 0 },
+      },
+    ]) as any
+
+    const events: AgentEvent[] = []
+    for await (const e of adapter.start({ intent: 'hi', cwd: '/tmp', model: 'gpt-5' })) {
+      events.push(e)
+      if (e.type === 'done' || e.type === 'error') break
+    }
+
+    const sessionUsage = (events.filter(e => e.type === 'usage') as Extract<AgentEvent, { type: 'usage' }>[])
+      .find(u => u.sessionLevel === true)
+    expect(sessionUsage).toBeDefined()
+    expect(sessionUsage!.model).toBe('gpt-5')
+  })
+
+  it('session usage event falls back to default model string when args.model unset (non-null)', async () => {
+    const adapter = new CodexAgentAdapter()
+    adapter._loadCodex = async () => makeFakeSdk([
+      { type: 'thread.started', thread_id: 'ses_model_default' },
+      { type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'ok' } },
+      {
+        type: 'turn.completed',
+        usage: { input_tokens: 10, output_tokens: 2, cached_input_tokens: 0, reasoning_output_tokens: 0 },
+      },
+    ]) as any
+
+    const events: AgentEvent[] = []
+    for await (const e of adapter.start({ intent: 'hi', cwd: '/tmp' })) {
+      events.push(e)
+      if (e.type === 'done' || e.type === 'error') break
+    }
+
+    const sessionUsage = (events.filter(e => e.type === 'usage') as Extract<AgentEvent, { type: 'usage' }>[])
+      .find(u => u.sessionLevel === true)
+    expect(sessionUsage).toBeDefined()
+    // Codex SDK does not expose effective model (see docs/notes — SessionConfiguredEvent
+    // strips it at JSONL boundary). Adapter echoes args.model || first DEFAULT_MODELS
+    // so the field is never null.
+    expect(sessionUsage!.model).toBeTruthy()
+    expect(typeof sessionUsage!.model).toBe('string')
+  })
+
+  it('synthesized done.summary is empty when no agent_message arrived', async () => {
+    const adapter = new CodexAgentAdapter()
+    adapter._loadCodex = async () => makeFakeSdk([
+      { type: 'thread.started', thread_id: 'ses_sum_empty' },
+      { type: 'item.completed', item: { id: 'r1', type: 'reasoning', text: 'thinking only' } },
+      {
+        type: 'turn.completed',
+        usage: { input_tokens: 10, output_tokens: 5, cached_input_tokens: 0, reasoning_output_tokens: 5 },
+      },
+    ]) as any
+
+    const events = await collectEvents(adapter)
+    const done = events.find(e => e.type === 'done') as Extract<AgentEvent, { type: 'done' }> | undefined
+    expect(done).toBeDefined()
+    expect(done!.summary).toBe('')
+  })
+})

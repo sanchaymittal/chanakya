@@ -32,6 +32,11 @@ import type {
 } from '@sanchaymittal/antigravity-cli/src/mcp/client'
 import type { discoverSidecar as DiscoverSidecarFn } from '@sanchaymittal/antigravity-cli/src/sidecar/discovery'
 
+// AG agent.js hardcodes MAX_TURNS = 50 — duplicated here so the adapter can
+// distinguish "real max-turns" (turns >= this) from "answered without
+// task_complete" (turns < this) when AG returns done:false. Bump if AG bumps.
+const MAX_TURNS_AG = 50
+
 // Static model list — mirrors MODEL_MAP primary (non-hidden) keys from
 // @sanchaymittal/antigravity-cli/src/models.js. Update if models.js changes.
 const DEFAULT_MODEL_KEY = 'antigravity-gemini-3-flash'
@@ -178,9 +183,19 @@ export class AntigravityAgentAdapter implements AgentAdapter {
     const pending: AgentEvent[] = []
     let notify: (() => void) | null = null
     let terminated = false
+    // Capture the model's last message so the terminal `done` envelope can
+    // carry it as summary. AG's runAgent returns done:false whenever
+    // task_complete wasn't called (agent.js:60-62 — model answers without
+    // tool call → break → return done:false). Mis-labeling every such case
+    // "max turns reached" hides the actual answer; real max-turns =
+    // acc.turns >= MAX_TURNS_AG (50, hardcoded in AG agent.js:7).
+    let lastMessage = ''
 
     function push(e: AgentEvent): void {
       if (terminated) return
+      if (e.type === 'message' && typeof e.text === 'string' && e.text) {
+        lastMessage = e.text
+      }
       pending.push(e)
       const n = notify
       notify = null
@@ -262,7 +277,24 @@ export class AntigravityAgentAdapter implements AgentAdapter {
     )
       .then(({ done }) => {
         pushUsageEvent()
-        push({ type: 'done', summary: done ? '' : 'max turns reached' })
+        // AG's runAgent returns done:true ONLY when task_complete was called.
+        // done:false covers two distinct states:
+        //   (a) acc.turns >= MAX_TURNS_AG → truly out of turns
+        //   (b) acc.turns <  MAX_TURNS_AG → model answered cleanly without
+        //       calling task_complete (agent.js:60-62 break path)
+        // Use lastMessage as summary whenever the model produced output;
+        // reserve "max turns reached" for state (a).
+        const acc = readAccumulator(ctx)
+        const turns = acc?.turns ?? 0
+        let summary: string
+        if (done) {
+          summary = lastMessage
+        } else if (turns >= MAX_TURNS_AG) {
+          summary = 'max turns reached'
+        } else {
+          summary = lastMessage
+        }
+        push({ type: 'done', summary })
       })
       .catch((err: unknown) => {
         pushUsageEvent()
