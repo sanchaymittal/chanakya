@@ -20,7 +20,7 @@ function setupHome(): { home: string; sock: string; restore: () => void } {
 }
 
 describe('cnk dispatch CLI fields', () => {
-  it('exits 1 with required-notify error when neither --notify-file nor --notify-exec passed', async () => {
+  it('exits 1 with required-notify error when neither --notify-exec nor --notify-file passed', async () => {
     const { sock, restore } = setupHome()
     const stop = await startRpcServer(sock, {
       dispatch: async (_p) => ({ subagentId: 'X' }),
@@ -37,7 +37,7 @@ describe('cnk dispatch CLI fields', () => {
         { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
       )
       expect(code).toBe(1)
-      expect(stderrLines.join('')).toMatch(/--notify-file.*or.*--notify-exec.*required/i)
+      expect(stderrLines.join('')).toMatch(/--notify-exec.*or.*--notify-file.*required/i)
     } finally {
       process.stderr.write = orig
       await stop()

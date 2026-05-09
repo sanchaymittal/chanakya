@@ -50,7 +50,7 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
   // not a polling loop burning model tokens.
   if (!Array.isArray(cleaned.notify) || cleaned.notify.length === 0) {
     throw new Error(
-      'notify[] required: pass at least one NotifyTarget {kind:"file",path} | {kind:"exec",cmd} — orchestrators MUST use push delivery (zero-token-burn architecture).',
+      'notify[] required: pass at least one NotifyTarget {kind:"exec",cmd} | {kind:"file",path} — orchestrators MUST use push delivery (zero-token-burn architecture). Prefer exec for true push.',
     )
   }
   return cleaned as unknown as DispatchInput
@@ -100,15 +100,15 @@ export const TOOL_DEFS = [
           minItems: 1,
           description:
             'Per-dispatch transient subscriptions (oneShot, filtered to terminal events of this subagent). Required: at least one entry. ' +
-            'Each entry is a NotifyTarget: ' +
-            '`{kind:"file", path:"/abs/inbox.ndjson"}` (append CE envelope) | ' +
-            '`{kind:"exec", cmd:"/abs/hook", args?:string[], env?:Record<string,string>}` (spawn cmd with envelope on stdin). ' +
+            'Each entry is a NotifyTarget. Prefer exec (true push). ' +
+            '`{kind:"exec", cmd:"/abs/hook", args?:string[], env?:Record<string,string>}` (spawn cmd with envelope on stdin) | ' +
+            '`{kind:"file", path:"/abs/inbox.ndjson"}` (append CE envelope; consumer poll-detects). ' +
             'cmd must be absolute or PATH-resolvable; relative paths and `..` are rejected.',
           items: {
             type: 'object',
             oneOf: [
-              { properties: { kind: { const: 'file' }, path: { type: 'string' } }, required: ['kind', 'path'] },
               { properties: { kind: { const: 'exec' }, cmd: { type: 'string' }, args: { type: 'array', items: { type: 'string' } }, env: { type: 'object' } }, required: ['kind', 'cmd'] },
+              { properties: { kind: { const: 'file' }, path: { type: 'string' } }, required: ['kind', 'path'] },
             ],
           },
         },

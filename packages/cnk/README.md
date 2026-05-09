@@ -38,17 +38,19 @@ the parent registers a callback (file or exec), dispatches, and the daemon
 pushes a terminal CE envelope when the subagent finishes. No polling.
 
 ```bash
-# Fire and forget. Daemon writes terminal CE to inbox/done.json on completion.
+# Fire and forget. Daemon spawns handler with CE envelope on stdin (true push).
 cnk dispatch \
   --intent 'print Hello, World! and exit' \
   --agent claude-code \
   --model claude-sonnet-4-6 \
-  --notify-file /tmp/cnk-inbox/done.json
+  --notify-exec /abs/handler.sh
 # → {"subagentId":"<uuid>"}
 ```
 
-`--notify-exec <cmd>` is the other shape: the daemon `spawn`s `cmd` with the
-CE envelope on argv when the subagent reaches a terminal event.
+`--notify-file <path>` is the other shape: the daemon appends the CE envelope
+to `<path>` (NDJSON) on terminal — consumer poll-detects (`until [ -s ]; cat`).
+Prefer exec for true push (process wakes on the event); use file for ad-hoc
+shell where spinning up a handler script isn't worth it.
 
 To stream events instead of (or in addition to) notify:
 
