@@ -31,6 +31,8 @@ interface MockDaemonOpts {
   envelope: object
   /** delay before writing notify-file (simulates worker latency) */
   writeDelayMs?: number
+  /** captures cancel RPC calls observed by the mock daemon */
+  cancelCalls?: Array<{ subagentId: string }>
 }
 
 async function withMockDaemon<T>(opts: MockDaemonOpts, fn: (sock: string) => Promise<T>): Promise<T> {
@@ -50,6 +52,11 @@ async function withMockDaemon<T>(opts: MockDaemonOpts, fn: (sock: string) => Pro
         }, opts.writeDelayMs ?? 10)
       }
       return { subagentId: 'test-sub', terminalReached: false }
+    },
+    cancel: async (p) => {
+      const id = (p as { subagentId: string }).subagentId
+      if (opts.cancelCalls) opts.cancelCalls.push({ subagentId: id })
+      return { ok: true }
     },
   })
   try {
@@ -124,6 +131,21 @@ describe('cnk run CLI', () => {
       const printed = JSON.parse(out.join('').trim())
       expect(printed.data.terminal).toBe('timeout')
     })
+  })
+
+  it('--timeout fires cancel RPC against daemon (no orphan worker)', async () => {
+    const cancelCalls: Array<{ subagentId: string }> = []
+    await withMockDaemon({ envelope: SAMPLE_DONE_ENVELOPE, writeDelayMs: 60_000, cancelCalls }, async () => {
+      const code = await runRunCli(
+        ['--agent', 'mock', '--timeout', '200', 'will time out'],
+        { expectedVersion: 'test', writeOut: () => {}, writeErr: () => {}, spawnFn: async () => {} },
+      )
+      expect(code).toBe(124)
+      // give the fire-and-forget cancel call a moment to land before the test
+      // tears down the mock daemon
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    expect(cancelCalls).toEqual([{ subagentId: 'test-sub' }])
   })
 
   it('rejects missing --agent', async () => {

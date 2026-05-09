@@ -10,9 +10,10 @@
  * the OS level for the full subagent run, burning ~zero CPU and zero
  * tokens until the daemon writes the file.
  *
- * `--timeout` is opt-in (no default). Without it, `cnk run` blocks
- * forever — the orch can SIGINT to cancel, or wrap in `timeout(1)` for
- * shell-level bounding. Default-no-timeout matches the zero-cost stance.
+ * Cancellation contract: SIGINT / SIGTERM and `--timeout` expiry both
+ * issue a `cancel` RPC to the daemon before exiting, so the dispatched
+ * subagent stops running rather than orphaning. `--timeout` is opt-in
+ * (no default — wait forever).
  *
  * Exit codes: 0 done, 1 error, 124 timeout, 130 cancelled (SIGINT),
  * 2 invalid input or unknown terminal.
@@ -65,6 +66,7 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
       '\n' +
       'Sync wrapper around dispatch — blocks until terminal, prints CE envelope on stdout.\n' +
       'OS-level push wake (fs.watch); no polling, ~zero CPU/tokens during subagent run.\n' +
+      'SIGINT and --timeout cancel the daemon-side subagent (no orphan workers).\n' +
       'Without --timeout, blocks forever (SIGINT to abort or wrap in shell `timeout`).\n' +
       'Exit 0 done; 1 error; 124 timeout; 130 cancelled; 2 invalid input.\n' +
       '\n' +
@@ -97,8 +99,6 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
   const cleanup = (): void => {
     try { rmSync(tempDir, { recursive: true, force: true }) } catch { /* best-effort */ }
   }
-  process.once('SIGINT', () => { cleanup(); process.exit(130) })
-  process.once('SIGTERM', () => { cleanup(); process.exit(143) })
 
   const payload: Record<string, unknown> = {
     intent,
@@ -118,22 +118,43 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
     }
   }
 
+  let subagentId: string | null = null
+  let client: UdsClient | null = null
+  // Signal handlers may fire any time after install. Use mutable subagentId
+  // closure so they can pick up the id once dispatch returns. Window from
+  // mkdtempSync to dispatch return (~50-200ms) is bounded — Ctrl-C in that
+  // window only cleanups the tempdir; daemon-side cancel is skipped because
+  // there's no id to cancel against (cost: one orphan worker, runs to
+  // natural terminal). Acceptable trade vs. installing handlers later
+  // (race where dispatch returns and Ctrl-C fires before handler is on).
+  const installSignalHandlers = (): void => {
+    const handler = (exitCode: number) => async (): Promise<void> => {
+      const id = subagentId
+      if (id && client !== null) {
+        try { await client.call('cancel', { subagentId: id }) } catch { /* daemon already terminal or unreachable */ }
+      }
+      cleanup()
+      process.exit(exitCode)
+    }
+    process.once('SIGINT', () => { void handler(130)() })
+    process.once('SIGTERM', () => { void handler(143)() })
+  }
+  installSignalHandlers()
+
   let envelopeStr: string
   try {
     await ensureDaemonRunning({ spawnFn: opts.spawnFn ?? defaultSpawn, expectedVersion: expected })
-    const client = new UdsClient(sockPath())
-    let subagentId = ''
-    try {
-      const dispatchResult = await client.call<{ subagentId: string }>('dispatch', payload)
-      subagentId = dispatchResult.subagentId
-    } finally {
-      await client.close()
-    }
-    envelopeStr = await waitForTerminal(notifyPath, timeoutMs, subagentId)
+    client = new UdsClient(sockPath())
+    const dispatchResult = await client.call<{ subagentId: string }>('dispatch', payload)
+    subagentId = dispatchResult.subagentId
+    envelopeStr = await waitForTerminal(notifyPath, timeoutMs, subagentId, client)
   } catch (err) {
+    if (client) { try { await client.close() } catch { /* ignore */ } }
     cleanup()
     writeErr(`cnk run failed: ${err instanceof Error ? err.message : String(err)}\n`)
     return 1
+  } finally {
+    if (client) { try { await client.close() } catch { /* ignore */ } }
   }
 
   cleanup()
@@ -162,18 +183,25 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
 
 /**
  * Wait for the daemon to write the CE envelope to `notifyPath`. Push wake
- * via `fs.watch` on the parent dir — no polling. Race-safe initial check
- * before installing the watcher (file may already exist on extremely fast
- * adapters or in tests).
+ * via `fs.watch` on the parent dir — no polling.
  *
- * If `timeoutMs` is undefined, blocks forever (cancel via SIGINT). If set,
- * synthesizes a timeout CE envelope on expiry so the caller still gets
- * parseable JSON.
+ * Order is critical: install the watcher BEFORE the initial existence check
+ * so the daemon cannot write the file in a gap between read-and-watch and
+ * leave us blocked forever. After install, run a single `tryRead()` to
+ * cover the "daemon got there first" case (file already had data when we
+ * started).
+ *
+ * If `timeoutMs` is set, on expiry: send `cancel` RPC to daemon (so the
+ * subagent stops running rather than orphaning), then resolve with a
+ * synthetic timeout envelope. The watcher's `resolved` guard ensures the
+ * synthetic envelope wins over any later cancel-error envelope the daemon
+ * writes in response.
  */
 async function waitForTerminal(
   notifyPath: string,
   timeoutMs: number | undefined,
   subagentId: string,
+  client: UdsClient,
 ): Promise<string> {
   const dir = dirname(notifyPath)
   const filename = basename(notifyPath)
@@ -188,11 +216,9 @@ async function waitForTerminal(
     }
   }
 
-  const initial = await tryRead()
-  if (initial !== null) return initial
-
   return new Promise<string>((resolve) => {
     let resolved = false
+    let timer: NodeJS.Timeout | undefined
     const finish = (val: string): void => {
       if (resolved) return
       resolved = true
@@ -201,19 +227,26 @@ async function waitForTerminal(
       resolve(val)
     }
 
+    // Install watcher FIRST so events between now and the initial tryRead
+    // below cannot be lost. Watcher fires on file create + each write; if
+    // file is still empty (write not flushed), ignore and wait for next event.
     const watcher = watch(dir, (_event, name) => {
       if (name !== filename) return
-      // Watcher fires on file create + each write. Read; if file is still
-      // empty (write not yet flushed), ignore and wait for next event.
       void (async () => {
         const data = await tryRead()
         if (data !== null) finish(data)
       })()
     })
 
-    let timer: NodeJS.Timeout | undefined
     if (timeoutMs !== undefined) {
       timer = setTimeout(() => {
+        // Send cancel RPC to daemon so the subagent stops running. Do not
+        // await — fire-and-forget is fine because daemon's cancel handler is
+        // synchronous (writes terminal error + aborts AbortController). The
+        // synthetic timeout envelope below resolves the caller; any
+        // cancel-error envelope the daemon later writes is dropped by the
+        // `resolved` guard.
+        client.call('cancel', { subagentId }).catch(() => { /* daemon already terminal or unreachable */ })
         finish(JSON.stringify({
           specversion: '1.0',
           type: 'dev.cnk.subagent.terminal.v1',
@@ -222,6 +255,13 @@ async function waitForTerminal(
         }))
       }, timeoutMs)
     }
+
+    // Single race-closing read AFTER watcher is installed. Covers the case
+    // where the daemon wrote the file before we got here.
+    void (async () => {
+      const data = await tryRead()
+      if (data !== null) finish(data)
+    })()
   })
 }
 
