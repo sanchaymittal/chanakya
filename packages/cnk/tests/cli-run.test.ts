@@ -1,0 +1,189 @@
+import { describe, it, expect } from 'vitest'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import fs from 'node:fs'
+import { startRpcServer } from '../src/rpc/server.js'
+import { runRunCli } from '../src/cli/run.js'
+
+const SAMPLE_DONE_ENVELOPE = {
+  specversion: '1.0',
+  id: '01TESTULID',
+  source: 'cnk://localhost/runtime/cnk/subagent/test-sub',
+  type: 'dev.cnk.subagent.terminal.v1',
+  subject: 'test-sub',
+  time: '2026-05-10T00:00:00Z',
+  datacontenttype: 'application/json',
+  protocolversion: '1',
+  runtime: 'cnk',
+  agent: 'mock',
+  sequence: '1',
+  data: {
+    terminal: 'done',
+    summary: 'hello world',
+    tokenUsage: { inputTokens: 1, outputTokens: 2, cacheReadTokens: 0, cacheCreate5m: 0, cacheCreate1h: 0 },
+    wallMs: 50,
+  },
+}
+
+const SAMPLE_ERROR_ENVELOPE = { ...SAMPLE_DONE_ENVELOPE, data: { ...SAMPLE_DONE_ENVELOPE.data, terminal: 'error', summary: 'boom' } }
+
+interface MockDaemonOpts {
+  envelope: object
+  /** delay before writing notify-file (simulates worker latency) */
+  writeDelayMs?: number
+}
+
+async function withMockDaemon<T>(opts: MockDaemonOpts, fn: (sock: string) => Promise<T>): Promise<T> {
+  const home = path.join(tmpdir(), `cnk-run-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  fs.mkdirSync(home, { recursive: true })
+  const prev = process.env.CNK_HOME
+  process.env.CNK_HOME = home
+  const sock = path.join(home, 'cnkd.sock')
+  fs.writeFileSync(path.join(home, 'cnkd.json'), JSON.stringify({ pid: process.pid, version: 'test', sockPath: sock, startedAt: 0 }))
+  const stop = await startRpcServer(sock, {
+    dispatch: async (p) => {
+      const notifyTargets = (p as { notify?: Array<{ kind: string; path: string }> }).notify ?? []
+      const fileTarget = notifyTargets.find(t => t.kind === 'file')
+      if (fileTarget) {
+        setTimeout(() => {
+          try { fs.writeFileSync(fileTarget.path, JSON.stringify(opts.envelope) + '\n') } catch { /* ignore */ }
+        }, opts.writeDelayMs ?? 10)
+      }
+      return { subagentId: 'test-sub', terminalReached: false }
+    },
+  })
+  try {
+    return await fn(sock)
+  } finally {
+    await stop()
+    fs.rmSync(home, { recursive: true, force: true })
+    if (prev) process.env.CNK_HOME = prev
+    else delete process.env.CNK_HOME
+  }
+}
+
+describe('cnk run CLI', () => {
+  it('blocks until terminal CE and prints full envelope (default --format json)', async () => {
+    await withMockDaemon({ envelope: SAMPLE_DONE_ENVELOPE }, async () => {
+      const out: string[] = []
+      const code = await runRunCli(
+        ['--agent', 'mock', 'hello world'],
+        { expectedVersion: 'test', writeOut: (s) => out.push(s), writeErr: () => {}, spawnFn: async () => {} },
+      )
+      expect(code).toBe(0)
+      const printed = JSON.parse(out.join('').trim())
+      expect(printed.data.terminal).toBe('done')
+      expect(printed.data.summary).toBe('hello world')
+      expect(printed.subject).toBe('test-sub')
+    })
+  })
+
+  it('--format summary prints only data.summary, no envelope', async () => {
+    await withMockDaemon({ envelope: SAMPLE_DONE_ENVELOPE }, async () => {
+      const out: string[] = []
+      const code = await runRunCli(
+        ['--agent', 'mock', '--format', 'summary', 'hi'],
+        { expectedVersion: 'test', writeOut: (s) => out.push(s), writeErr: () => {}, spawnFn: async () => {} },
+      )
+      expect(code).toBe(0)
+      expect(out.join('')).toBe('hello world')
+    })
+  })
+
+  it('--format text prints summary + trailing newline', async () => {
+    await withMockDaemon({ envelope: SAMPLE_DONE_ENVELOPE }, async () => {
+      const out: string[] = []
+      const code = await runRunCli(
+        ['--agent', 'mock', '--format', 'text', 'hi'],
+        { expectedVersion: 'test', writeOut: (s) => out.push(s), writeErr: () => {}, spawnFn: async () => {} },
+      )
+      expect(code).toBe(0)
+      expect(out.join('')).toBe('hello world\n')
+    })
+  })
+
+  it('exit 1 on terminal=error', async () => {
+    await withMockDaemon({ envelope: SAMPLE_ERROR_ENVELOPE }, async () => {
+      const code = await runRunCli(
+        ['--agent', 'mock', 'fail this'],
+        { expectedVersion: 'test', writeOut: () => {}, writeErr: () => {}, spawnFn: async () => {} },
+      )
+      expect(code).toBe(1)
+    })
+  })
+
+  it('exit 124 + synthetic timeout envelope when notify file never written', async () => {
+    await withMockDaemon({ envelope: SAMPLE_DONE_ENVELOPE, writeDelayMs: 60_000 }, async () => {
+      const out: string[] = []
+      const err: string[] = []
+      const code = await runRunCli(
+        ['--agent', 'mock', '--timeout', '300', 'never finishes'],
+        { expectedVersion: 'test', writeOut: (s) => out.push(s), writeErr: (s) => err.push(s), spawnFn: async () => {} },
+      )
+      expect(code).toBe(124)
+      const printed = JSON.parse(out.join('').trim())
+      expect(printed.data.terminal).toBe('timeout')
+    })
+  })
+
+  it('rejects missing --agent', async () => {
+    const err: string[] = []
+    const code = await runRunCli(
+      ['hello'],
+      { expectedVersion: 'test', writeOut: () => {}, writeErr: (s) => err.push(s), spawnFn: async () => {} },
+    )
+    expect(code).toBe(2)
+    expect(err.join('')).toContain('usage: cnk run')
+  })
+
+  it('rejects missing intent (positional and --intent both empty)', async () => {
+    const err: string[] = []
+    const code = await runRunCli(
+      ['--agent', 'mock'],
+      { expectedVersion: 'test', writeOut: () => {}, writeErr: (s) => err.push(s), spawnFn: async () => {} },
+    )
+    expect(code).toBe(2)
+    expect(err.join('')).toContain('usage: cnk run')
+  })
+
+  it('rejects invalid --format', async () => {
+    const err: string[] = []
+    const code = await runRunCli(
+      ['--agent', 'mock', '--format', 'xml', 'hi'],
+      { expectedVersion: 'test', writeOut: () => {}, writeErr: (s) => err.push(s), spawnFn: async () => {} },
+    )
+    expect(code).toBe(2)
+    expect(err.join('')).toContain('invalid --format')
+  })
+
+  it('rejects invalid --timeout (non-numeric)', async () => {
+    const err: string[] = []
+    const code = await runRunCli(
+      ['--agent', 'mock', '--timeout', 'forever', 'hi'],
+      { expectedVersion: 'test', writeOut: () => {}, writeErr: (s) => err.push(s), spawnFn: async () => {} },
+    )
+    expect(code).toBe(2)
+    expect(err.join('')).toContain('invalid --timeout')
+  })
+
+  it('rejects invalid --parent-context-json', async () => {
+    const err: string[] = []
+    const code = await runRunCli(
+      ['--agent', 'mock', '--parent-context-json', '{not-json', 'hi'],
+      { expectedVersion: 'test', writeOut: () => {}, writeErr: (s) => err.push(s), spawnFn: async () => {} },
+    )
+    expect(code).toBe(2)
+    expect(err.join('')).toContain('invalid --parent-context-json')
+  })
+
+  it('--intent flag overrides positional', async () => {
+    await withMockDaemon({ envelope: SAMPLE_DONE_ENVELOPE }, async () => {
+      const out: string[] = []
+      const code = await runRunCli(
+        ['--agent', 'mock', '--intent', 'flag-wins', 'positional-loses'],
+        { expectedVersion: 'test', writeOut: (s) => out.push(s), writeErr: () => {}, spawnFn: async () => {} },
+      )
+      expect(code).toBe(0)
+    })
+  })
+})
