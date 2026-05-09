@@ -76,5 +76,12 @@ describeIfLive('tier-2 live antigravity smoke', () => {
     expect(existsSync(outputFile)).toBe(true)
     const content = readFileSync(outputFile, 'utf8')
     expect(content).toMatch(/hello cnk-ag/)
+
+    // Assert notify-file CE delivery end-to-end
+    const notifyPath = join(tmpHome, 'cnk-test-ag-smoke.json')
+    expect(existsSync(notifyPath), 'notify-file must be populated with terminal CE').toBe(true)
+    const ce = JSON.parse(readFileSync(notifyPath, 'utf8').trim())
+    expect(ce.type).toBe('dev.cnk.subagent.terminal.v1')
+    expect(ce.subject).toBe(subagentId)
   }, 200_000)
 })

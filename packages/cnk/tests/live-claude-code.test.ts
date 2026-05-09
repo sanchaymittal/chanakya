@@ -125,6 +125,13 @@ describeIfLive('tier-2 live claude-code smoke', () => {
       )
       expect(hasIsError || hasError || hasMessage).toBe(true)
     }
+
+    // Assert notify-file CE delivery end-to-end
+    const notifyPath = join(tmpHome, 'cnk-test-cc-plan.json')
+    expect(existsSync(notifyPath), 'notify-file must be populated with terminal CE').toBe(true)
+    const ce = JSON.parse(readFileSync(notifyPath, 'utf8').trim())
+    expect(ce.type).toBe('dev.cnk.subagent.terminal.v1')
+    expect(ce.subject).toBe(subagentId)
   }, 200_000)
 
   it('emits paired tool_call + tool_result events with matching callId', async () => {
@@ -175,5 +182,12 @@ describeIfLive('tier-2 live claude-code smoke', () => {
         expect(typeof r).toMatch(/^(string|object)$/)
       }
     }
+
+    // Assert notify-file CE delivery end-to-end
+    const notifyPath = join(tmpHome, 'cnk-test-cc-tools.json')
+    expect(existsSync(notifyPath), 'notify-file must be populated with terminal CE').toBe(true)
+    const ce = JSON.parse(readFileSync(notifyPath, 'utf8').trim())
+    expect(ce.type).toBe('dev.cnk.subagent.terminal.v1')
+    expect(ce.subject).toBe(subagentId)
   }, 200_000)
 })

@@ -141,5 +141,12 @@ describeIfLive('tier-2 live opencode smoke', () => {
     expect(doneEvent, 'done event must be emitted').toBeDefined()
     const done = doneEvent!.event as { type: 'done'; summary: string }
     expect(done.summary.length).toBeGreaterThan(0)
+
+    // Assert notify-file CE delivery end-to-end
+    const notifyPath = join(tmpHome, 'cnk-test-oc-smoke.json')
+    expect(existsSync(notifyPath), 'notify-file must be populated with terminal CE').toBe(true)
+    const ce = JSON.parse(readFileSync(notifyPath, 'utf8').trim())
+    expect(ce.type).toBe('dev.cnk.subagent.terminal.v1')
+    expect(ce.subject).toBe(subagentId)
   }, 200_000)
 })

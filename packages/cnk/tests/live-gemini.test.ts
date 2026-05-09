@@ -119,5 +119,12 @@ describeIfLive('tier-2 live gemini smoke', () => {
     expect(done).toBeDefined()
     // Free-tier 0.38.1 emits a final non-empty assistant message for any successful prompt.
     expect(done.summary.length).toBeGreaterThan(0)
+
+    // Assert notify-file CE delivery end-to-end
+    const notifyPath = join(tmpHome, 'cnk-test-gemini-smoke.json')
+    expect(existsSync(notifyPath), 'notify-file must be populated with terminal CE').toBe(true)
+    const ce = JSON.parse(readFileSync(notifyPath, 'utf8').trim())
+    expect(ce.type).toBe('dev.cnk.subagent.terminal.v1')
+    expect(ce.subject).toBe(subagentId)
   }, 260_000)
 })
