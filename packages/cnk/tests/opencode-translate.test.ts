@@ -12,10 +12,8 @@ import {
   translateEvent,
   permissionGates,
   classifyOpencodeError,
-  // @ts-expect-error - Phase 2 will implement these exports
   buildSessionUsageFromAssistantMessage,
-  // @ts-expect-error - Phase 2 will implement these exports
-  classifyOpencodeTypedError
+  classifyOpencodeTypedError,
 } from '../src/adapters/opencode.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -330,7 +328,7 @@ describe('session-level usage + done.summary harvest', () => {
     let summary = ''
     if (lastAssistantMessageId) {
       const pids = partOrderByMessageId.get(lastAssistantMessageId) ?? []
-      summary = pids.map(pid => textByPartId.get(pid)).join('').trim()
+      summary = pids.map(pid => textByPartId.get(pid) ?? '').join('').trim()
     }
 
     expect(summary).toBe('Done.')

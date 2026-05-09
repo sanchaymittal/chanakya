@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Tier-2 spike: capture real opencode SSE wire payloads.
-// Usage: cd /Users/sanchaymittal/github/chanakya && node /tmp/oc-wire-spike.mjs
+// Usage from repo root: node packages/cnk/scripts/oc-wire-spike.mjs
+// Re-run on @opencode-ai/sdk version bumps to refresh
+// packages/cnk/tests/fixtures/oc-wire-spike-*.jsonl ground truth.
 import { createOpencodeServer, createOpencodeClient } from '@opencode-ai/sdk'
 import { mkdtempSync, appendFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

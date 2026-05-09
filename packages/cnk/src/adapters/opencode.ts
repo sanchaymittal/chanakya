@@ -507,10 +507,13 @@ export function classifyOpencodeTypedError(err: any): Extract<AgentEvent, { type
 
     case 'UnknownError':
     default:
+      // Fallback chain matches pre-PR translateEvent('session.error') safety:
+      // err.data.message → err.message → 'unknown error'. Avoids
+      // String(undefined)='undefined' and String({})='[object Object]' regressions.
       return {
         type: 'error',
         kind: 'unknown',
-        message: err?.data?.message ?? String(err),
+        message: err?.data?.message ?? err?.message ?? 'unknown error',
         retryable: false,
       }
   }
