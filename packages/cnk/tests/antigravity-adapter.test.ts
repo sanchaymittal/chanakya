@@ -222,15 +222,21 @@ function makePatched(
     _mcpData: unknown,
     _opts: unknown,
   ): Promise<{ done: boolean }> {
-    // Build minimal messages array matching AG's callRawInference shape
-    const messages: Array<{ role: string; content: string }> = [
+    // Mirror AG agent.js:60-64 — assistant turns push BOTH content + tool_calls
+    // back into history. Without this, the patcher's history-side tool-call
+    // counting would never be exercised by tests (review finding #2).
+    const messages: Array<{ role: string; content: string; tool_calls?: unknown }> = [
       { role: 'system', content: 'You are a helpful assistant.' },
       { role: 'user', content: intent },
     ]
     const MAX_TURNS = 50
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       const result = await fakeRaw.callRawInference(ctx, messages, modelVal, toolDefs.length > 0 ? toolDefs : null)
-      messages.push({ role: 'assistant', content: result.content })
+      messages.push({
+        role: 'assistant',
+        content: result.content,
+        tool_calls: result.toolCalls.length > 0 ? result.toolCalls : undefined,
+      })
       const taskComplete = result.toolCalls.find(tc => tc.name === 'task_complete')
       if (taskComplete) return { done: true }
     }
@@ -255,14 +261,23 @@ function makePatched(
 describe('AntigravityAgentAdapter — §7.2 usage event with correct counts', () => {
   it('emits one usage event before done with correct turn count and non-zero tokens', async () => {
     const intent = 'hello world test'  // 16 chars
-    const toolCallJson = JSON.stringify([{ name: 'task_complete', arguments: { summary: 'done' } }])
+    const sysContent = 'You are a helpful assistant.'
+    // Turn 1 returns a NON-TERMINAL tool_call so it gets pushed back into the
+    // assistant message history — this exercises the patcher's history-side
+    // tool_calls counting (review finding #1: char counter must include
+    // m.tool_calls JSON length, not just m.content).
+    const turn1ToolCalls = [{ name: 'read_file', arguments: { path: '/some/file' } }]
+    const turn1ToolCallJson = JSON.stringify(turn1ToolCalls)
+    const taskCompleteCalls = [{ name: 'task_complete', arguments: { summary: 'done' } }]
+    const taskCompleteJson = JSON.stringify(taskCompleteCalls)
+    const turn1Content = 'thinking...'
     const outputContent = 'X'.repeat(40)
 
     const { makeAgModules } = makePatched([
-      // Turn 1: no task_complete, loops again
-      { content: 'thinking...', toolCalls: [] },
-      // Turn 2: task_complete
-      { content: outputContent, toolCalls: [{ name: 'task_complete', arguments: { summary: 'done' } }] },
+      // Turn 1: non-terminal tool_call → pushed into history
+      { content: turn1Content, toolCalls: turn1ToolCalls },
+      // Turn 2: task_complete → run terminates
+      { content: outputContent, toolCalls: taskCompleteCalls },
     ])
 
     const adapter = new AntigravityAgentAdapter()
@@ -299,11 +314,81 @@ describe('AntigravityAgentAdapter — §7.2 usage event with correct counts', ()
     expect(usage.costUsd).toBe(0)
     expect(usage.model).toBe('antigravity-gemini-3-flash')
 
-    // outputTokens must include task_complete toolCall JSON
-    // Turn 2 output: 40 chars + toolCallJson.length chars → rounded / 4.0
-    const expectedOutputChars = 'thinking...'.length + outputContent.length + toolCallJson.length
+    // outputTokens must include each turn's content + each turn's toolCalls JSON
+    const expectedOutputChars =
+      turn1Content.length + turn1ToolCallJson.length +
+      outputContent.length + taskCompleteJson.length
     const expectedOutputTokens = Math.round(expectedOutputChars / 4.0)
     expect(usage.outputTokens).toBe(expectedOutputTokens)
+
+    // inputTokens must include the assistant turn-1 tool_calls when fed back as
+    // history on turn 2 (review finding #1).
+    // Turn 1 input: system + user
+    // Turn 2 input: system + user + assistant{content:turn1Content, tool_calls:turn1ToolCalls}
+    const expectedInputChars =
+      (sysContent.length + intent.length) +
+      (sysContent.length + intent.length + turn1Content.length + turn1ToolCallJson.length)
+    const expectedInputTokens = Math.round(expectedInputChars / 4.0)
+    expect(usage.inputTokens).toBe(expectedInputTokens)
+  })
+
+  it('counts non-string content (multimodal blocks) via JSON.stringify', async () => {
+    // Build a minimal patched setup with one turn whose message history
+    // contains an array-shaped content block (e.g. multimodal). Without the
+    // fix to typeof-check + JSON.stringify, String([{...}]) → "[object Object]"
+    // (15 chars) and counts would be severely undercounted.
+    const blocks = [
+      { type: 'text', text: 'hello world' },
+      { type: 'image', image: 'data:image/png;base64,XYZ' },
+    ]
+    const blocksJson = JSON.stringify(blocks)
+
+    const fakeRaw = {
+      callRawInference: async (
+        _ctx: object,
+        _messages: unknown[],
+        _modelEnum: number,
+        _tools: unknown,
+      ): Promise<{ content: string; toolCalls: Array<{ name: string; arguments: unknown }> }> => ({
+        content: 'ack',
+        toolCalls: [{ name: 'task_complete', arguments: { summary: 'ok' } }],
+      }),
+    }
+    installUsagePatch(fakeRaw)
+
+    const adapter = new AntigravityAgentAdapter()
+    adapter._loadAgModules = async () => ({
+      resolveModel: (_key: string) => ({ value: 1 }),
+      discoverSidecar: async (_ctx: unknown) => {},
+      initMcpServers: async (_opts: unknown) => ({ tools: [], clients: new Map() }),
+      shutdownMcpServers: async (_clients: unknown) => {},
+      runAgent: async (
+        ctx: object,
+        _intent: string,
+        _modelVal: number,
+        _mcpData: unknown,
+        _opts: unknown,
+      ) => {
+        const messages = [
+          { role: 'user', content: blocks },  // ← array content (multimodal)
+        ]
+        await fakeRaw.callRawInference(ctx, messages, 1, null)
+        return { done: true }
+      },
+    } as any)
+
+    const events: AgentEvent[] = []
+    for await (const e of adapter.start({ intent: 'x', cwd: '/tmp', model: 'antigravity-gemini-3-flash' })) {
+      events.push(e)
+      if (e.type === 'done' || e.type === 'error') break
+    }
+
+    const usage = events.find(e => e.type === 'usage') as Extract<AgentEvent, { type: 'usage' }>
+    expect(usage).toBeDefined()
+    // inputChars must include blocksJson.length, not the broken String() = 15.
+    // ratio 4.0; we verify input is consistent with blocksJson encoding.
+    const expectedInputTokens = Math.round(blocksJson.length / 4.0)
+    expect(usage.inputTokens).toBe(expectedInputTokens)
   })
 })
 
@@ -401,24 +486,73 @@ describe('AntigravityAgentAdapter — §7.4 no usage on init fail', () => {
 // ─── §7.5 concurrent dispatches get independent attribution ──────────────────
 
 describe('AntigravityAgentAdapter — §7.5 concurrent attribution', () => {
-  it('each parallel dispatch yields usage reflecting only its own counts', async () => {
+  it('each parallel dispatch yields usage reflecting only its own counts (shared singleton)', async () => {
+    // Per review finding #6: both adapters share the SAME fakeRaw module
+    // instance (one patched callRawInference function), exercising the
+    // production singleton path where WeakMap on ctx is the demux mechanism.
+    type Turn = { content: string; toolCalls: Array<{ name: string; arguments: unknown }> }
+    const ctxQueues = new WeakMap<object, Turn[]>()
+
+    const sharedFakeRaw = {
+      callRawInference: async (
+        ctx: object,
+        _messages: unknown[],
+        _modelEnum: number,
+        _tools: unknown,
+      ): Promise<Turn> => {
+        const queue = ctxQueues.get(ctx)
+        if (!queue || queue.length === 0) return { content: '', toolCalls: [] }
+        return queue.shift()!
+      },
+    }
+    installUsagePatch(sharedFakeRaw)
+
+    function makeAgModulesWith(turnResponses: Turn[]) {
+      return () => ({
+        resolveModel: (_key: string) => ({ value: 1 }),
+        discoverSidecar: async (_ctx: unknown) => {},
+        initMcpServers: async (_opts: unknown) => ({ tools: [], clients: new Map() }),
+        shutdownMcpServers: async (_clients: unknown) => {},
+        runAgent: async (
+          ctx: object,
+          intent: string,
+          _modelVal: number,
+          _mcpData: unknown,
+          _opts: unknown,
+        ): Promise<{ done: boolean }> => {
+          ctxQueues.set(ctx, [...turnResponses])
+          const messages: Array<{ role: string; content: string; tool_calls?: unknown }> = [
+            { role: 'system', content: 'You are a helpful assistant.' },
+            { role: 'user', content: intent },
+          ]
+          const MAX_TURNS = 50
+          for (let turn = 0; turn < MAX_TURNS; turn++) {
+            const result = await sharedFakeRaw.callRawInference(ctx, messages, 1, null)
+            messages.push({
+              role: 'assistant',
+              content: result.content,
+              tool_calls: result.toolCalls.length > 0 ? result.toolCalls : undefined,
+            })
+            if (result.toolCalls.find((tc) => tc.name === 'task_complete')) return { done: true }
+          }
+          return { done: false }
+        },
+      })
+    }
+
     // Adapter A: small intent → few input chars
     const smallIntent = 'hi'  // 2 chars
-    const { makeAgModules: makeSmall } = makePatched([
+    const adapterA = new AntigravityAgentAdapter()
+    adapterA._loadAgModules = async () => makeAgModulesWith([
       { content: 'small reply', toolCalls: [{ name: 'task_complete', arguments: { summary: 'done' } }] },
-    ])
+    ])() as any
 
     // Adapter B: large intent → many input chars
     const largeIntent = 'z'.repeat(800)  // 800 chars
-    const { makeAgModules: makeLarge } = makePatched([
-      { content: 'Y'.repeat(200), toolCalls: [{ name: 'task_complete', arguments: { summary: 'done' } }] },
-    ])
-
-    const adapterA = new AntigravityAgentAdapter()
-    adapterA._loadAgModules = async () => makeSmall() as any
-
     const adapterB = new AntigravityAgentAdapter()
-    adapterB._loadAgModules = async () => makeLarge() as any
+    adapterB._loadAgModules = async () => makeAgModulesWith([
+      { content: 'Y'.repeat(200), toolCalls: [{ name: 'task_complete', arguments: { summary: 'done' } }] },
+    ])() as any
 
     async function collectUsage(
       adapter: AntigravityAgentAdapter,

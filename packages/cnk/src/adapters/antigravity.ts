@@ -132,7 +132,9 @@ export class AntigravityAgentAdapter implements AgentAdapter {
     // Attach per-dispatch accumulator keyed by ctx (unique per start() call).
     // Placed before discoverSidecar so any init failure → turns===0 → no usage event.
     attachAccumulator(ctx)
-    const runStartMs = Date.now()
+    // runStartMs is set just before the runAgent promise so durationMs reflects
+    // inference wall time only, excluding sidecar discovery + MCP init.
+    let runStartMs = 0
 
     const modelKey = args.model ?? DEFAULT_MODEL_KEY
     let resolved: { value: number } | undefined
@@ -194,9 +196,14 @@ export class AntigravityAgentAdapter implements AgentAdapter {
 
     // Emit a session-level usage event before the terminal done/error.
     // All ops are synchronous (memory reads + Math.round) — no race risk.
+    // usageEmitted flag guards against double-push if .then synchronously
+    // throws and execution falls through to .catch.
+    let usageEmitted = false
     function pushUsageEvent(): void {
+      if (usageEmitted) return
       const acc = readAccumulator(ctx)
       if (!acc || acc.turns === 0) return // init failed before any inference
+      usageEmitted = true
       const ratio = ratioFor(modelKey)
       push({
         type: 'usage',
@@ -216,6 +223,7 @@ export class AntigravityAgentAdapter implements AgentAdapter {
       })
     }
 
+    runStartMs = Date.now()
     const runPromise = ag.runAgent(
       ctx,
       args.intent,

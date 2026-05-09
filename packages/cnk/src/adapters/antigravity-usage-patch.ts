@@ -40,9 +40,10 @@ export function installUsagePatch(rawMod: RawMod): void {
   if (typeof rawMod.callRawInference !== 'function') return
   if (rawMod[INSTALLED]) return
 
-  const original = rawMod.callRawInference.bind(rawMod)
+  const original = rawMod.callRawInference
 
   rawMod.callRawInference = async function patchedCallRawInference(
+    this: unknown,
     ctx: object,
     messages: unknown[],
     modelEnum: number,
@@ -52,10 +53,24 @@ export function installUsagePatch(rawMod: RawMod): void {
 
     if (acc) {
       acc.turns++
-      // Count all message content chars (system + user + prior assistant + observations)
+      // Count all message content + tool_calls history chars (system + user +
+      // prior assistant content + assistant tool_calls + tool observations).
       for (const m of messages) {
-        const content = (m as { content?: unknown }).content
-        acc.inputChars += String(content ?? '').length
+        const msg = m as { content?: unknown; toolCalls?: unknown; tool_calls?: unknown }
+        const content = msg.content
+        if (typeof content === 'string') {
+          acc.inputChars += content.length
+        } else if (content != null) {
+          // Multimodal blocks / structured content — JSON-encode for char count.
+          acc.inputChars += JSON.stringify(content).length
+        }
+        // AG agent.js pushes tool_calls (snake_case) into assistant message
+        // history (agent.js:62). Earlier-turn tool calls re-enter as input on
+        // subsequent turns; count both case spellings defensively.
+        const tc = msg.toolCalls ?? msg.tool_calls
+        if (tc != null) {
+          acc.inputChars += JSON.stringify(tc).length
+        }
       }
       // Count tool definitions sent with this request
       if (tools != null) {
@@ -63,11 +78,15 @@ export function installUsagePatch(rawMod: RawMod): void {
       }
     }
 
-    const result = await original(ctx, messages, modelEnum, tools)
+    // Use .call(this, ...) so future AG callers using .call/.apply preserve
+    // their intended `this` context instead of being silently overridden.
+    const result = await original.call(this, ctx, messages, modelEnum, tools)
 
     if (acc) {
       if (typeof result.content === 'string') {
         acc.outputChars += result.content.length
+      } else if (result.content != null) {
+        acc.outputChars += JSON.stringify(result.content).length
       }
       if (Array.isArray(result.toolCalls) && result.toolCalls.length > 0) {
         acc.outputChars += JSON.stringify(result.toolCalls).length
