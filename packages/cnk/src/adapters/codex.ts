@@ -198,7 +198,14 @@ export class CodexAgentAdapter implements AgentAdapter {
       if (session.sessionUsageEmitted) return
       if (session.sessionId === undefined) return // no thread.started ever arrived
       session.sessionUsageEmitted = true
-      yield buildCodexSessionUsage(session, args.model)
+      // Codex SDK does NOT expose the effective model. Rust internal
+      // SessionConfiguredEvent has model+model_provider_id+service_tier
+      // (codex-rs/protocol/src/protocol.rs:3406-3450+) but the JSONL exec
+      // layer strips all but thread_id (event_processor_with_jsonl_output.rs
+      // :393-398). Until that's fixed upstream, echo args.model with a fallback
+      // to the first DEFAULT_MODELS entry so usage.model is never null.
+      // Mirror of claude.ts:61 `args.model || 'claude-sonnet-4-6'` pattern.
+      yield buildCodexSessionUsage(session, args.model ?? DEFAULT_MODELS[0])
     }
 
     let codexThread: { runStreamed: (input: string, opts: { signal: AbortSignal }) => Promise<{ events: AsyncGenerator<unknown> }> }
@@ -237,6 +244,11 @@ export class CodexAgentAdapter implements AgentAdapter {
       return
     }
 
+    // Track the last agent_message text so the synthesized terminal `done`
+    // event carries the model's actual response as its summary. Without this,
+    // CE envelope `data.summary` is always '' for codex and orchestrator
+    // callers using `cnk run --format summary` get no answer.
+    let lastAssistantText = ''
     try {
       for await (const evt of stream.events) {
         // §4.2 accumulate raw session state BEFORE translating (translator is pure).
@@ -253,6 +265,12 @@ export class CodexAgentAdapter implements AgentAdapter {
           session.outputTokens          += Number(u.output_tokens ?? 0)
           session.cachedTokens          += Number(u.cached_input_tokens ?? 0)
           session.reasoningOutputTokens += Number(u.reasoning_output_tokens ?? 0)
+        }
+        if (raw?.type === 'item.completed') {
+          const item = (raw.item as Record<string, unknown> | undefined) ?? {}
+          if (item.type === 'agent_message' && typeof item.text === 'string') {
+            lastAssistantText = item.text
+          }
         }
 
         const out = translateThreadEvent(evt)
@@ -298,8 +316,9 @@ export class CodexAgentAdapter implements AgentAdapter {
         // §4.3 path 1: emit session-level usage before synthesized done.
         yield* emitSessionUsage()
         // Synthesize done so subagent-store sees a terminal event and
-        // tail.terminalReached flips.
-        yield { type: 'done', summary: '' }
+        // tail.terminalReached flips. Summary = last agent_message text so
+        // `cnk run --format summary` surfaces the model's actual reply.
+        yield { type: 'done', summary: lastAssistantText }
       }
     } catch (err: unknown) {
       // §4.3 path 4: emit session-level usage before classifyCodexError terminal.

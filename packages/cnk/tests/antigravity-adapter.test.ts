@@ -661,3 +661,86 @@ describe('AntigravityAgentAdapter — unknown model ratio', () => {
     expect(usage.serviceTier).toBe('antigravity-estimate')
   })
 })
+
+// ---------------------------------------------------------------------------
+// Summary capture from logger.write — AG returns done:false whenever
+// task_complete wasn't called (agent.js:60-62 break path). Adapter previously
+// labeled every such case "max turns reached" even when the model gave a clean
+// one-line answer in 1 turn. Real max-turns = acc.turns >= 50.
+// ---------------------------------------------------------------------------
+
+describe('AntigravityAgentAdapter — summary capture from logger.write', () => {
+  /**
+   * Fake AG that simulates one inference turn: invokes logger.write with the
+   * given output, drives a single callRawInference (so acc.turns === 1), then
+   * resolves runAgent with the supplied done flag.
+   */
+  function makeLoggerFake(loggerOutput: string, doneFlag: boolean) {
+    const fakeRaw = {
+      callRawInference: async (
+        _ctx: object,
+        _messages: unknown[],
+        _modelEnum: number,
+        _tools: unknown,
+      ) => ({ content: loggerOutput, toolCalls: [] as unknown[] }),
+    }
+    installUsagePatch(fakeRaw)
+
+    return {
+      resolveModel: (_key: string) => ({ value: 1 }),
+      discoverSidecar: async (_ctx: unknown) => {},
+      initMcpServers: async (_opts: unknown) => ({ tools: [], clients: new Map() }),
+      shutdownMcpServers: async (_clients: unknown) => {},
+      runAgent: async (
+        ctx: object,
+        intent: string,
+        _modelVal: number,
+        _mcpData: unknown,
+        opts: { logger: { write: (s: string) => void; log: (...a: unknown[]) => void; error: (...a: unknown[]) => void } },
+      ): Promise<{ done: boolean }> => {
+        // Drive one accumulator turn so usage event is emitted.
+        await fakeRaw.callRawInference(
+          ctx,
+          [{ role: 'user', content: intent }],
+          1,
+          null,
+        )
+        // Simulate AG agent.js:54 — write content then newline.
+        opts.logger.write(loggerOutput)
+        opts.logger.write('\n')
+        return { done: doneFlag }
+      },
+    }
+  }
+
+  it('done.summary equals last message text when AG returns done:false within turn budget', async () => {
+    const adapter = new AntigravityAgentAdapter()
+    adapter._loadAgModules = async () => makeLoggerFake('I am Gemini 3 Flash.', false) as any
+
+    const events: AgentEvent[] = []
+    for await (const e of adapter.start({ intent: 'which model are you?', cwd: '/tmp' })) {
+      events.push(e)
+      if (e.type === 'done' || e.type === 'error') break
+    }
+
+    const done = events.find(e => e.type === 'done') as Extract<AgentEvent, { type: 'done' }> | undefined
+    expect(done).toBeDefined()
+    expect(done!.summary).toBe('I am Gemini 3 Flash.')
+    expect(done!.summary).not.toBe('max turns reached')
+  })
+
+  it('done.summary equals last message text when AG returns done:true', async () => {
+    const adapter = new AntigravityAgentAdapter()
+    adapter._loadAgModules = async () => makeLoggerFake('Task summary text.', true) as any
+
+    const events: AgentEvent[] = []
+    for await (const e of adapter.start({ intent: 'do work', cwd: '/tmp' })) {
+      events.push(e)
+      if (e.type === 'done' || e.type === 'error') break
+    }
+
+    const done = events.find(e => e.type === 'done') as Extract<AgentEvent, { type: 'done' }> | undefined
+    expect(done).toBeDefined()
+    expect(done!.summary).toBe('Task summary text.')
+  })
+})
