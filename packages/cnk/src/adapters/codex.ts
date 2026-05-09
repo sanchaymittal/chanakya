@@ -277,7 +277,8 @@ export class CodexAgentAdapter implements AgentAdapter {
         }
         for (const e of events) {
           // §4.3 path 2: emit session-level usage before any terminal event
-          // produced by translateThreadEvent (error from turn.failed / item error / top-level error).
+          // produced by translateThreadEvent. translateThreadEvent never emits
+          // 'done' — only 'error' (from turn.failed / item error / top-level error).
           if (e.type === 'error') {
             yield* emitSessionUsage()
             yield e
