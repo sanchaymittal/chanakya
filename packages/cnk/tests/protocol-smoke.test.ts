@@ -17,6 +17,7 @@ import { cancel } from '../src/tools/cancel.js'
 import { _resetForTests } from '../src/subagent-store.js'
 import { MockAdapter } from '../src/adapters/mock.js'
 import type { AgentEvent } from '../src/adapter.js'
+import { makeNotifyForTest } from './helpers/notify.js'
 
 const UNKNOWN_SUBAGENT_ID = '00000000-0000-4000-8000-000000000000'
 
@@ -45,7 +46,7 @@ async function waitForTerminal(subagentId: string, timeoutMs = 2000): Promise<vo
 
 describe('protocol smoke — dispatch + tail (mock adapter)', () => {
   it('dispatch returns a subagentId; tail returns the full sequence; terminalReached=true after done', async () => {
-    const { subagentId } = dispatch({ intent: 'mock smoke', agent: 'mock' })
+    const { subagentId } = dispatch({ intent: 'mock smoke', agent: 'mock', notify: makeNotifyForTest(tmpHome, '-smoke') })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
 
     await waitForTerminal(subagentId)
@@ -64,7 +65,7 @@ describe('protocol smoke — dispatch + tail (mock adapter)', () => {
   })
 
   it('tail respects the cursor — paginating through events', async () => {
-    const { subagentId } = dispatch({ intent: 'mock cursor', agent: 'mock' })
+    const { subagentId } = dispatch({ intent: 'mock cursor', agent: 'mock', notify: makeNotifyForTest(tmpHome, '-cursor') })
     await waitForTerminal(subagentId)
 
     const all = tail({ subagentId, since: 0 })
@@ -108,7 +109,7 @@ describe('protocol smoke — cancel', () => {
   })
 
   it('cancel after terminal returns alreadyTerminal=true (race-safe)', async () => {
-    const { subagentId } = dispatch({ intent: 'fast mock', agent: 'mock' })
+    const { subagentId } = dispatch({ intent: 'fast mock', agent: 'mock', notify: makeNotifyForTest(tmpHome, '-cancel') })
     await waitForTerminal(subagentId)
     const r = cancel({ subagentId })
     expect(r.ok).toBe(false)

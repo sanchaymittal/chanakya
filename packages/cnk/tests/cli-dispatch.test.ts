@@ -14,7 +14,7 @@ describe('cnk dispatch CLI', () => {
     fs.writeFileSync(path.join(home, 'cnkd.json'), JSON.stringify({ pid: process.pid, version: 'test', sockPath: sock, startedAt: 0 }))
     const stop = await startRpcServer(sock, { dispatch: async (_p) => ({ subagentId: 'X', terminalReached: false }) })
     const captured: string[] = []
-    const code = await runDispatchCli(['--intent', 'hi', '--agent', 'mock'], { expectedVersion: 'test', writeOut: (s) => captured.push(s), spawnFn: async () => {} })
+    const code = await runDispatchCli(['--intent', 'hi', '--agent', 'mock', '--notify-file', '/tmp/cnk-cli-test.json'], { expectedVersion: 'test', writeOut: (s) => captured.push(s), spawnFn: async () => {} })
     expect(code).toBe(0)
     expect(captured.join('')).toContain('X')
     await stop()

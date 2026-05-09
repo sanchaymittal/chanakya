@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { dispatch } from '../src/tools/dispatch.js'
 import { tail } from '../src/tools/tail.js'
 import { _resetForTests } from '../src/subagent-store.js'
+import { makeNotifyForTest } from './helpers/notify.js'
 
 const LIVE = process.env.CNK_LIVE_SMOKE === '1'
 const HAS_AUTH =
@@ -24,12 +25,14 @@ const describeIfLive = LIVE && HAS_AUTH ? describe : describe.skip
 let tmpHome: string
 let tmpCwd: string
 let outputFile: string
+let notifyFile: string
 
 beforeEach(() => {
   tmpHome = mkdtempSync(join(tmpdir(), 'cnk-live-home-'))
   tmpCwd = mkdtempSync(join(tmpdir(), 'cnk-live-cwd-'))
   process.env.CNK_HOME = tmpHome
   outputFile = join(tmpCwd, 'cnk-claude-smoke.txt')
+  notifyFile = join(tmpHome, 'cnk-live-notify.json')
   _resetForTests()
 })
 
@@ -63,6 +66,7 @@ describeIfLive('tier-2 live claude-code smoke', () => {
       intent: `Write the exact text 'hello cnk' (no quotes, no newline padding) to the absolute path ${outputFile} using the Write tool. After writing, verify by reading the file back with the Read tool. Do not modify any other files. Do not commit. Do not create a PR.`,
       agent: 'claude-code',
       cwd: tmpCwd,
+      notify: makeNotifyForTest(tmpHome, '-cc-smoke'),
     })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
 
@@ -77,6 +81,13 @@ describeIfLive('tier-2 live claude-code smoke', () => {
     expect(existsSync(outputFile)).toBe(true)
     const content = readFileSync(outputFile, 'utf8')
     expect(content).toMatch(/hello cnk/)
+
+    // Assert notify-file CE delivery end-to-end
+    const notifyPath = join(tmpHome, 'cnk-test-cc-smoke.json')
+    expect(existsSync(notifyPath), 'notify-file must be populated with terminal CE').toBe(true)
+    const ce = JSON.parse(readFileSync(notifyPath, 'utf8').trim())
+    expect(ce.type).toBe('dev.cnk.subagent.terminal.v1')
+    expect(ce.subject).toBe(subagentId)
   }, 200_000)
 
   it('permissionMode=plan reaches terminal (plan mode rejects / refuses writes)', async () => {
@@ -89,6 +100,7 @@ describeIfLive('tier-2 live claude-code smoke', () => {
       agent: 'claude-code',
       cwd: tmpCwd,
       permissionMode: 'plan',
+      notify: makeNotifyForTest(tmpHome, '-cc-plan'),
     })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
 
@@ -120,6 +132,7 @@ describeIfLive('tier-2 live claude-code smoke', () => {
       intent: `List files in the current directory using the Bash tool with command "ls -la". Do not write any files. Do not commit.`,
       agent: 'claude-code',
       cwd: tmpCwd,
+      notify: makeNotifyForTest(tmpHome, '-cc-tools'),
     })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
 

@@ -15,6 +15,7 @@ import { dispatch } from '../src/tools/dispatch.js'
 import { tail } from '../src/tools/tail.js'
 import { _resetForTests } from '../src/subagent-store.js'
 import type { AgentEvent } from '../src/adapter.js'
+import { makeNotifyForTest } from './helpers/notify.js'
 
 const LIVE = process.env.CNK_LIVE_SMOKE === '1'
 
@@ -75,6 +76,7 @@ describeIfLive('tier-2 live gemini smoke', () => {
       intent: `Write the exact text 'hello cnk' (no quotes, no newline padding) to the absolute path ${outputFile}. Use a shell command if needed. Do not modify any other files. Do not commit. Do not create a PR.`,
       agent: 'gemini',
       cwd: tmpCwd,
+      notify: makeNotifyForTest(tmpHome, '-gemini-smoke'),
     })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
 

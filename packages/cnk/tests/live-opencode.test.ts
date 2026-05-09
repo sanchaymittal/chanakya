@@ -23,6 +23,7 @@ import { join } from 'node:path'
 import { dispatch } from '../src/tools/dispatch.js'
 import { tail } from '../src/tools/tail.js'
 import { _resetForTests } from '../src/subagent-store.js'
+import { makeNotifyForTest } from './helpers/notify.js'
 
 const LIVE = process.env.CNK_LIVE_SMOKE === '1'
 const HAS_AUTH =
@@ -82,6 +83,7 @@ describeIfLive('tier-2 live opencode smoke', () => {
       intent: `Write the exact text 'hello cnk-oc' (no quotes, no newline padding) to the absolute path ${outputFile}. After writing, verify by reading the file back. Do not modify any other files. Do not commit. Do not create a PR.`,
       agent: 'opencode',
       cwd: tmpCwd,
+      notify: makeNotifyForTest(tmpHome, '-oc-smoke'),
       ...(model ? { model } : {}),
     })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)

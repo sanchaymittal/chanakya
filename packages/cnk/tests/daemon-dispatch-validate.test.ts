@@ -74,4 +74,18 @@ describe('daemon dispatch handler validates trust boundary', () => {
       HANDLERS.dispatch({ intent: 'x', agent: 'not-real' }),
     ).rejects.toThrow(/agent/)
   })
+
+  it('rejects missing notify[]', async () => {
+    const { HANDLERS } = await import('../src/daemon/handlers.js')
+    await expect(
+      HANDLERS.dispatch({ intent: 'x', agent: 'mock' }),
+    ).rejects.toThrow(/notify\[\] required/)
+  })
+
+  it('rejects empty notify: []', async () => {
+    const { HANDLERS } = await import('../src/daemon/handlers.js')
+    await expect(
+      HANDLERS.dispatch({ intent: 'x', agent: 'mock', notify: [] }),
+    ).rejects.toThrow(/notify\[\] required/)
+  })
 })

@@ -15,6 +15,7 @@ import { dispatch } from '../src/tools/dispatch.js'
 import { tail } from '../src/tools/tail.js'
 import { _resetForTests } from '../src/subagent-store.js'
 import type { AgentEvent } from '../src/adapter.js'
+import { makeNotifyForTest } from './helpers/notify.js'
 
 const LIVE = process.env.CNK_LIVE_SMOKE === '1'
 const HAS_AUTH =
@@ -91,6 +92,7 @@ describeIfLive('tier-2 live codex smoke', () => {
       intent: `Write the exact text 'hello cnk' (no quotes, no newline) to a file named cnk-codex-smoke.txt in the current working directory. Do not modify any other files. Do not commit. Do not create a PR.`,
       agent: 'codex',
       cwd: tmpCwd,
+      notify: makeNotifyForTest(tmpHome, '-codex-smoke'),
     })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
 
@@ -120,6 +122,7 @@ describeIfLive('tier-2 live codex smoke', () => {
 Output the result and stop. Do not create any files. Do not commit.`,
       agent: 'codex',
       cwd: tmpCwd,
+      notify: makeNotifyForTest(tmpHome, '-codex-tools'),
     })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
 

@@ -54,7 +54,7 @@ describe('dispatch audit fixes', () => {
 
     try {
       const { dispatch } = await import('../src/tools/dispatch.js')
-      expect(() => dispatch({ intent: 'boom', agent: 'mock' })).not.toThrow()
+      expect(() => dispatch({ intent: 'boom', agent: 'mock', notify: [{ kind: 'file', path: '/tmp/cnk-audit-test.json' }] })).not.toThrow()
 
       await vi.waitFor(() => {
         expect(appendEvent).toHaveBeenCalledTimes(2)

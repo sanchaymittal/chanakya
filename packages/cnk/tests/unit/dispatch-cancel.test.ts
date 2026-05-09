@@ -23,6 +23,7 @@ import {
 } from '../../src/tools/dispatch.js'
 import * as store from '../../src/subagent-store.js'
 import type { StoredEvent } from '../../src/subagent-store.js'
+import { makeNotifyForTest } from '../helpers/notify.js'
 
 let tmpHome: string
 
@@ -70,7 +71,7 @@ describe('H3: aborter deregistered on init appendEvent failure', () => {
       throw new Error('ENOSPC: no space left on device, write')
     })
 
-    expect(() => dispatch({ intent: 'test', agent: 'mock' })).toThrow('ENOSPC')
+    expect(() => dispatch({ intent: 'test', agent: 'mock', notify: makeNotifyForTest(tmpHome, '-h3a') })).toThrow('ENOSPC')
     expect(deregSpy).toHaveBeenCalledOnce()
   })
 
@@ -84,7 +85,7 @@ describe('H3: aborter deregistered on init appendEvent failure', () => {
       throw err
     })
 
-    expect(() => dispatch({ intent: 'test', agent: 'mock' })).toThrow()
+    expect(() => dispatch({ intent: 'test', agent: 'mock', notify: makeNotifyForTest(tmpHome, '-h3b') })).toThrow()
     expect(deregSpy).toHaveBeenCalledOnce()
   })
 })
@@ -98,6 +99,7 @@ describe('H7: exactly one terminal event regardless of cancel timing', () => {
     const { subagentId } = dispatch({
       intent: 'test',
       agent: 'mock',
+      notify: makeNotifyForTest(tmpHome, '-h7a'),
       // delayMs ensures the adapter is mid-stream when cancel() fires
       _adapterOptions: { mock: { delayMs: 100 } },
     })
@@ -116,6 +118,7 @@ describe('H7: exactly one terminal event regardless of cancel timing', () => {
     const { subagentId } = dispatch({
       intent: 'test',
       agent: 'mock',
+      notify: makeNotifyForTest(tmpHome, '-h7b'),
       _adapterOptions: { mock: { events: [{ type: 'done', summary: 'all good' }] } },
     })
 
@@ -129,6 +132,7 @@ describe('H7: exactly one terminal event regardless of cancel timing', () => {
     const { subagentId } = dispatch({
       intent: 'test',
       agent: 'mock',
+      notify: makeNotifyForTest(tmpHome, '-h7c'),
       // delayMs keeps the adapter in its first wait so cancel wins the race
       _adapterOptions: { mock: { delayMs: 100 } },
     })
@@ -156,6 +160,7 @@ describe('cancel: terminal slot rolled back on appendEvent failure', () => {
     const { subagentId } = dispatch({
       intent: 'test',
       agent: 'mock',
+      notify: makeNotifyForTest(tmpHome, '-cancel-slot'),
       _adapterOptions: { mock: { delayMs: 100 } },
     })
 
@@ -196,6 +201,7 @@ describe('dispatch: pump skips non-terminal events after cancel-side terminal', 
     const { subagentId } = dispatch({
       intent: 'test',
       agent: 'mock',
+      notify: makeNotifyForTest(tmpHome, '-post-cancel'),
       _adapterOptions: {
         mock: {
           delayMs: 30,
@@ -280,6 +286,7 @@ describe('cancel: cause field distinguishes terminal vs unknown-id', () => {
     const { subagentId } = dispatch({
       intent: 'test',
       agent: 'mock',
+      notify: makeNotifyForTest(tmpHome, '-cause'),
       _adapterOptions: { mock: { events: [{ type: 'done', summary: 'ok' }] } },
     })
     // Wait for natural completion so dispatch finally-block deregisters aborter
@@ -295,6 +302,7 @@ describe('cancel: deregister-before-abort ordering', () => {
     const { subagentId } = dispatch({
       intent: 'test',
       agent: 'mock',
+      notify: makeNotifyForTest(tmpHome, '-deregister'),
       _adapterOptions: { mock: { delayMs: 100 } },
     })
 
@@ -327,6 +335,7 @@ describe('dispatch pump: terminal mark rolled back when appendEvent throws (race
     const { subagentId } = dispatch({
       intent: 'test',
       agent: 'mock',
+      notify: makeNotifyForTest(tmpHome, '-race28-l154'),
       _adapterOptions: {
         mock: {
           events: [{ type: 'done', summary: 'ok' }],
@@ -443,6 +452,7 @@ describe('dispatch pump: non-terminal appendEvent throw logs dropped event (race
     const { subagentId } = dispatch({
       intent: 'test',
       agent: 'mock',
+      notify: makeNotifyForTest(tmpHome, '-race28-l165'),
       _adapterOptions: {
         mock: {
           events: [
