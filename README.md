@@ -46,16 +46,18 @@ Adapters today: `claude-code`, `codex`, `gemini`, `opencode`,
 npm install            # installs all workspace packages
 npm run build          # builds packages/cnk + packages/notify
 
-# Notify-first dispatch — daemon writes terminal CE to inbox on completion.
-cnk dispatch \
-  --intent 'print Hello, World! and exit' \
-  --agent claude-code \
-  --model claude-sonnet-4-6 \
-  --notify-file /tmp/cnk-inbox/done.json
-# → {"subagentId":"<uuid>"}
+# Sync — blocks until terminal, prints CE envelope, exit code per terminal kind.
+cnk run --agent claude-code 'print Hello, World! and exit'
+# → full CE envelope JSON on stdout; exit 0 done, 1 error, 124 timeout, 130 cancelled
+
+# For AI orchestrator / harness callers — short summary, exit code carries terminal kind.
+cnk run --agent claude-code --format summary 'print Hello, World!'
+# → "Hello, World!"
 ```
 
-Other CLI subcommands: `cnk tail`, `cnk cancel`, `cnk usage --runId`,
+Async / fan-out: `cnk dispatch` returns `{subagentId}` immediately and
+takes a `--notify-exec` or `--notify-file` push target. Other CLI
+subcommands: `cnk tail` (debug-only), `cnk cancel`, `cnk usage --runId`,
 `cnk status`, `cnk sub create|delete|list|ping`,
 `cnk daemon start|stop|status`. See
 [`packages/cnk/README.md`](./packages/cnk/README.md) for the full surface,

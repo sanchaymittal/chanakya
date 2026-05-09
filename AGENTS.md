@@ -64,11 +64,15 @@ mcp__cnk__dispatch({
 })
 ```
 
-From a shell:
+From a shell (sync, gh-style):
 ```bash
-cnk dispatch --intent '...' --agent claude-code \
-  --notify-file /abs/inbox/done.json
+cnk run --agent claude-code '...'
+# blocks until terminal, prints CE envelope, exit code per terminal kind
+# add --format summary for orch-token-minimizing output
 ```
+
+For async / fan-out, `cnk dispatch` returns `{subagentId}` immediately
+and takes `--notify-exec` or `--notify-file` for push delivery.
 
 See `packages/cnk/README.md` for the full CLI/MCP surface.
 
