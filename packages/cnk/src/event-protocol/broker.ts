@@ -21,7 +21,7 @@ async function deliver(sub: Sub, env: CEEnvelope): Promise<void> {
   const sig = sub.signed ? await signEnvelope(sub.signingKey, env) : undefined
   if (sub.target.kind === 'file') return fileDriver(sub.target, env, sig)
   if (sub.target.kind === 'exec') return execDriver(sub.target, env, sig)
-  throw new Error(`unsupported transport kind in MVP: ${sub.target.kind}`)
+  throw new Error(`unsupported transport kind: ${(sub.target as { kind: string }).kind}`)
 }
 
 export async function emit(env: CEEnvelope): Promise<void> {

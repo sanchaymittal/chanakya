@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- `cnk dispatch` now requires non-empty `notify[]` — zero-token-burn architecturally enforced; dropped dead `fifo`/`http` `NotifyTarget` kinds.
+
 ### Removed
 
 - Legacy `chanakya run` orchestrator. Was archived to `old/` in commit

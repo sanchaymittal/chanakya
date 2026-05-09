@@ -20,9 +20,7 @@ export interface CEEnvelope {
 
 export type NotifyTarget =
   | { kind: 'file'; path: string }
-  | { kind: 'fifo'; path: string }
   | { kind: 'exec'; cmd: string; args?: string[]; env?: Record<string, string> }
-  | { kind: 'http'; url: string }
 
 /** AST node shape for the CESQL-subset filter (spec §4.4). */
 export type FilterAST =

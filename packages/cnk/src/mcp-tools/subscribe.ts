@@ -30,14 +30,9 @@ export function validateTarget(t: unknown): NotifyTarget {
   if (typeof obj.kind !== 'string' || !VALID_KINDS.has(obj.kind)) {
     throw new Error('invalid target.kind; expected one of file|exec')
   }
-  if (obj.kind === 'file' || obj.kind === 'fifo') {
+  if (obj.kind === 'file') {
     const tp = t as { kind: string; path?: unknown }
     if (typeof tp.path !== 'string') throw new Error('target.path must be a string')
-  } else if (obj.kind === 'http') {
-    const th = t as { kind: string; url?: unknown }
-    if (typeof th.url !== 'string' || !/^https?:\/\//.test(th.url)) {
-      throw new Error('target.url must be http(s) URL')
-    }
   } else if (obj.kind === 'exec') {
     const te = t as { kind: string; cmd?: unknown }
     if (typeof te.cmd !== 'string' || te.cmd.length === 0) throw new Error('exec target.cmd required')
