@@ -23,14 +23,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   p41, p41-arch/, tasks/, audits/, pre-cnk specs).
 - Root `tsconfig.json` + `vitest.config.ts` (targeted deleted `src/` +
   `tests/`).
+- `packages/chanakya/` umbrella name-pin. Was an empty `module.exports = {}`
+  placeholder for the `@sanchaymittal/chanakya` npm name. Nothing imported
+  it; the only product surface is `@sanchaymittal/cnk`. If a programmatic
+  umbrella is ever needed, recreate from `git log --all`.
 
 ### Added
 
-- npm-workspaces layout: `packages/cnk/`, `packages/notify/`,
-  `packages/chanakya/` (umbrella name-pin; cnk has no programmatic API
-  yet, so the umbrella exports an empty placeholder until that lands).
-  All packages `private: true` with placeholder version `0.0.0` until
-  first publish decision.
+- npm-workspaces layout: `packages/cnk/`, `packages/notify/`. Both
+  `private: true` with placeholder version `0.0.0` until first publish
+  decision.
 - Root `AGENTS.md` rewritten as the single contract for AI coding agents
   working in this repo.
 
