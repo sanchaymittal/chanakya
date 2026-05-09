@@ -74,10 +74,9 @@ async function pollUntilTerminal(
 
 describeIfLive('tier-2 live opencode smoke', () => {
   it('dispatches a real opencode turn and writes the requested file', async () => {
-    // Default model = anthropic/claude-sonnet-4-6 in the adapter, which only
-    // works if the user has an anthropic-direct key in opencode auth. For
-    // opencode-zen-only users, override via CNK_LIVE_OPENCODE_MODEL (e.g.
-    // opencode/hy3-preview-free or opencode/claude-sonnet-4-6).
+    // DEFAULT_MODEL = opencode/minimax-m2.5-free (free zen tier; no billing).
+    // Override via CNK_LIVE_OPENCODE_MODEL for paid models (e.g.
+    // opencode/claude-sonnet-4-6, anthropic/claude-sonnet-4-6).
     const model = process.env.CNK_LIVE_OPENCODE_MODEL
     const { subagentId } = dispatch({
       intent: `Write the exact text 'hello cnk-oc' (no quotes, no newline padding) to the absolute path ${outputFile}. After writing, verify by reading the file back. Do not modify any other files. Do not commit. Do not create a PR.`,
@@ -97,5 +96,48 @@ describeIfLive('tier-2 live opencode smoke', () => {
     expect(existsSync(outputFile)).toBe(true)
     const content = readFileSync(outputFile, 'utf8')
     expect(content).toMatch(/hello cnk-oc/)
+
+    // D10 — terminal usage event must carry full canonical shape.
+    // Single most important regression-defence per spec §3 D10: without these
+    // assertions, the next translate-path drift rides through silently.
+    const usageEvent = events.find(
+      (e) =>
+        e.event.type === 'usage' &&
+        (e.event as { sessionLevel?: boolean }).sessionLevel === true,
+    )
+    expect(usageEvent, 'session-level usage event must be emitted at terminal').toBeDefined()
+    const usage = usageEvent!.event as {
+      type: 'usage'
+      inputTokens: number
+      outputTokens: number
+      cachedTokens: number
+      cacheCreationInputTokens?: number
+      reasoningOutputTokens?: number
+      costUsd?: number
+      durationMs?: number
+      stopReason?: string
+      model?: string
+      sessionId?: string
+      serviceTier?: string
+      sessionLevel?: boolean
+    }
+    expect(usage.inputTokens).toBeGreaterThan(0)
+    expect(typeof usage.outputTokens).toBe('number')
+    expect(typeof usage.cachedTokens).toBe('number')
+    expect(typeof usage.cacheCreationInputTokens).toBe('number')
+    expect(typeof usage.reasoningOutputTokens).toBe('number')
+    expect(typeof usage.costUsd).toBe('number')
+    expect(typeof usage.durationMs).toBe('number')
+    expect(usage.durationMs!).toBeGreaterThanOrEqual(0)
+    expect(usage.stopReason).toBeTruthy()
+    expect(usage.model).toMatch(/^[a-z0-9-]+\/[a-z0-9.\-]+$/i)
+    expect(usage.sessionId).toMatch(/^ses_/)
+    expect(typeof usage.serviceTier).toBe('string')
+
+    // D10 — done.summary harvested from last assistant text part.
+    const doneEvent = events.find((e) => e.event.type === 'done')
+    expect(doneEvent, 'done event must be emitted').toBeDefined()
+    const done = doneEvent!.event as { type: 'done'; summary: string }
+    expect(done.summary.length).toBeGreaterThan(0)
   }, 200_000)
 })
