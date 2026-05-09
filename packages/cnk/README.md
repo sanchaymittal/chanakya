@@ -39,18 +39,26 @@ pushes a terminal CE envelope when the subagent finishes. No polling.
 
 ```bash
 # Fire and forget. Daemon spawns handler with CE envelope on stdin (true push).
+# Single-command shell recipe via --notify-exec-args (JSON array):
+OUT=$(mktemp -t cnk-out.jsonl)
 cnk dispatch \
   --intent 'print Hello, World! and exit' \
   --agent claude-code \
   --model claude-sonnet-4-6 \
-  --notify-exec /abs/handler.sh
+  --notify-exec /bin/sh \
+  --notify-exec-args "[\"-c\",\"cat >> $OUT\"]"
 # → {"subagentId":"<uuid>"}
+# Then: until [ -s "$OUT" ]; do sleep 1; done; cat "$OUT"
 ```
+
+`--notify-exec <cmd>` runs `cmd` directly (no shell). Pass `--notify-exec-args
+'<json-array>'` for arguments — daemon spawns `cmd` with those argv, CE
+envelope on stdin, env vars `CNK_SUBAGENT_ID`, `CNK_EVENT_TYPE`, `CNK_SEQUENCE`.
 
 `--notify-file <path>` is the other shape: the daemon appends the CE envelope
 to `<path>` (NDJSON) on terminal — consumer poll-detects (`until [ -s ]; cat`).
 Prefer exec for true push (process wakes on the event); use file for ad-hoc
-shell where spinning up a handler script isn't worth it.
+shell where you don't need argv control.
 
 To stream events instead of (or in addition to) notify:
 

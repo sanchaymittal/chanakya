@@ -77,6 +77,68 @@ describe('cnk dispatch CLI fields', () => {
     restore()
   })
 
+  it('accepts --notify-exec + --notify-exec-args (JSON array)', async () => {
+    const { sock, restore } = setupHome()
+    let captured: any
+    const stop = await startRpcServer(sock, {
+      dispatch: async (p) => { captured = p; return { subagentId: 'X' } },
+    })
+    const code = await runDispatchCli(
+      ['--intent', 'hi', '--agent', 'mock', '--notify-exec', '/bin/sh', '--notify-exec-args', '["-c","cat >> /tmp/x.json"]'],
+      { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
+    )
+    expect(code).toBe(0)
+    expect(captured.notify).toEqual([{ kind: 'exec', cmd: '/bin/sh', args: ['-c', 'cat >> /tmp/x.json'] }])
+    await stop()
+    restore()
+  })
+
+  it('rejects --notify-exec-args that is not a JSON array of strings', async () => {
+    const { sock, restore } = setupHome()
+    const stop = await startRpcServer(sock, { dispatch: async () => ({ subagentId: 'X' }) })
+    const stderrLines: string[] = []
+    const orig = process.stderr.write.bind(process.stderr)
+    process.stderr.write = (s: string | Uint8Array, ...rest: unknown[]) => {
+      stderrLines.push(typeof s === 'string' ? s : String(s))
+      return orig(s, ...(rest as []))
+    }
+    try {
+      const code = await runDispatchCli(
+        ['--intent', 'hi', '--agent', 'mock', '--notify-exec', '/bin/sh', '--notify-exec-args', '"-c"'],
+        { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
+      )
+      expect(code).toBe(1)
+      expect(stderrLines.join('')).toMatch(/JSON array of strings/i)
+    } finally {
+      process.stderr.write = orig
+      await stop()
+      restore()
+    }
+  })
+
+  it('rejects --notify-exec-args without --notify-exec', async () => {
+    const { sock, restore } = setupHome()
+    const stop = await startRpcServer(sock, { dispatch: async () => ({ subagentId: 'X' }) })
+    const stderrLines: string[] = []
+    const orig = process.stderr.write.bind(process.stderr)
+    process.stderr.write = (s: string | Uint8Array, ...rest: unknown[]) => {
+      stderrLines.push(typeof s === 'string' ? s : String(s))
+      return orig(s, ...(rest as []))
+    }
+    try {
+      const code = await runDispatchCli(
+        ['--intent', 'hi', '--agent', 'mock', '--notify-file', '/tmp/x.json', '--notify-exec-args', '["-c","cat"]'],
+        { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
+      )
+      expect(code).toBe(1)
+      expect(stderrLines.join('')).toMatch(/--notify-exec-args requires --notify-exec/i)
+    } finally {
+      process.stderr.write = orig
+      await stop()
+      restore()
+    }
+  })
+
   it('forwards permissionMode + sandboxMode flags', async () => {
     const { sock, restore } = setupHome()
     let captured: any
