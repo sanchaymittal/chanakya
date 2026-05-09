@@ -91,6 +91,7 @@ describeIfBuilt('tier-3 stdio MCP transport', () => {
     const dispatchDef = r.tools.find((t) => t.name === 'dispatch')!
     expect(dispatchDef.inputSchema.required).toContain('intent')
     expect(dispatchDef.inputSchema.required).toContain('agent')
+    expect(dispatchDef.inputSchema.required).toContain('notify')
     const dispatchProps = dispatchDef.inputSchema.properties as Record<
       string,
       { enum?: readonly string[] }
@@ -104,6 +105,7 @@ describeIfBuilt('tier-3 stdio MCP transport', () => {
     const dispatchOut = (await callTool('dispatch', {
       intent: 'tier3 smoke',
       agent: 'mock',
+      notify: [{ kind: 'file', path: `/tmp/cnk-tier3-${Date.now()}.json` }],
     })) as { subagentId: string }
     expect(dispatchOut.subagentId).toMatch(/^[0-9a-f-]{36}$/)
 
@@ -144,7 +146,7 @@ describeIfBuilt('tier-3 stdio MCP transport', () => {
   it('dispatch with empty intent returns a JSON-encoded error (isError=true)', async () => {
     const res = await client.callTool({
       name: 'dispatch',
-      arguments: { intent: '', agent: 'mock' },
+      arguments: { intent: '', agent: 'mock', notify: [{ kind: 'file', path: '/tmp/x.json' }] },
     })
     expect(res.isError).toBe(true)
     const block = (res.content as Array<{ type: string; text: string }>)[0]
@@ -155,8 +157,19 @@ describeIfBuilt('tier-3 stdio MCP transport', () => {
   it('dispatch with unsupported agent returns a JSON-encoded error', async () => {
     const res = await client.callTool({
       name: 'dispatch',
-      arguments: { intent: 'x', agent: 'unsupported' },
+      arguments: { intent: 'x', agent: 'unsupported', notify: [{ kind: 'file', path: '/tmp/x.json' }] },
     })
     expect(res.isError).toBe(true)
+  })
+
+  it('dispatch without notify returns isError:true with notify[] required message', async () => {
+    const res = await client.callTool({
+      name: 'dispatch',
+      arguments: { intent: 'x', agent: 'mock' },
+    })
+    expect(res.isError).toBe(true)
+    const block = (res.content as Array<{ type: string; text: string }>)[0]
+    const parsed = JSON.parse(block.text) as { error: string }
+    expect(parsed.error).toMatch(/notify\[\] required/)
   })
 })

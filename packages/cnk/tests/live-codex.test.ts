@@ -15,6 +15,7 @@ import { dispatch } from '../src/tools/dispatch.js'
 import { tail } from '../src/tools/tail.js'
 import { _resetForTests } from '../src/subagent-store.js'
 import type { AgentEvent } from '../src/adapter.js'
+import { makeNotifyForTest } from './helpers/notify.js'
 
 const LIVE = process.env.CNK_LIVE_SMOKE === '1'
 const HAS_AUTH =
@@ -91,6 +92,7 @@ describeIfLive('tier-2 live codex smoke', () => {
       intent: `Write the exact text 'hello cnk' (no quotes, no newline) to a file named cnk-codex-smoke.txt in the current working directory. Do not modify any other files. Do not commit. Do not create a PR.`,
       agent: 'codex',
       cwd: tmpCwd,
+      notify: makeNotifyForTest(tmpHome, '-codex-smoke'),
     })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
 
@@ -112,6 +114,13 @@ describeIfLive('tier-2 live codex smoke', () => {
     expect(existsSync(outputFile)).toBe(true)
     const content = readFileSync(outputFile, 'utf8')
     expect(content).toMatch(/hello cnk/)
+
+    // Assert notify-file CE delivery end-to-end
+    const notifyPath = join(tmpHome, 'cnk-test-codex-smoke.json')
+    expect(existsSync(notifyPath), 'notify-file must be populated with terminal CE').toBe(true)
+    const ce = JSON.parse(readFileSync(notifyPath, 'utf8').trim())
+    expect(ce.type).toBe('dev.cnk.subagent.terminal.v1')
+    expect(ce.subject).toBe(subagentId)
   }, 200_000)
 
   it('command_execution intent emits paired tool_call + tool_result with matching callId', async () => {
@@ -120,6 +129,7 @@ describeIfLive('tier-2 live codex smoke', () => {
 Output the result and stop. Do not create any files. Do not commit.`,
       agent: 'codex',
       cwd: tmpCwd,
+      notify: makeNotifyForTest(tmpHome, '-codex-tools'),
     })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
 
@@ -164,5 +174,12 @@ Output the result and stop. Do not create any files. Do not commit.`,
       bashResults.length,
       'Expected at least one tool_result with output containing "hello-cnk-tool-result"',
     ).toBeGreaterThanOrEqual(1)
+
+    // Assert notify-file CE delivery end-to-end
+    const notifyPath = join(tmpHome, 'cnk-test-codex-tools.json')
+    expect(existsSync(notifyPath), 'notify-file must be populated with terminal CE').toBe(true)
+    const ce = JSON.parse(readFileSync(notifyPath, 'utf8').trim())
+    expect(ce.type).toBe('dev.cnk.subagent.terminal.v1')
+    expect(ce.subject).toBe(subagentId)
   }, 200_000)
 })

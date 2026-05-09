@@ -15,6 +15,7 @@ import { dispatch } from '../src/tools/dispatch.js'
 import { tail } from '../src/tools/tail.js'
 import { _resetForTests } from '../src/subagent-store.js'
 import type { AgentEvent } from '../src/adapter.js'
+import { makeNotifyForTest } from './helpers/notify.js'
 
 const LIVE = process.env.CNK_LIVE_SMOKE === '1'
 
@@ -75,6 +76,7 @@ describeIfLive('tier-2 live gemini smoke', () => {
       intent: `Write the exact text 'hello cnk' (no quotes, no newline padding) to the absolute path ${outputFile}. Use a shell command if needed. Do not modify any other files. Do not commit. Do not create a PR.`,
       agent: 'gemini',
       cwd: tmpCwd,
+      notify: makeNotifyForTest(tmpHome, '-gemini-smoke'),
     })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
 
@@ -117,5 +119,12 @@ describeIfLive('tier-2 live gemini smoke', () => {
     expect(done).toBeDefined()
     // Free-tier 0.38.1 emits a final non-empty assistant message for any successful prompt.
     expect(done.summary.length).toBeGreaterThan(0)
+
+    // Assert notify-file CE delivery end-to-end
+    const notifyPath = join(tmpHome, 'cnk-test-gemini-smoke.json')
+    expect(existsSync(notifyPath), 'notify-file must be populated with terminal CE').toBe(true)
+    const ce = JSON.parse(readFileSync(notifyPath, 'utf8').trim())
+    expect(ce.type).toBe('dev.cnk.subagent.terminal.v1')
+    expect(ce.subject).toBe(subagentId)
   }, 260_000)
 })

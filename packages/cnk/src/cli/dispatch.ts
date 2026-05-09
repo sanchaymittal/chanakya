@@ -27,9 +27,17 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
         'usage: cnk dispatch --intent <txt> --agent <name> [--model <id>] [--cwd <dir>]\n' +
         '  [--permission-mode default|plan|acceptEdits|bypassPermissions]\n' +
         '  [--sandbox-mode read-only|workspace-write|danger-full-access]\n' +
-        '  [--notify-file <path> | --notify-exec <cmd>]\n' +
+        '  --notify-file <path> | --notify-exec <cmd>  (required)\n' +
         '  [--parent-context-json <json>]\n' +
         '  [--input-json <full-payload-json>]\n',
+      )
+      return 1
+    }
+    if (!args['notify-file'] && !args['notify-exec']) {
+      process.stderr.write(
+        '--notify-file <path> or --notify-exec <cmd> required.\n' +
+        'cnk dispatches MUST commit to a push-delivery target (zero-token-burn architecture).\n' +
+        'For ad-hoc shell use: --notify-file /tmp/cnk-out-$$.json then `cat` the file post-done.\n',
       )
       return 1
     }
@@ -43,7 +51,7 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
     const notify: Array<{ kind: 'file'; path: string } | { kind: 'exec'; cmd: string }> = []
     if (args['notify-file']) notify.push({ kind: 'file', path: args['notify-file'] })
     if (args['notify-exec']) notify.push({ kind: 'exec', cmd: args['notify-exec'] })
-    if (notify.length > 0) payload.notify = notify
+    payload.notify = notify
     if (args['parent-context-json']) {
       try { payload.parentContext = JSON.parse(args['parent-context-json']) }
       catch (err) { process.stderr.write(`invalid --parent-context-json: ${err instanceof Error ? err.message : String(err)}\n`); return 1 }

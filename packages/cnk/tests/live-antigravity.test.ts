@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { dispatch } from '../src/tools/dispatch.js'
 import { tail } from '../src/tools/tail.js'
 import { _resetForTests } from '../src/subagent-store.js'
+import { makeNotifyForTest } from './helpers/notify.js'
 
 const LIVE = process.env.CNK_LIVE_SMOKE === '1'
 const HAS_AUTH = existsSync(join(homedir(), '.antigravity'))
@@ -61,6 +62,7 @@ describeIfLive('tier-2 live antigravity smoke', () => {
       intent: `Write the exact text 'hello cnk-ag' (no quotes, no newline padding) to the absolute path ${outputFile}. After writing, verify by reading the file back. Do not modify any other files. Do not commit. Do not create a PR.`,
       agent: 'antigravity',
       cwd: tmpCwd,
+      notify: makeNotifyForTest(tmpHome, '-ag-smoke'),
     })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)
 
@@ -74,5 +76,12 @@ describeIfLive('tier-2 live antigravity smoke', () => {
     expect(existsSync(outputFile)).toBe(true)
     const content = readFileSync(outputFile, 'utf8')
     expect(content).toMatch(/hello cnk-ag/)
+
+    // Assert notify-file CE delivery end-to-end
+    const notifyPath = join(tmpHome, 'cnk-test-ag-smoke.json')
+    expect(existsSync(notifyPath), 'notify-file must be populated with terminal CE').toBe(true)
+    const ce = JSON.parse(readFileSync(notifyPath, 'utf8').trim())
+    expect(ce.type).toBe('dev.cnk.subagent.terminal.v1')
+    expect(ce.subject).toBe(subagentId)
   }, 200_000)
 })

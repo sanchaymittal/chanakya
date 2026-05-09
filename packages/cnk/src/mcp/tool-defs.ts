@@ -45,6 +45,14 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
   for (const k of Object.keys(args)) {
     if (!k.startsWith('_')) cleaned[k] = args[k]
   }
+  // Notify is required at the trust boundary — orchestrators MUST commit to a
+  // push-delivery target so the inbound channel is owned by the harness/OS,
+  // not a polling loop burning model tokens.
+  if (!Array.isArray(cleaned.notify) || cleaned.notify.length === 0) {
+    throw new Error(
+      'notify[] required: pass at least one NotifyTarget {kind:"file",path} | {kind:"exec",cmd} — orchestrators MUST use push delivery (zero-token-burn architecture).',
+    )
+  }
   return cleaned as unknown as DispatchInput
 }
 
@@ -53,8 +61,8 @@ export const TOOL_DEFS = [
     name: 'dispatch',
     description:
       'Spawn a subagent in the named coding-agent. Non-blocking: returns {subagentId} immediately; the daemon runs the worker in a detached pump. ' +
-      'CANONICAL TERMINAL DELIVERY = `notify[]` (push). Pass one or more NotifyTarget entries; the daemon writes a CloudEvents terminal envelope to each on `done`/`error`. ' +
-      'Caller burns ZERO model tokens between dispatch and terminal — the inbound channel is owned by the harness/OS (file write, exec spawn, FIFO, HTTP POST). ' +
+      'TERMINAL DELIVERY: caller MUST pass at least one NotifyTarget in `notify[]` (push). The daemon writes a CloudEvents terminal envelope to each on `done`/`error`. ' +
+      'Caller burns ZERO model tokens between dispatch and terminal — the inbound channel is owned by the harness/OS (file write or exec spawn). ' +
       'Echo `parentContext` ({harness,sessionId,callId,...}) so the terminal envelope can be correlated by the harness wake-hook. ' +
       'Use `tail` ONLY for human/CLI debugging or when streaming progress to a TTY — orchestrators MUST NOT poll.',
     inputSchema: {
@@ -89,22 +97,18 @@ export const TOOL_DEFS = [
         },
         notify: {
           type: 'array',
+          minItems: 1,
           description:
-            'Per-dispatch transient subscriptions (oneShot, filtered to terminal events of this subagent). ' +
-            'Recommended for ALL non-debug callers — replaces tail-polling. ' +
+            'Per-dispatch transient subscriptions (oneShot, filtered to terminal events of this subagent). Required: at least one entry. ' +
             'Each entry is a NotifyTarget: ' +
             '`{kind:"file", path:"/abs/inbox.ndjson"}` (append CE envelope) | ' +
-            '`{kind:"fifo", path:"/abs/fifo"}` (write CE envelope) | ' +
-            '`{kind:"exec", cmd:"/abs/hook", args?:string[], env?:Record<string,string>}` (spawn cmd with envelope on stdin) | ' +
-            '`{kind:"http", url:"https://..."}` (POST envelope). ' +
+            '`{kind:"exec", cmd:"/abs/hook", args?:string[], env?:Record<string,string>}` (spawn cmd with envelope on stdin). ' +
             'cmd must be absolute or PATH-resolvable; relative paths and `..` are rejected.',
           items: {
             type: 'object',
             oneOf: [
               { properties: { kind: { const: 'file' }, path: { type: 'string' } }, required: ['kind', 'path'] },
-              { properties: { kind: { const: 'fifo' }, path: { type: 'string' } }, required: ['kind', 'path'] },
               { properties: { kind: { const: 'exec' }, cmd: { type: 'string' }, args: { type: 'array', items: { type: 'string' } }, env: { type: 'object' } }, required: ['kind', 'cmd'] },
-              { properties: { kind: { const: 'http' }, url: { type: 'string' } }, required: ['kind', 'url'] },
             ],
           },
         },
@@ -115,7 +119,7 @@ export const TOOL_DEFS = [
             'Conventionally `{harness, sessionId, callId}`; harness-specific fields allowed.',
         },
       },
-      required: ['intent', 'agent'],
+      required: ['intent', 'agent', 'notify'],
     },
   },
   {

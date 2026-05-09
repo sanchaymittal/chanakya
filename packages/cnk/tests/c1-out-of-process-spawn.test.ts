@@ -55,6 +55,7 @@ describe('C1 — out-of-process subagent spawn', () => {
     const cleaned = validateDispatchInput({
       intent: 'x',
       agent: 'mock',
+      notify: [{ kind: 'file', path: '/tmp/x.json' }],
       _subagentId: 'attacker-injected-id',
       _skipSetup: true,
       _inProcess: true,

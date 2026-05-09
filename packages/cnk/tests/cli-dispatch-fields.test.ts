@@ -20,6 +20,63 @@ function setupHome(): { home: string; sock: string; restore: () => void } {
 }
 
 describe('cnk dispatch CLI fields', () => {
+  it('exits 1 with required-notify error when neither --notify-file nor --notify-exec passed', async () => {
+    const { sock, restore } = setupHome()
+    const stop = await startRpcServer(sock, {
+      dispatch: async (_p) => ({ subagentId: 'X' }),
+    })
+    const stderrLines: string[] = []
+    const orig = process.stderr.write.bind(process.stderr)
+    process.stderr.write = (s: string | Uint8Array, ...rest: unknown[]) => {
+      stderrLines.push(typeof s === 'string' ? s : String(s))
+      return orig(s, ...(rest as []))
+    }
+    try {
+      const code = await runDispatchCli(
+        ['--intent', 'hi', '--agent', 'mock'],
+        { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
+      )
+      expect(code).toBe(1)
+      expect(stderrLines.join('')).toMatch(/--notify-file.*or.*--notify-exec.*required/i)
+    } finally {
+      process.stderr.write = orig
+      await stop()
+      restore()
+    }
+  })
+
+  it('accepts --notify-file <path>', async () => {
+    const { sock, restore } = setupHome()
+    let captured: any
+    const stop = await startRpcServer(sock, {
+      dispatch: async (p) => { captured = p; return { subagentId: 'X' } },
+    })
+    const code = await runDispatchCli(
+      ['--intent', 'hi', '--agent', 'mock', '--notify-file', '/tmp/x.json'],
+      { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
+    )
+    expect(code).toBe(0)
+    expect(captured.notify).toEqual([{ kind: 'file', path: '/tmp/x.json' }])
+    await stop()
+    restore()
+  })
+
+  it('accepts --notify-exec /usr/bin/true', async () => {
+    const { sock, restore } = setupHome()
+    let captured: any
+    const stop = await startRpcServer(sock, {
+      dispatch: async (p) => { captured = p; return { subagentId: 'X' } },
+    })
+    const code = await runDispatchCli(
+      ['--intent', 'hi', '--agent', 'mock', '--notify-exec', '/usr/bin/true'],
+      { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
+    )
+    expect(code).toBe(0)
+    expect(captured.notify).toEqual([{ kind: 'exec', cmd: '/usr/bin/true' }])
+    await stop()
+    restore()
+  })
+
   it('forwards permissionMode + sandboxMode flags', async () => {
     const { sock, restore } = setupHome()
     let captured: any
@@ -27,28 +84,12 @@ describe('cnk dispatch CLI fields', () => {
       dispatch: async (p) => { captured = p; return { subagentId: 'X' } },
     })
     const code = await runDispatchCli(
-      ['--intent', 'hi', '--agent', 'mock', '--permission-mode', 'plan', '--sandbox-mode', 'read-only'],
+      ['--intent', 'hi', '--agent', 'mock', '--notify-file', '/tmp/x.json', '--permission-mode', 'plan', '--sandbox-mode', 'read-only'],
       { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
     )
     expect(code).toBe(0)
     expect(captured.permissionMode).toBe('plan')
     expect(captured.sandboxMode).toBe('read-only')
-    await stop()
-    restore()
-  })
-
-  it('forwards --notify-file as NotifyTarget[]', async () => {
-    const { sock, restore } = setupHome()
-    let captured: any
-    const stop = await startRpcServer(sock, {
-      dispatch: async (p) => { captured = p; return { subagentId: 'X' } },
-    })
-    const code = await runDispatchCli(
-      ['--intent', 'hi', '--agent', 'mock', '--notify-file', '/tmp/notify.json'],
-      { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
-    )
-    expect(code).toBe(0)
-    expect(captured.notify).toEqual([{ kind: 'file', path: '/tmp/notify.json' }])
     await stop()
     restore()
   })
@@ -60,7 +101,7 @@ describe('cnk dispatch CLI fields', () => {
       dispatch: async (p) => { captured = p; return { subagentId: 'X' } },
     })
     const code = await runDispatchCli(
-      ['--intent', 'hi', '--agent', 'mock', '--parent-context-json', '{"harness":"cc","sessionId":"s1"}'],
+      ['--intent', 'hi', '--agent', 'mock', '--notify-file', '/tmp/x.json', '--parent-context-json', '{"harness":"cc","sessionId":"s1"}'],
       { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
     )
     expect(code).toBe(0)
