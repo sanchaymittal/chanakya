@@ -10,11 +10,8 @@ repository. It supersedes the deleted `CLAUDE.md` and `GEMINI.md`.
 
 - `packages/cnk/` — daemon + thin CLI + MCP shim + adapters
 - `packages/notify/` — `cnk-notify` CLI shim for `kind=exec` subscriber transport
-- `packages/chanakya/` — umbrella package for the `@sanchaymittal/chanakya`
-  npm name (currently a placeholder; will re-export cnk when cnk ships a
-  programmatic API)
 
-All three packages are `private: true` with `version: 0.0.0`. Nothing is
+Both packages are `private: true` with `version: 0.0.0`. Nothing is
 published to npm. Versions are placeholders until a future release decision.
 
 ## Where to add code
