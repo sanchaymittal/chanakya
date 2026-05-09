@@ -25,14 +25,12 @@ const describeIfLive = LIVE && HAS_AUTH ? describe : describe.skip
 let tmpHome: string
 let tmpCwd: string
 let outputFile: string
-let notifyFile: string
 
 beforeEach(() => {
   tmpHome = mkdtempSync(join(tmpdir(), 'cnk-live-home-'))
   tmpCwd = mkdtempSync(join(tmpdir(), 'cnk-live-cwd-'))
   process.env.CNK_HOME = tmpHome
   outputFile = join(tmpCwd, 'cnk-claude-smoke.txt')
-  notifyFile = join(tmpHome, 'cnk-live-notify.json')
   _resetForTests()
 })
 
