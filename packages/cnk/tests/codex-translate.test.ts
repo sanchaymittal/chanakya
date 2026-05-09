@@ -4,8 +4,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { translateThreadEvent, buildCodexStartOptions } from '../src/adapters/codex.js'
+import { translateThreadEvent, buildCodexStartOptions, buildCodexSessionUsage } from '../src/adapters/codex.js'
 import type { AgentEvent } from '../src/adapter.js'
+import type { CodexSessionState } from '../src/adapters/codex.js'
 
 /** Helper: unwrap a single-event result. */
 function single(out: AgentEvent | AgentEvent[] | null): AgentEvent | null {
@@ -288,7 +289,8 @@ describe('translateThreadEvent', () => {
 
   // ── turn / top-level ─────────────────────────────────────────────────────
 
-  it('turn.completed → usage with cached_input_tokens mapped to cachedTokens', () => {
+  // D1: all 4 SDK Usage fields forwarded including reasoning_output_tokens
+  it('turn.completed → usage with all 4 SDK fields including reasoningOutputTokens (D1)', () => {
     const out = single(translateThreadEvent({
       type: 'turn.completed',
       usage: {
@@ -303,7 +305,18 @@ describe('translateThreadEvent', () => {
       inputTokens: 1234,
       outputTokens: 567,
       cachedTokens: 100,
+      reasoningOutputTokens: 200,
     })
+  })
+
+  // D2: per-turn usage event must NOT carry sessionLevel
+  it('turn.completed per-turn usage event has no sessionLevel property (D2)', () => {
+    const out = single(translateThreadEvent({
+      type: 'turn.completed',
+      usage: { input_tokens: 10, output_tokens: 5, cached_input_tokens: 0, reasoning_output_tokens: 0 },
+    }))
+    expect(out).not.toBeNull()
+    expect((out as Record<string, unknown>).sessionLevel).toBeUndefined()
   })
 
   it('turn.failed → error event', () => {
@@ -356,6 +369,84 @@ describe('translateThreadEvent', () => {
 
   it('unknown event type → null', () => {
     expect(translateThreadEvent({ type: 'unknown.event' })).toBeNull()
+  })
+})
+
+// ── buildCodexSessionUsage — D3-D9 ──────────────────────────────────────────
+
+function makeSession(overrides: Partial<CodexSessionState> = {}): CodexSessionState {
+  return {
+    sessionId: 'ses_abc',
+    inputTokens: 0,
+    outputTokens: 0,
+    cachedTokens: 0,
+    reasoningOutputTokens: 0,
+    numTurns: 0,
+    startMs: Date.now() - 500,
+    sessionUsageEmitted: false,
+    ...overrides,
+  }
+}
+
+describe('buildCodexSessionUsage', () => {
+  // D3: sessionLevel: true
+  it('returns usage event with sessionLevel: true (D3)', () => {
+    const result = buildCodexSessionUsage(makeSession(), 'gpt-4o')
+    expect(result.sessionLevel).toBe(true)
+  })
+
+  // D4: aggregates all token counts
+  it('aggregates all four token count fields from session state (D4)', () => {
+    const session = makeSession({
+      inputTokens: 1000,
+      outputTokens: 200,
+      cachedTokens: 300,
+      reasoningOutputTokens: 50,
+    })
+    const result = buildCodexSessionUsage(session, 'gpt-4o')
+    expect(result.inputTokens).toBe(1000)
+    expect(result.outputTokens).toBe(200)
+    expect(result.cachedTokens).toBe(300)
+    expect(result.reasoningOutputTokens).toBe(50)
+  })
+
+  // D5: sessionId populated from session state when truthy string
+  it('sessionId equals session.sessionId when it is a non-empty string (D5)', () => {
+    const session = makeSession({ sessionId: 'ses_xyz' })
+    const result = buildCodexSessionUsage(session, 'gpt-5')
+    expect(result.sessionId).toBe('ses_xyz')
+  })
+
+  // D6: sessionId === undefined when state.sessionId is empty string
+  it('sessionId is undefined when state.sessionId is empty string (D6)', () => {
+    const session = makeSession({ sessionId: '' })
+    const result = buildCodexSessionUsage(session, 'gpt-5')
+    expect(result.sessionId).toBeUndefined()
+  })
+
+  // D7: costUsd: 0, serviceTier: 'codex', zero-fill cache breakdown
+  it('costUsd is 0, serviceTier is codex, cache breakdown fields are all 0 (D7)', () => {
+    const result = buildCodexSessionUsage(makeSession(), undefined)
+    expect(result.costUsd).toBe(0)
+    expect(result.serviceTier).toBe('codex')
+    expect(result.cacheCreationInputTokens).toBe(0)
+    expect(result.ephemeral5mInputTokens).toBe(0)
+    expect(result.ephemeral1hInputTokens).toBe(0)
+  })
+
+  // D8: numTurns matches session counter
+  it('numTurns equals session.numTurns (D8)', () => {
+    const session = makeSession({ numTurns: 7 })
+    const result = buildCodexSessionUsage(session, 'o3')
+    expect(result.numTurns).toBe(7)
+  })
+
+  // D9: durationMs is non-negative number
+  it('durationMs is a non-negative number (D9)', () => {
+    const session = makeSession({ startMs: Date.now() - 1200 })
+    const result = buildCodexSessionUsage(session, 'gpt-4o')
+    expect(typeof result.durationMs).toBe('number')
+    expect(result.durationMs).toBeGreaterThanOrEqual(0)
   })
 })
 
