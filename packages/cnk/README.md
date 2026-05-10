@@ -175,7 +175,5 @@ overhead. The CLI default sysprompt remains.
 
 Structural fix: pending publication of `@google/gemini-cli-sdk` (currently
 source-only at github.com/google-gemini/gemini-cli `packages/sdk/`), which
-exposes a custom `instructions:` field that replaces the default
-sysprompt. See
-`docs/superpowers/specs/2026-05-08-gemini-adapter-sdk-migration-design.md`
-§12 for the future migration path.
+exposes a custom `instructions:` field that would replace the default sysprompt
+and allow the adapter to suppress the overhead entirely.
