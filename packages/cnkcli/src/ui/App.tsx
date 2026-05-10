@@ -1,5 +1,8 @@
 import React, { useState } from 'react'
 import { Box, Text, useApp, useInput } from 'ink'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { Sidebar } from './Sidebar.js'
 import { TailPane } from './TailPane.js'
 import { Statusline } from './Statusline.js'
@@ -11,7 +14,16 @@ import { readHistory, appendHistory } from '../state/history.js'
 import { parseSlash } from '../slash/parser.js'
 import { runHandler, type HandlerContext } from '../slash/handlers.js'
 import type { AdapterName } from '../daemon/adapters.js'
-import type { DaemonClient } from '../daemon/client.js'
+import type { DaemonClient, NotifyTarget } from '../daemon/client.js'
+
+/** Daemon's trust boundary rejects dispatch w/o `notify[]` (zero-token-burn
+ * architecture). cnkcli watches JSONL directly via fs.watch so doesn't need
+ * the notify file's contents — this default exists purely to satisfy the
+ * RPC contract. Path is unique per dispatch (UUID) and lives in $TMPDIR; OS
+ * cleans it up. PR #411 follow-up fix. */
+function defaultNotify(): NotifyTarget[] {
+  return [{ kind: 'file', path: path.join(tmpdir(), `cnkcli-notify-${randomUUID()}.json`) }]
+}
 
 export interface AppProps {
   daemon: DaemonClient
@@ -58,7 +70,8 @@ export function App({ daemon }: AppProps): React.ReactElement {
       setActiveAgent(n)
       writeActiveAgent(n)
     },
-    dispatch: async (agent, intent) => daemon.dispatch({ agent, intent, cwd: process.cwd() }),
+    dispatch: async (agent, intent) =>
+      daemon.dispatch({ agent, intent, cwd: process.cwd(), notify: defaultNotify() }),
     cancel: async (id) => daemon.cancel(id),
     quit: () => exit(),
     showHelp: () => setHelpOpen(true),
@@ -78,7 +91,12 @@ export function App({ daemon }: AppProps): React.ReactElement {
       return
     }
     try {
-      const id = await daemon.dispatch({ agent: activeAgent, intent: text, cwd: process.cwd() })
+      const id = await daemon.dispatch({
+        agent: activeAgent,
+        intent: text,
+        cwd: process.cwd(),
+        notify: defaultNotify(),
+      })
       ctx.log(`dispatched ${id}`)
     } catch (e) {
       ctx.log(`dispatch error: ${(e as Error).message}`)

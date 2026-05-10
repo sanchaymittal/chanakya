@@ -1,5 +1,8 @@
 import type { UdsClient } from '@sanchaymittal/cnk/dist/client/uds-client.js'
+import type { NotifyTarget } from '@sanchaymittal/cnk/dist/event-protocol/types.js'
 import type { AdapterName } from './adapters.js'
+
+export type { NotifyTarget }
 
 export interface DispatchInput {
   agent: AdapterName
@@ -8,6 +11,10 @@ export interface DispatchInput {
   model?: string
   permissionMode?: 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions'
   sandboxMode?: 'read-only' | 'workspace-write' | 'danger-full-access'
+  /** Daemon trust boundary requires at least one NotifyTarget. cnkcli supplies
+   * a temp-file default in App's dispatch wrapper so callers don't need to
+   * think about it. PR #411 follow-up. */
+  notify?: NotifyTarget[]
 }
 
 export interface DispatchOutput {
