@@ -57,6 +57,10 @@ export function openDb(): Database.Database {
   db.exec(SCHEMA_SQL)
   // 0600 mode so signing keys at rest are FS-ACL trusted (spec §6.1).
   chmodSync(join(dir, 'cnk.db'), 0o600)
+  // WAL mode creates cnk.db-wal and cnk.db-shm sidecars that hold recent writes
+  // including signing key material — protect them at the same level.
+  try { chmodSync(join(dir, 'cnk.db-wal'), 0o600) } catch { /* may not exist on first open */ }
+  try { chmodSync(join(dir, 'cnk.db-shm'), 0o600) } catch { /* may not exist on first open */ }
   _db = db
   return _db
 }
