@@ -4,7 +4,7 @@
  *
  * Validates:
  *   - Binary launches (`cnk serve`)
- *   - tools/list returns 3 entries (dispatch, tail, cancel)
+ *   - tools/list returns 8 entries (dispatch, tail, cancel, subscribe, unsubscribe, list_subscriptions, sub_ping, rotate_signing_key)
  *   - tools/call round-trips JSON-RPC correctly
  *   - dispatch → tail polling loop completes against the mock adapter
  *
