@@ -109,7 +109,15 @@ export class AntigravityAgentAdapter implements AgentAdapter {
     // ac.abort() on an already-finished controller — leaking intent across runs
     // and triggering spurious abort logs. Name the handler so finally can remove it.
     const onAbort = () => ac.abort()
-    args.signal?.addEventListener('abort', onAbort, { once: true })
+    // B2: parity with claude/opencode — pre-check already-aborted signal so a
+    // pre-cancelled caller surfaces as `cancelled` immediately rather than
+    // racing first SDK call. Listener installed for post-start aborts; the
+    // finally{} block below removes it via the named handler.
+    if (args.signal?.aborted) {
+      ac.abort()
+    } else {
+      args.signal?.addEventListener('abort', onAbort, { once: true })
+    }
 
     yield { type: 'agent_init_started' }
 

@@ -90,6 +90,10 @@ export class OpencodeAgentAdapter implements AgentAdapter {
     this._abort = ac
     this._client = null
     this._sessionId = null
+    // B6: capture session start so the session-level usage event reports wall
+    // time across the full run, not just the last assistant message's
+    // info.time.completed - info.time.created window (which was 5-10× short).
+    const sessionStartMs = Date.now()
 
     // Bridge external signal → internal controller.
     // L93: pre-check aborted before adding listener to avoid stale-listener leak;
@@ -279,7 +283,7 @@ export class OpencodeAgentAdapter implements AgentAdapter {
           if (out.type === 'done' && !ac.signal.aborted) {
             // D3: Emit one sessionLevel:true usage event if we captured lastAssistant.
             if (lastAssistant !== null) {
-              const usageEvt = buildSessionUsageFromAssistantMessage(lastAssistant)
+              const usageEvt = buildSessionUsageFromAssistantMessage(lastAssistant, sessionStartMs)
               if (usageEvt !== null) {
                 yield usageEvt
               }
@@ -296,6 +300,15 @@ export class OpencodeAgentAdapter implements AgentAdapter {
             break
           }
 
+          // B1: parity with claude.ts §4.3 path 3 — when terminating with
+          // `error` (session.error → translateEvent → error), emit any
+          // captured session-level usage BEFORE the error so cost telemetry
+          // survives the failure. Without this, sessions that errored after
+          // assistant token use reported zero usage to the harness.
+          if (out.type === 'error' && lastAssistant !== null) {
+            const usageEvt = buildSessionUsageFromAssistantMessage(lastAssistant, sessionStartMs)
+            if (usageEvt !== null) yield usageEvt
+          }
           // fix-list opencode.ts:213: use ||= so a non-terminal event later
           // in the same batch can never reset a terminal flag back to false.
           yieldedTerminal ||= out.type === 'done' || out.type === 'error'
@@ -396,7 +409,7 @@ export class OpencodeAgentAdapter implements AgentAdapter {
  * Returns null if info is null/undefined or info.role !== 'assistant'.
  * Exported for unit tests.
  */
-export function buildSessionUsageFromAssistantMessage(info: any): AgentEvent | null {
+export function buildSessionUsageFromAssistantMessage(info: any, sessionStartMs?: number): AgentEvent | null {
   if (!info || info.role !== 'assistant') return null
 
   const tokens = info.tokens
@@ -415,9 +428,15 @@ export function buildSessionUsageFromAssistantMessage(info: any): AgentEvent | n
     model: (info.providerID && info.modelID) ? `${info.providerID}/${info.modelID}` : undefined,
     sessionId: typeof info.sessionID === 'string' ? info.sessionID : undefined,
     costUsd: typeof info.cost === 'number' ? info.cost : undefined,
-    durationMs: (typeof info.time?.completed === 'number' && typeof info.time?.created === 'number')
-      ? info.time.completed - info.time.created
-      : undefined,
+    // B6: prefer session wall (Date.now - sessionStartMs); fall back to per-
+    // message info.time delta only when caller didn't pass session start
+    // (test paths). Per-message duration is 5-10× shorter than the session
+    // wall and was misreported to the harness if used at session-level.
+    durationMs: typeof sessionStartMs === 'number'
+      ? Date.now() - sessionStartMs
+      : (typeof info.time?.completed === 'number' && typeof info.time?.created === 'number')
+        ? info.time.completed - info.time.created
+        : undefined,
     stopReason: typeof info.finish === 'string' ? info.finish : undefined,
     serviceTier: typeof info.providerID === 'string' ? info.providerID : undefined,
     numTurns: 1,
@@ -545,6 +564,13 @@ export function classifyOpencodeError(err: unknown): Extract<AgentEvent, { type:
     lower.includes('resource_exhausted')
   ) {
     return { type: 'error', kind: 'rate_limit', message, retryable: true, retryAfterMs: 60_000 }
+  }
+  // B4: 5xx server errors are transient (parity with the typed-error path
+  // and with claude.ts classify). Without this, untyped server-side fetch
+  // errors fell through to `unknown / retryable: false` and the dispatch
+  // layer never retried them.
+  if (status !== null && status >= 500 && status < 600) {
+    return { type: 'error', kind: 'transient', message, retryable: true }
   }
   return { type: 'error', kind: 'unknown', message, retryable: false }
 }
