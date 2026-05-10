@@ -25,12 +25,10 @@ describe('event-protocol types', () => {
     expect(sub.subId).toBe('sub_01HXY3K6T9V8R5MQDR9ZB6S7QF')
   })
 
-  it('NotifyTarget kinds are exhaustive (file, fifo, exec, http)', () => {
+  it('NotifyTarget kinds are exhaustive (file | exec only; fifo and http removed in PR #402)', () => {
     const t1: NotifyTarget = { kind: 'file', path: '/tmp/x' }
     const t2: NotifyTarget = { kind: 'exec', cmd: '/bin/true' }
-    const t3: NotifyTarget = { kind: 'fifo', path: '/tmp/x.fifo' }
-    const t4: NotifyTarget = { kind: 'http', url: 'http://localhost:9090/e' }
-    expect([t1.kind, t2.kind, t3.kind, t4.kind]).toEqual(['file', 'exec', 'fifo', 'http'])
+    expect([t1.kind, t2.kind]).toEqual(['file', 'exec'])
   })
 
   it('CEEnvelope has CloudEvents 1.0 mandatory attrs', () => {
