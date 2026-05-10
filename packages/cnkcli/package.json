@@ -1,0 +1,28 @@
+{
+  "name": "@sanchaymittal/cnkcli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "cnk interactive TUI — k9s-for-cnk persistent shell",
+  "type": "module",
+  "main": "./dist/cli.js",
+  "bin": { "cnkcli": "./dist/main.js" },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@sanchaymittal/cnk": "*",
+    "better-sqlite3": "^11.0.0",
+    "ink": "^5.0.1",
+    "react": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/node": "^22.0.0",
+    "@types/react": "^18.3.0",
+    "ink-testing-library": "^4.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^4.1.0"
+  }
+}
