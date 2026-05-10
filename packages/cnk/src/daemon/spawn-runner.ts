@@ -9,54 +9,7 @@ import { spawnSubagent } from './spawn-subagent.js'
 import { recordSubagent } from './pid-store.js'
 import { appendEvent } from '../subagent-store.js'
 import { type DispatchInput, type DispatchOutput } from '../tools/dispatch.js'
-import { getRegistry } from '../event-protocol/registry.js'
-import { insertSub } from '../event-protocol/sub-store.js'
-import { genSigningKey } from '../event-protocol/hmac.js'
-import { parse } from '../event-protocol/cesql/parser.js'
-import { validateTarget } from '../mcp-tools/subscribe.js'
-import { openDb } from '../event-protocol/sqlite.js'
-import { ulid } from 'ulid'
-import type { Sub, NotifyTarget } from '../event-protocol/types.js'
-
-function createTransientSubs(subagentId: string, notify: NotifyTarget[]): void {
-  const validated = notify.map(t => validateTarget(t))
-  const reg = getRegistry()
-  const added: string[] = []
-  try {
-    openDb().transaction(() => {
-      for (const target of validated) {
-        const filter = `subject = '${subagentId}' AND type = 'dev.cnk.subagent.terminal.v1'`
-        const subId = `sub_${ulid()}`
-        const now = new Date().toISOString()
-        const sub: Sub = {
-          subId,
-          filter,
-          filterAST: parse(filter),
-          target,
-          mode: 'structured',
-          signed: false,
-          oneShot: true,
-          signingKey: genSigningKey(),
-          signingKeyPrev: null,
-          signingKeyPrevValidUntil: null,
-          expiresAt: null,
-          lastSeenAt: now,
-          lastSeqByObject: new Map(),
-          failureCount: 0,
-          status: 'active',
-          consumerLabel: `transient:${subagentId}`,
-          createdAt: now,
-        }
-        insertSub(sub)
-        reg.add(sub)
-        added.push(subId)
-      }
-    })()
-  } catch (err) {
-    for (const id of added) reg.remove(id)
-    throw err
-  }
-}
+import { createTransientSubs } from '../event-protocol/transient-subs.js'
 
 export interface SpawnRunnerOptions {
   /** Path to compiled cli.js. Defaults to env CNK_CLI_PATH or computed from import.meta.url. */
