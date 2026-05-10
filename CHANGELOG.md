@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `cnk-statusline` (new `packages/cnk-statusline/`) — standalone Node bin that wires into Claude Code's `statusLine.command` setting and renders live cnk subagent activity in a single line at the bottom of the CC interface (e.g. `⏺ 3 cnk · claude-code 12s ⚙ · codex 8s 💭 · gemini 4s ⏳`). Read-only consumer of `~/.cnk/cnk.db` (table `subagent_pids`) + `~/.cnk/subagents/<id>.jsonl` (first line for cwd, tail for phase). Cwd-scoped filter, ANSI dim, `(silent Ns)` age suffix, width-aware `+N more` truncation. No source coupling to `@sanchaymittal/cnk`. CC-only in v1; Codex / Gemini / OpenCode tracked upstream (no shipped command-backed statusline primitive yet); Antigravity uses VS Code `StatusBarItem` (separate primitive). Install via `npm link` + `~/.claude/settings.json` `refreshInterval: 2`.
 - `cnk run` — sync subcommand modeled on `gh pr view`. Blocks until terminal CE envelope via OS-level push (`fs.watch` → kqueue/inotify, no polling, ~zero CPU/tokens during subagent run); prints to stdout; exits with status code derived from `data.terminal` (0 done, 1 error, 124 timeout, 130 cancelled, 2 invalid). Internally manages a `notify-file` in `$TMPDIR` — caller never sees the temp path. `--timeout <ms>` opt-in (no default; cancel via SIGINT or wrap in shell `timeout(1)`). SIGINT and `--timeout` expiry both fire a `cancel` RPC to the daemon before exiting, so the dispatched subagent stops running rather than orphaning. `--format json|summary|text` selects output shape; harness callers should prefer `--format summary` for ~5-50 tok stdout vs ~500-tok JSON envelope. Replaces the previous multi-step `cnk dispatch ... --notify-exec ... && until [ -s $OUT ]; cat $OUT` recipe with one command.
+- npm-workspaces layout: `packages/cnk/`, `packages/notify/`. Both `private: true` with placeholder version `0.0.0` until first publish decision.
+- Root `AGENTS.md` rewritten as the single contract for AI coding agents working in this repo.
 
 ### Fixed
 
@@ -42,14 +44,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   placeholder for the `@sanchaymittal/chanakya` npm name. Nothing imported
   it; the only product surface is `@sanchaymittal/cnk`. If a programmatic
   umbrella is ever needed, recreate from `git log --all`.
-
-### Added
-
-- npm-workspaces layout: `packages/cnk/`, `packages/notify/`. Both
-  `private: true` with placeholder version `0.0.0` until first publish
-  decision.
-- Root `AGENTS.md` rewritten as the single contract for AI coding agents
-  working in this repo.
 
 ### Changed
 
