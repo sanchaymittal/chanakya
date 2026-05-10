@@ -8,7 +8,7 @@ import {
   _markTerminalEmitted,
   _unmarkTerminalEmittedForCancelRollback,
 } from './dispatch.js'
-import { listLiveSubagents } from '../daemon/pid-store.js'
+import { listLiveSubagents, removeSubagent } from '../daemon/pid-store.js'
 
 export interface CancelInput {
   subagentId: string
@@ -26,6 +26,8 @@ function tryCancelOutOfProcess(subagentId: string): boolean {
     const match = live.find((r) => r.subagentId === subagentId)
     if (!match) return false
     try { process.kill(match.pid, 'SIGTERM') } catch { /* race: pid died between liveness check + kill */ }
+    // Remove stale row regardless of kill success to prevent PID reuse attacks (T2-4).
+    try { removeSubagent(subagentId) } catch { /* best-effort cleanup */ }
     return true
   } catch {
     return false

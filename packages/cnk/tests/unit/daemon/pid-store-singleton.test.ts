@@ -19,6 +19,24 @@ afterEach(() => {
   delete process.env.CNK_HOME
 })
 
+describe('pid-store row removal on terminal + cancel (T2-4)', () => {
+  it('listLiveSubagents returns empty after removeSubagent called on terminal', () => {
+    recordSubagent({ subagentId: 'sub_term_1', pid: 12345, adapter: 'mock', startedAt: Date.now() })
+    expect(listLiveSubagents(() => true)).toHaveLength(1)
+    // Simulate what run-subagent.ts does after _pumpPromise resolves
+    removeSubagent('sub_term_1')
+    expect(listLiveSubagents(() => true)).toHaveLength(0)
+  })
+
+  it('multiple sequential dispatches leave 0 rows after removal', () => {
+    for (let i = 0; i < 5; i++) {
+      recordSubagent({ subagentId: `sub_seq_${i}`, pid: 20000 + i, adapter: 'mock', startedAt: Date.now() })
+      removeSubagent(`sub_seq_${i}`)
+    }
+    expect(listLiveSubagents(() => true)).toHaveLength(0)
+  })
+})
+
 describe('pid-store singleton (T2-3)', () => {
   it('busy_timeout: 50 concurrent recordSubagent calls complete without SQLITE_BUSY', async () => {
     const promises = Array.from({ length: 50 }, (_, i) =>
