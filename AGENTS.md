@@ -10,8 +10,11 @@ repository. It supersedes the deleted `CLAUDE.md` and `GEMINI.md`.
 
 - `packages/cnk/` — daemon + thin CLI + MCP shim + adapters
 - `packages/notify/` — `cnk-notify` CLI shim for `kind=exec` subscriber transport
+- `packages/cnk-statusline/` — `cnk-statusline` Node bin for Claude Code
+  statusline integration. Read-only consumer of `~/.cnk/cnk.db` +
+  `~/.cnk/subagents/<id>.jsonl`. No source coupling to `cnk`.
 
-Both packages are `private: true` with `version: 0.0.0`. Nothing is
+All packages are `private: true` with `version: 0.0.0`. Nothing is
 published to npm. Versions are placeholders until a future release decision.
 
 ## Where to add code
