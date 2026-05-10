@@ -106,3 +106,29 @@ describe('dispatch notify[] target validation (merged_bug_001)', () => {
     expect(getRegistry().size()).toBeGreaterThanOrEqual(1)
   })
 })
+
+describe('validateTarget: file path isAbsolute + traversal check (T2-6)', () => {
+  it('rejects relative file path "../evil"', () => {
+    expect(() =>
+      validateTarget({ kind: 'file', path: '../evil' })
+    ).toThrow(/must be an absolute path/)
+  })
+
+  it('rejects relative file path "relative/path.json"', () => {
+    expect(() =>
+      validateTarget({ kind: 'file', path: 'relative/path.json' })
+    ).toThrow(/must be an absolute path/)
+  })
+
+  it('rejects absolute path containing ".."', () => {
+    expect(() =>
+      validateTarget({ kind: 'file', path: '/tmp/../etc/passwd' })
+    ).toThrow(/must not contain/)
+  })
+
+  it('accepts absolute path without ".."', () => {
+    expect(() =>
+      validateTarget({ kind: 'file', path: '/tmp/valid.json' })
+    ).not.toThrow()
+  })
+})

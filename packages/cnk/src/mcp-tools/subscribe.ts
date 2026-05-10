@@ -33,6 +33,9 @@ export function validateTarget(t: unknown): NotifyTarget {
   if (obj.kind === 'file') {
     const tp = t as { kind: string; path?: unknown }
     if (typeof tp.path !== 'string') throw new Error('target.path must be a string')
+    if (!isAbsolute(tp.path) || tp.path.includes('..')) {
+      throw new Error('file target.path must be an absolute path and must not contain ".."')
+    }
   } else if (obj.kind === 'exec') {
     const te = t as { kind: string; cmd?: unknown }
     if (typeof te.cmd !== 'string' || te.cmd.length === 0) throw new Error('exec target.cmd required')
