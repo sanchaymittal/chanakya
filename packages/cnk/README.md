@@ -99,9 +99,10 @@ Persistent subscriptions (vs the per-dispatch `--notify-*` flags above):
 
 ```bash
 cnk sub create --kind file --path /abs/inbox.jsonl --filter '<event-type>'
+cnk sub create --kind exec --cmd /usr/bin/true --args '["-c","cat >> /tmp/out.json"]' --filter '<event-type>'
 cnk sub list
-cnk sub delete --id <subId>
-cnk sub ping --id <subId>
+cnk sub delete --subId <subId>
+cnk sub ping --subId <subId>
 ```
 
 Daemon lifecycle is normally automatic, but exposed:
