@@ -7,7 +7,11 @@ const cnkHome = mkdtempSync(join(tmpdir(), 'cnk-smoke-exec-'))
 const inbox = mkdtempSync(join(tmpdir(), 'cnk-inbox-'))
 process.env.CNK_HOME = cnkHome
 
-const shimBin = '/Users/sanchaymittal/github/chanakya/tools/notify/dist/main.js'
+const shimBin = new URL('../../notify/dist/main.js', import.meta.url).pathname
+if (!existsSync(shimBin)) {
+  console.error(`notify shim not found at ${shimBin}. Build it first: cd packages/notify && npm run build`)
+  process.exit(1)
+}
 
 const { dispatch } = await import('../dist/tools/dispatch.js')
 const { closeDb } = await import('../dist/event-protocol/sqlite.js')

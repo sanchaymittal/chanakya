@@ -5,9 +5,6 @@ other coding-agent's SDK using that agent's own subscription auth, with
 push-notify on terminal events and optional cursor-streamed events back to the
 parent.
 
-> Lives alongside the legacy chanakya tree at the repo root. Will replace
-> `src/` once validated.
-
 ## Architecture
 
 - **Daemon** — long-running supervisor. Owns the subagent process tree,
@@ -25,10 +22,7 @@ Sockets and state live under `~/.cnk/` (`cnkd.sock`, `cnkd.json`,
 ## Install
 
 ```bash
-cd cnk
-npm install
-npm run build
-npm test
+cd packages/cnk && npm install && npm run build && npm test && npm link
 ```
 
 ## Quickstart — CLI (recommended)
@@ -99,9 +93,10 @@ Persistent subscriptions (vs the per-dispatch `--notify-*` flags above):
 
 ```bash
 cnk sub create --kind file --path /abs/inbox.jsonl --filter '<event-type>'
+cnk sub create --kind exec --cmd /usr/bin/true --args '["-c","cat >> /tmp/out.json"]' --filter '<event-type>'
 cnk sub list
-cnk sub delete --id <subId>
-cnk sub ping --id <subId>
+cnk sub delete --subId <subId>
+cnk sub ping --subId <subId>
 ```
 
 Daemon lifecycle is normally automatic, but exposed:
@@ -145,7 +140,7 @@ same push-notify pattern without a separate subscribe call.
 
 MVP supports `claude-code`, `codex`, `gemini`, `opencode`, `antigravity`,
 and a `mock` adapter for tests. Add a new agent by dropping a file into
-`src/adapters/` and registering it in `src/adapters/index.ts`.
+`packages/cnk/src/adapters/` and registering it in `packages/cnk/src/adapters/index.ts`.
 
 Auth: each adapter reads its provider's home dir.
 
@@ -180,7 +175,5 @@ overhead. The CLI default sysprompt remains.
 
 Structural fix: pending publication of `@google/gemini-cli-sdk` (currently
 source-only at github.com/google-gemini/gemini-cli `packages/sdk/`), which
-exposes a custom `instructions:` field that replaces the default
-sysprompt. See
-`docs/superpowers/specs/2026-05-08-gemini-adapter-sdk-migration-design.md`
-§12 for the future migration path.
+exposes a custom `instructions:` field that would replace the default sysprompt
+and allow the adapter to suppress the overhead entirely.

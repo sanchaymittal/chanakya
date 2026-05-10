@@ -106,5 +106,5 @@ See `packages/cnk/README.md` for the full CLI/MCP surface.
   them at the trust boundary (see `packages/cnk/src/mcp-tools/dispatch.ts`
   for the pattern).
 - Don't claim work complete on the strength of a build pass alone — verify
-  against the documented baseline (cnk: 450 pass + 1 known race-28 flake +
-  10 skip; notify: 4 pass).
+  against the documented baseline (cnk: 519 pass + 1 known race-28 flake +
+  16 skip [6 skipped test files = live + tier3 without build]; notify: 4 pass).
