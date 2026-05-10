@@ -5,9 +5,6 @@ other coding-agent's SDK using that agent's own subscription auth, with
 push-notify on terminal events and optional cursor-streamed events back to the
 parent.
 
-> Lives alongside the legacy chanakya tree at the repo root. Will replace
-> `src/` once validated.
-
 ## Architecture
 
 - **Daemon** — long-running supervisor. Owns the subagent process tree,
