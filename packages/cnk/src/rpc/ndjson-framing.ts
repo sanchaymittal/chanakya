@@ -26,6 +26,14 @@ export async function* ndjsonReader(src: Readable): AsyncGenerator<unknown> {
     }
     let nl: number
     while ((nl = buf.indexOf('\n')) >= 0) {
+      // Per-line cap: a sender can ship `huge\nhuge\n…` where the buffer-level
+      // guard above never trips (each newline arrives before buf-cap is hit on
+      // its own). Reject any single line exceeding MAX_LINE_BYTES here.
+      if (nl > MAX_LINE_BYTES) {
+        yield new NdjsonParseError(buf.slice(0, 128) + '...', new Error('line too long'))
+        buf = buf.slice(nl + 1)
+        continue
+      }
       const line = buf.slice(0, nl)
       buf = buf.slice(nl + 1)
       if (line.trim().length === 0) continue
