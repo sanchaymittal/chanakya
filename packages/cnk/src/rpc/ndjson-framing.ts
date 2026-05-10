@@ -9,10 +9,21 @@ export class NdjsonParseError extends Error {
   }
 }
 
+/** Maximum bytes accumulated in the read buffer before a newline must appear.
+ * Prevents daemon OOM when a misbehaving client writes unbounded data without
+ * line terminators. (T2-5 audit finding) */
+const MAX_LINE_BYTES = 4 * 1024 * 1024
+
 export async function* ndjsonReader(src: Readable): AsyncGenerator<unknown> {
   let buf = ''
   for await (const chunk of src) {
     buf += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+    // Guard: if buf exceeds limit with no newline, the sender is misbehaving.
+    if (buf.length > MAX_LINE_BYTES && buf.indexOf('\n') === -1) {
+      yield new NdjsonParseError(buf.slice(0, 128) + '...', new Error('line too long'))
+      buf = ''
+      continue
+    }
     let nl: number
     while ((nl = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, nl)
