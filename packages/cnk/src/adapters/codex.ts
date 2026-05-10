@@ -162,7 +162,14 @@ export class CodexAgentAdapter implements AgentAdapter {
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
     this._abort = new AbortController()
     const ac = this._abort
-    args.signal?.addEventListener('abort', () => ac.abort(), { once: true })
+    // B2: parity with claude/opencode — pre-check already-aborted signal so a
+    // pre-cancelled caller surfaces as `cancelled` immediately rather than
+    // racing the first SDK call. Listener still installed for post-start aborts.
+    if (args.signal?.aborted) {
+      ac.abort()
+    } else {
+      args.signal?.addEventListener('abort', () => ac.abort(), { once: true })
+    }
 
     yield { type: 'agent_init_started' }
 

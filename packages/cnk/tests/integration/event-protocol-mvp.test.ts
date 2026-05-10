@@ -42,13 +42,15 @@ function makeShim(name: string, body: string): string {
 describe('Event Protocol MVP gate (spec §10.2)', () => {
   it('dispatch with notify[file, exec] — both fire and JSONL has terminal event', async () => {
     const filePath = join(work, 'a.ndjson')
-    const execShim = makeShim('cc-notify-mvp.sh', `mkdir -p "$CNK_INBOX/orphans"; cat > "$CNK_INBOX/orphans/$CNK_SEQUENCE.json"`)
+    // TEST_INBOX_DIR (not CNK_*) — CNK_ prefix is blocked from caller-supplied
+    // exec env per T2-7. CNK_SEQUENCE below is injected by exec.ts at spawn.
+    const execShim = makeShim('cc-notify-mvp.sh', `mkdir -p "$TEST_INBOX_DIR/orphans"; cat > "$TEST_INBOX_DIR/orphans/$CNK_SEQUENCE.json"`)
     const out = dispatch({
       intent: 'mvp gate',
       agent: 'mock',
       notify: [
         { kind: 'file', path: filePath },
-        { kind: 'exec', cmd: execShim, env: { CNK_INBOX: inbox } },
+        { kind: 'exec', cmd: execShim, env: { TEST_INBOX_DIR: inbox } },
       ],
       parentContext: { harness: 'claude-code', sessionId: 'sess-mvp', callId: 'tool-mvp' },
     })
