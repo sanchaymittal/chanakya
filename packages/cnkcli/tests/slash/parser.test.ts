@@ -1,0 +1,27 @@
+import { describe, it, expect } from 'vitest'
+import { parseSlash } from '../../src/slash/parser.js'
+
+describe('parseSlash', () => {
+  it('parses bare slash command', () => {
+    expect(parseSlash('/help')).toEqual({ name: 'help', args: [] })
+  })
+
+  it('parses with positional args', () => {
+    expect(parseSlash('/codingagent codex')).toEqual({ name: 'codingagent', args: ['codex'] })
+  })
+
+  it('parses double-quoted multi-word arg', () => {
+    expect(parseSlash('/dispatch codex "implement TUI sidebar"')).toEqual({
+      name: 'dispatch', args: ['codex', 'implement TUI sidebar'],
+    })
+  })
+
+  it('returns null for non-slash input', () => {
+    expect(parseSlash('hello world')).toBeNull()
+    expect(parseSlash('')).toBeNull()
+  })
+
+  it('returns null for lone slash', () => {
+    expect(parseSlash('/')).toBeNull()
+  })
+})

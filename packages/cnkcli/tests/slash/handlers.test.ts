@@ -1,0 +1,58 @@
+import { describe, it, expect, vi } from 'vitest'
+import { runHandler, type HandlerContext } from '../../src/slash/handlers.js'
+
+function ctx(overrides: Partial<HandlerContext> = {}): HandlerContext {
+  return {
+    setActiveAgent: vi.fn(),
+    dispatch: vi.fn(async () => 'sub-1'),
+    cancel: vi.fn(async () => ({ ok: true })),
+    quit: vi.fn(),
+    showHelp: vi.fn(),
+    log: vi.fn(),
+    ...overrides,
+  }
+}
+
+describe('runHandler', () => {
+  it('/codingagent <name> sets active agent', async () => {
+    const c = ctx()
+    await runHandler({ name: 'codingagent', args: ['codex'] }, c)
+    expect(c.setActiveAgent).toHaveBeenCalledWith('codex')
+  })
+
+  it('/codingagent without args lists adapters', async () => {
+    const c = ctx()
+    await runHandler({ name: 'codingagent', args: [] }, c)
+    expect(c.log).toHaveBeenCalledWith(expect.stringMatching(/claude-code/))
+  })
+
+  it('/dispatch <agent> <intent> dispatches', async () => {
+    const c = ctx()
+    await runHandler({ name: 'dispatch', args: ['codex', 'hello world'] }, c)
+    expect(c.dispatch).toHaveBeenCalledWith('codex', 'hello world')
+  })
+
+  it('/cancel <id> cancels', async () => {
+    const c = ctx()
+    await runHandler({ name: 'cancel', args: ['sub-abc'] }, c)
+    expect(c.cancel).toHaveBeenCalledWith('sub-abc')
+  })
+
+  it('/help shows help', async () => {
+    const c = ctx()
+    await runHandler({ name: 'help', args: [] }, c)
+    expect(c.showHelp).toHaveBeenCalled()
+  })
+
+  it('/quit quits', async () => {
+    const c = ctx()
+    await runHandler({ name: 'quit', args: [] }, c)
+    expect(c.quit).toHaveBeenCalled()
+  })
+
+  it('unknown command logs error', async () => {
+    const c = ctx()
+    await runHandler({ name: 'wat', args: [] }, c)
+    expect(c.log).toHaveBeenCalledWith(expect.stringMatching(/unknown.*wat/i))
+  })
+})
