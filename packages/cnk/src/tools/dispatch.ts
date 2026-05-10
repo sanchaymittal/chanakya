@@ -142,8 +142,9 @@ async function emitTerminalEnvelope(
 
 /**
  * Spawn a subagent. Returns immediately with an id. The adapter runs in a
- * detached promise; events stream into the JSONL store. Caller polls via
- * tail until terminalReached.
+ * detached promise; events stream into the JSONL store. Terminal delivery is
+ * via the caller's registered notify[] target (zero-token-burn push).
+ * `tail` is for human/CLI debugging only — callers must not poll via tail.
  */
 export function dispatch(
   input: DispatchInput,
