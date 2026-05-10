@@ -22,10 +22,7 @@ Sockets and state live under `~/.cnk/` (`cnkd.sock`, `cnkd.json`,
 ## Install
 
 ```bash
-cd cnk
-npm install
-npm run build
-npm test
+cd packages/cnk && npm install && npm run build && npm test && npm link
 ```
 
 ## Quickstart — CLI (recommended)
