@@ -140,7 +140,7 @@ same push-notify pattern without a separate subscribe call.
 
 MVP supports `claude-code`, `codex`, `gemini`, `opencode`, `antigravity`,
 and a `mock` adapter for tests. Add a new agent by dropping a file into
-`src/adapters/` and registering it in `src/adapters/index.ts`.
+`packages/cnk/src/adapters/` and registering it in `packages/cnk/src/adapters/index.ts`.
 
 Auth: each adapter reads its provider's home dir.
 
