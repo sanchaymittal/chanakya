@@ -46,8 +46,11 @@ export function createTransientSubs(subagentId: string, notify: NotifyTarget[]):
           createdAt: now,
         }
         insertSub(sub)
-        reg.add(sub)
+        // Push BEFORE reg.add so a partial reg.add (which may set internal map
+        // state before throwing) is still in the cleanup list. reg.remove on a
+        // never-added id is a no-op, so the push-before-add ordering is safe.
         added.push(subId)
+        reg.add(sub)
       }
     })()
   } catch (err) {

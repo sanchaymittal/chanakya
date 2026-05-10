@@ -38,4 +38,24 @@ describe('ndjson buffer line-length cap (T2-5)', () => {
     expect(results[0]).toBeInstanceOf(NdjsonParseError)
     expect(results[1]).toEqual({ ok: true })
   })
+
+  it('rejects a single oversize line delivered in one chunk (drain-loop cap)', async () => {
+    // R3-3 regression: a 5 MiB line WITH trailing newline arriving in one chunk
+    // bypasses the buffer-level cap (which only fires when no newline exists).
+    // The drain loop must enforce the per-line cap before slicing/parsing.
+    const src = new PassThrough()
+    const results: unknown[] = []
+    const readAll = (async () => {
+      for await (const v of ndjsonReader(src)) {
+        results.push(v)
+      }
+    })()
+    src.write('z'.repeat(5_000_000) + '\n{"ok":true}\n')
+    src.end()
+    await readAll
+    expect(results).toHaveLength(2)
+    expect(results[0]).toBeInstanceOf(NdjsonParseError)
+    expect((results[0] as NdjsonParseError).raw).toMatch(/^z{128}\.\.\./)
+    expect(results[1]).toEqual({ ok: true })
+  })
 })
