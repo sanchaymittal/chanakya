@@ -334,6 +334,23 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
       ? readCwdFromCnkJsonl(opts.subagentJsonlPath)
       : readCnkSubagentCwd(subagentId)
 
+  // B5: adapter-aware early-error. `cnk usage` derives per-message tokens
+  // from the Claude SDK's session JSONL under ~/.claude/projects/. That file
+  // doesn't exist for codex/gemini/opencode/antigravity runs, and the prior
+  // failure mode was a confusing "no Claude session JSONL found for cwd …"
+  // far down the call stack. Skip the lookup for sessionJsonlPath overrides
+  // (test seam) since callers explicitly point at a file.
+  if (opts.sessionJsonlPath === undefined) {
+    const agent = readAgentFromCnkJsonl(subagentJsonlPath)
+    if (agent !== null && !CLAUDE_USAGE_ADAPTERS.has(agent)) {
+      throw new Error(
+        `cnk usage: per-message cost is only computed for the claude-code adapter today; ` +
+        `runId ${subagentId} ran via "${agent}". The session-level token totals are in ` +
+        `${subagentJsonlPath} as a usage event with sessionLevel:true.`,
+      )
+    }
+  }
+
   let sessionPath: string
   if (opts.sessionJsonlPath !== undefined) {
     sessionPath = opts.sessionJsonlPath
@@ -400,6 +417,35 @@ function readCwdFromCnkJsonl(path: string): string {
   }
   throw new Error(`no subagent_started event with cwd in ${path}`)
 }
+
+/**
+ * B5: read the `agent` field from the cnk subagent JSONL's `subagent_started`
+ * event so `cnk usage` can early-error with a helpful message for adapters
+ * that don't have a Claude `~/.claude/projects/<cwd>/<sessionId>.jsonl`
+ * sidecar to derive per-message tokens from. Returns null if the field is
+ * absent (older JSONLs pre-dating the agent-recorded shape).
+ */
+function readAgentFromCnkJsonl(path: string): string | null {
+  if (!existsSync(path)) return null
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    try {
+      const parsed = JSON.parse(trimmed) as CnkSubagentLine
+      if (parsed.event?.type === 'subagent_started') {
+        return typeof parsed.event.agent === 'string' ? parsed.event.agent : null
+      }
+    } catch {
+      // skip
+    }
+  }
+  return null
+}
+
+const CLAUDE_USAGE_ADAPTERS: ReadonlySet<string> = new Set([
+  'claude-code',
+  'mock', // tests
+])
 
 export function formatHumanReadable(r: UsageResult): string {
   const fmt = (n: number) => n.toLocaleString('en-US')

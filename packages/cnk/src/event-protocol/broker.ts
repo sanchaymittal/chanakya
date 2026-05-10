@@ -41,6 +41,22 @@ export async function emit(env: CEEnvelope): Promise<void> {
   const matched = reg.match(env)
   if (matched.length === 0) return
 
+  // D6: atomically claim oneShot subs from the registry BEFORE awaiting any
+  // driver. Two concurrent emit() calls matching the same oneShot sub used to
+  // both deliver: the first to reach the post-await `reg.remove` block won
+  // the registry race, but both had already passed the `await deliver()`
+  // step, so the driver fired twice. Pre-removing here means a concurrent
+  // emit() running `reg.match()` after this loop sees no match and skips the
+  // sub entirely. Trade-off: a oneShot whose driver rejects no longer stays
+  // in the registry for a retry on the next event — "deliver at most once or
+  // discard" matches the documented oneShot semantic.
+  for (const sub of matched) {
+    if (sub.oneShot) {
+      reg.remove(sub.subId)
+      try { deleteSub(sub.subId) } catch { /* idempotent: row may already be gone */ }
+    }
+  }
+
   // Promise.allSettled ensures one failing/slow sub cannot block the others.
   const results = await Promise.allSettled(
     matched.map(s => withTimeout(PER_DRIVER_TIMEOUT_MS, deliver(s, env)))
@@ -54,13 +70,15 @@ export async function emit(env: CEEnvelope): Promise<void> {
       sub.failureCount = 0
       sub.lastSeenAt = now
       sub.lastSeqByObject.set(env.subject, Number(env.sequence))
-      updateLastSeen(sub.subId, now, 0)
-      upsertSeq(sub.subId, env.subject, Number(env.sequence))
-      if (sub.oneShot) {
-        reg.remove(sub.subId)
-        deleteSub(sub.subId)
+      // oneShot subs were removed at claim time — skip per-row updates that
+      // would touch a deleted row.
+      if (!sub.oneShot) {
+        updateLastSeen(sub.subId, now, 0)
+        upsertSeq(sub.subId, env.subject, Number(env.sequence))
       }
-    } else {
+    } else if (!sub.oneShot) {
+      // oneShot already discarded at claim; failure tracking only applies to
+      // surviving subs that may receive future events.
       sub.failureCount += 1
       updateLastSeen(sub.subId, sub.lastSeenAt, sub.failureCount)
       if (sub.failureCount >= FAILURE_QUARANTINE_THRESHOLD) {

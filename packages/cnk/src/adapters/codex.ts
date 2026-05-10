@@ -75,10 +75,19 @@ export function buildCodexSessionUsage(
 // Mirrors classifyClaudeError / classifyOpencodeError in respective adapters.
 // ---------------------------------------------------------------------------
 export function classifyCodexError(err: unknown): Extract<AgentEvent, { type: 'error' }> {
-  const message = err instanceof Error ? err.message : String(err)
-  const lower = message.toLowerCase()
+  // B3: accept Error, plain object (`{message, status?}` from stream events),
+  // or anything else. Without the object branch, `String({message:'x'})`
+  // returned `'[object Object]'` and the heuristics below couldn't fire.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const status = typeof (err as any)?.status === 'number' ? (err as any).status : null
+  const anyErr = err as any
+  const message =
+    err instanceof Error
+      ? err.message
+      : (typeof err === 'object' && err !== null && typeof anyErr.message === 'string')
+        ? anyErr.message
+        : String(err)
+  const lower = message.toLowerCase()
+  const status = typeof anyErr?.status === 'number' ? anyErr.status : null
 
   if (status === 401 || status === 403 || lower.includes('unauthorized') || lower.includes('authentication')) {
     return { type: 'error', kind: 'auth', message, retryable: false }
@@ -483,12 +492,10 @@ export function translateThreadEvent(evt: unknown): AgentEvent | AgentEvent[] | 
         }
 
         case 'error':
-          return {
-            type: 'error',
-            kind: 'unknown',
-            message: String(item.message ?? ''),
-            retryable: false,
-          }
+          // B3: classify so transient/rate_limit/auth status hints from the
+          // SDK survive into the AgentEvent (parity with `catch (err)` path
+          // at runStreamed). Item carries `message` plus optional status.
+          return classifyCodexError(item)
 
         default:
           return null
@@ -508,22 +515,17 @@ export function translateThreadEvent(evt: unknown): AgentEvent | AgentEvent[] | 
     }
 
     case 'turn.failed': {
-      const errorObj = e.error as Record<string, unknown> | undefined
-      return {
-        type: 'error',
-        kind: 'unknown',
-        message: String(errorObj?.message ?? ''),
-        retryable: false,
-      }
+      // B3: route through classifyCodexError so transient (5xx), rate_limit
+      // (429), and auth (401/403) statuses get retryable=true classification
+      // instead of always landing in unknown/non-retryable.
+      const errorObj = (e.error as Record<string, unknown> | undefined) ?? {}
+      return classifyCodexError(errorObj)
     }
 
     case 'error':
-      return {
-        type: 'error',
-        kind: 'unknown',
-        message: String(e.message ?? ''),
-        retryable: false,
-      }
+      // B3: same — top-level `error` events from the SDK stream get the same
+      // classification as thrown errors caught around runStreamed.
+      return classifyCodexError(e)
 
     default:
       return null
