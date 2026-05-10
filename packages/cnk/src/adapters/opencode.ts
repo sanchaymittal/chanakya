@@ -233,6 +233,14 @@ export class OpencodeAgentAdapter implements AgentAdapter {
         if (ac.signal.aborted) {
           if (!yieldedTerminal) {
             yieldedTerminal = true
+            // B6/B1 parity: flush captured session-level usage BEFORE the
+            // cancelled-error so cost telemetry survives mid-stream cancel.
+            // Mirrors the done/error paths below; without this the four
+            // cancelled-yield sites silently dropped accumulated tokens.
+            if (lastAssistant !== null) {
+              const usageEvt = buildSessionUsageFromAssistantMessage(lastAssistant, sessionStartMs)
+              if (usageEvt !== null) yield usageEvt
+            }
             yield { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
           }
           break
@@ -274,6 +282,11 @@ export class OpencodeAgentAdapter implements AgentAdapter {
           // misleading clean completion.
           if (out.type === 'done' && ac.signal.aborted) {
             yieldedTerminal = true
+            // B6/B1 parity: flush captured usage before cancelled override.
+            if (lastAssistant !== null) {
+              const usageEvt = buildSessionUsageFromAssistantMessage(lastAssistant, sessionStartMs)
+              if (usageEvt !== null) yield usageEvt
+            }
             yield { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
             break
           }
@@ -323,6 +336,14 @@ export class OpencodeAgentAdapter implements AgentAdapter {
         } catch (err) {
           if (!yieldedTerminal) {
             yieldedTerminal = true
+            // B6/B1 parity: flush captured usage before terminal yield on
+            // either branch (cancelled OR transport error). The classified
+            // error path also benefits — usage survives a server crash mid-
+            // session as long as we got at least one assistant message.
+            if (lastAssistant !== null) {
+              const usageEvt = buildSessionUsageFromAssistantMessage(lastAssistant, sessionStartMs)
+              if (usageEvt !== null) yield usageEvt
+            }
             yield ac.signal.aborted
               ? { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
               : classifyOpencodeError(err)
@@ -349,6 +370,13 @@ export class OpencodeAgentAdapter implements AgentAdapter {
       if (!yieldedTerminal) {
         const msg = err instanceof Error ? err.message : String(err)
         if (ac.signal.aborted) {
+          // B6/B1 parity: flush captured usage before cancelled-error in
+          // outer-catch path (throws from boot/session.create/promptAsync
+          // racing a caller cancel after assistant tokens were captured).
+          if (lastAssistant !== null) {
+            const usageEvt = buildSessionUsageFromAssistantMessage(lastAssistant, sessionStartMs)
+            if (usageEvt !== null) yield usageEvt
+          }
           yield { type: 'error', kind: 'unknown', message: 'cancelled', retryable: false }
         } else if (this._sessionId === null) {
           yield { type: 'agent_init_failed', reason: msg }
