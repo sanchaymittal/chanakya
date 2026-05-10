@@ -38,4 +38,16 @@ describe('Prompt', () => {
     expect(lastFrame()).toMatch(/second/)
   })
 
+  it('disabled prop prevents typing and submit', async () => {
+    const onSubmit = vi.fn()
+    const { stdin } = render(
+      <Prompt activeAgent="codex" onSubmit={onSubmit} history={[]} disabled={true} />,
+    )
+    await tick()
+    stdin.write('hello')
+    stdin.write('\r')
+    await tick()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
 })

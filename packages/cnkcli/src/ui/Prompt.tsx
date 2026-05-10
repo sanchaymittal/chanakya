@@ -6,13 +6,16 @@ export interface PromptProps {
   activeAgent: AdapterName | null
   onSubmit(text: string): void
   history: string[]
+  /** When true, prompt ignores all keystrokes (sidebar has focus). PR #411 B1. */
+  disabled?: boolean
 }
 
-export function Prompt({ activeAgent, onSubmit, history }: PromptProps): React.ReactElement {
+export function Prompt({ activeAgent, onSubmit, history, disabled = false }: PromptProps): React.ReactElement {
   const [buf, setBuf] = useState('')
   const [histIdx, setHistIdx] = useState<number | null>(null)
 
   useInput((input, key) => {
+    if (disabled) return
     if (key.upArrow) {
       if (history.length === 0) return
       const next = histIdx === null ? history.length - 1 : Math.max(0, histIdx - 1)
@@ -59,7 +62,7 @@ export function Prompt({ activeAgent, onSubmit, history }: PromptProps): React.R
   return (
     <Box flexDirection="column">
       {lines.map((l, i) => (
-        <Text key={i}>{i === 0 ? '> ' : '… '}{l}{i === lines.length - 1 ? '▎' : ''}</Text>
+        <Text key={i} dimColor={disabled}>{i === 0 ? '> ' : '… '}{l}{i === lines.length - 1 && !disabled ? '▎' : ''}</Text>
       ))}
       <Text dimColor>active={activeAgent ?? '(none — /codingagent <name>)'}</Text>
     </Box>

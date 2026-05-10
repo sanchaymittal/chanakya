@@ -25,6 +25,9 @@ export function App({ daemon }: AppProps): React.ReactElement {
   const [history, setHistory] = useState<string[]>(readHistory)
   const [log, setLog] = useState<string[]>([])
   const [helpOpen, setHelpOpen] = useState(false)
+  // Focus state gates dual useInput handlers (App vs Prompt). Default to text-entry
+  // so j/k/↑/↓/Ctrl-X don't fight with typing. Tab toggles. Fixes PR #411 B1.
+  const [focus, setFocus] = useState<'prompt' | 'sidebar'>('prompt')
 
   const selected = rows[selectedIdx] ?? null
   const tail = useTail(selected?.subagentId ?? null)
@@ -34,6 +37,11 @@ export function App({ daemon }: AppProps): React.ReactElement {
       if (key.escape || input === 'q') setHelpOpen(false)
       return
     }
+    if (key.tab) {
+      setFocus(focus === 'prompt' ? 'sidebar' : 'prompt')
+      return
+    }
+    if (focus !== 'sidebar') return
     if (key.upArrow && rows.length > 0) setSelectedIdx(Math.max(0, selectedIdx - 1))
     if (key.downArrow && rows.length > 0) setSelectedIdx(Math.min(rows.length - 1, selectedIdx + 1))
     if (input === 'j' && rows.length > 0) setSelectedIdx(Math.min(rows.length - 1, selectedIdx + 1))
@@ -80,11 +88,12 @@ export function App({ daemon }: AppProps): React.ReactElement {
   if (helpOpen) {
     const helpLines = [
       'cnkcli — keybinds',
-      '  j/k or ↑/↓     navigate sidebar',
-      '  Ctrl-X         cancel selected subagent',
+      '  Tab            switch focus prompt ↔ sidebar',
+      '  j/k or ↑/↓     navigate sidebar (sidebar focus)',
+      '  Ctrl-X         cancel selected subagent (sidebar focus)',
       '  Enter          submit prompt',
       '  Alt+Enter / Ctrl-J  newline',
-      '  ↑/↓ in prompt  cycle history',
+      '  ↑/↓ in prompt  cycle history (prompt focus)',
       '  Ctrl-C         clear prompt; on empty, quit',
       '  q              quit (when prompt empty)',
       '',
@@ -108,7 +117,15 @@ export function App({ daemon }: AppProps): React.ReactElement {
         <TailPane events={tail} subagentId={selected?.subagentId ?? null} />
       </Box>
       <Statusline rows={rows} selected={selected} daemonOk={true} activeAgent={activeAgent} />
-      <Prompt activeAgent={activeAgent} onSubmit={onSubmit} history={history} />
+      {focus === 'sidebar' ? (
+        <Text dimColor>[sidebar focused — Tab to type]</Text>
+      ) : null}
+      <Prompt
+        activeAgent={activeAgent}
+        onSubmit={onSubmit}
+        history={history}
+        disabled={focus !== 'prompt'}
+      />
       {log.length > 0 ? (
         <Box flexDirection="column">
           {log.slice(-3).map((l, i) => (
