@@ -10,6 +10,7 @@
  */
 import { dispatch, type DispatchInput } from '../tools/dispatch.js'
 import { getAborter } from '../subagent-store.js'
+import { removeSubagent } from '../daemon/pid-store.js'
 
 export async function runSubagentCli(argv: string[]): Promise<number> {
   const idx = argv.indexOf('--json')
@@ -42,5 +43,8 @@ export async function runSubagentCli(argv: string[]): Promise<number> {
   process.on('SIGINT', onSigterm)
 
   await result._pumpPromise
+  // Remove the pid-store row on clean exit so stale rows don't accumulate
+  // and cannot cause SIGTERM to unrelated processes via PID reuse (T2-4).
+  if (input._subagentId) removeSubagent(input._subagentId)
   return 0
 }

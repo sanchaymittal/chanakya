@@ -1,35 +1,19 @@
-import Database from 'better-sqlite3'
-import { dbPath } from '../client/paths.js'
+import { openDb } from '../event-protocol/sqlite.js'
 
 export interface SubagentPid { subagentId: string; pid: number; adapter: string; startedAt: number }
 
-function open(): Database.Database {
-  const db = new Database(dbPath())
-  db.exec(`CREATE TABLE IF NOT EXISTS subagent_pids (
-    subagent_id TEXT PRIMARY KEY,
-    pid INTEGER NOT NULL,
-    adapter TEXT NOT NULL,
-    started_at INTEGER NOT NULL
-  )`)
-  return db
-}
+// Schema for subagent_pids is now part of the shared openDb() SCHEMA_SQL
+// (packages/cnk/src/event-protocol/sqlite.ts) so it runs once at daemon start.
 
 export function recordSubagent(rec: SubagentPid): void {
-  const db = open()
-  try { db.prepare('INSERT OR REPLACE INTO subagent_pids VALUES (?, ?, ?, ?)').run(rec.subagentId, rec.pid, rec.adapter, rec.startedAt) }
-  finally { db.close() }
+  openDb().prepare('INSERT OR REPLACE INTO subagent_pids VALUES (?, ?, ?, ?)').run(rec.subagentId, rec.pid, rec.adapter, rec.startedAt)
 }
 
 export function removeSubagent(subagentId: string): void {
-  const db = open()
-  try { db.prepare('DELETE FROM subagent_pids WHERE subagent_id = ?').run(subagentId) }
-  finally { db.close() }
+  openDb().prepare('DELETE FROM subagent_pids WHERE subagent_id = ?').run(subagentId)
 }
 
 export function listLiveSubagents(isAlive: (pid: number) => boolean): SubagentPid[] {
-  const db = open()
-  try {
-    const rows = db.prepare('SELECT subagent_id as subagentId, pid, adapter, started_at as startedAt FROM subagent_pids').all() as SubagentPid[]
-    return rows.filter((r) => isAlive(r.pid))
-  } finally { db.close() }
+  const rows = openDb().prepare('SELECT subagent_id as subagentId, pid, adapter, started_at as startedAt FROM subagent_pids').all() as SubagentPid[]
+  return rows.filter((r) => isAlive(r.pid))
 }

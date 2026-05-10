@@ -10,6 +10,13 @@ function home(): string {
 }
 
 const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS subagent_pids (
+  subagent_id TEXT PRIMARY KEY,
+  pid INTEGER NOT NULL,
+  adapter TEXT NOT NULL,
+  started_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS subscriptions (
   sub_id              TEXT PRIMARY KEY,
   filter              TEXT NOT NULL,
@@ -49,14 +56,19 @@ CREATE TABLE IF NOT EXISTS subagent_seq (
 export function openDb(): Database.Database {
   if (_db !== null) return _db
   const dir = home()
-  mkdirSync(dir, { recursive: true })
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
   const db = new Database(join(dir, 'cnk.db'))
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
   db.pragma('synchronous = NORMAL')
+  db.pragma('busy_timeout = 5000')
   db.exec(SCHEMA_SQL)
   // 0600 mode so signing keys at rest are FS-ACL trusted (spec §6.1).
   chmodSync(join(dir, 'cnk.db'), 0o600)
+  // WAL mode creates cnk.db-wal and cnk.db-shm sidecars that hold recent writes
+  // including signing key material — protect them at the same level.
+  try { chmodSync(join(dir, 'cnk.db-wal'), 0o600) } catch { /* may not exist on first open */ }
+  try { chmodSync(join(dir, 'cnk.db-shm'), 0o600) } catch { /* may not exist on first open */ }
   _db = db
   return _db
 }

@@ -106,3 +106,91 @@ describe('dispatch notify[] target validation (merged_bug_001)', () => {
     expect(getRegistry().size()).toBeGreaterThanOrEqual(1)
   })
 })
+
+describe('validateTarget: file path isAbsolute + traversal check (T2-6)', () => {
+  it('rejects relative file path "../evil"', () => {
+    expect(() =>
+      validateTarget({ kind: 'file', path: '../evil' })
+    ).toThrow(/must be an absolute path/)
+  })
+
+  it('rejects relative file path "relative/path.json"', () => {
+    expect(() =>
+      validateTarget({ kind: 'file', path: 'relative/path.json' })
+    ).toThrow(/must be an absolute path/)
+  })
+
+  it('rejects absolute path containing ".."', () => {
+    expect(() =>
+      validateTarget({ kind: 'file', path: '/tmp/../etc/passwd' })
+    ).toThrow(/must not contain/)
+  })
+
+  it('accepts absolute path without ".."', () => {
+    expect(() =>
+      validateTarget({ kind: 'file', path: '/tmp/valid.json' })
+    ).not.toThrow()
+  })
+})
+
+describe('validateTarget: exec env per-key validation (T2-7)', () => {
+  it('rejects LD_PRELOAD injection', () => {
+    expect(() =>
+      validateTarget({ kind: 'exec', cmd: '/bin/sh', env: { LD_PRELOAD: '/evil.so' } })
+    ).toThrow(/LD_PRELOAD.*not allowed/)
+  })
+
+  it('rejects LD_LIBRARY_PATH injection', () => {
+    expect(() =>
+      validateTarget({ kind: 'exec', cmd: '/bin/sh', env: { LD_LIBRARY_PATH: '/evil' } })
+    ).toThrow(/not allowed/)
+  })
+
+  it('rejects DYLD_INSERT_LIBRARIES injection', () => {
+    expect(() =>
+      validateTarget({ kind: 'exec', cmd: '/bin/sh', env: { DYLD_INSERT_LIBRARIES: '/evil.dylib' } })
+    ).toThrow(/not allowed/)
+  })
+
+  it('rejects DYLD_LIBRARY_PATH injection', () => {
+    expect(() =>
+      validateTarget({ kind: 'exec', cmd: '/bin/sh', env: { DYLD_LIBRARY_PATH: '/evil' } })
+    ).toThrow(/not allowed/)
+  })
+
+  it('rejects DYLD_FALLBACK_LIBRARY_PATH injection', () => {
+    expect(() =>
+      validateTarget({ kind: 'exec', cmd: '/bin/sh', env: { DYLD_FALLBACK_LIBRARY_PATH: '/evil' } })
+    ).toThrow(/not allowed/)
+  })
+
+  it('rejects DYLD_FRAMEWORK_PATH injection', () => {
+    expect(() =>
+      validateTarget({ kind: 'exec', cmd: '/bin/sh', env: { DYLD_FRAMEWORK_PATH: '/evil' } })
+    ).toThrow(/not allowed/)
+  })
+
+  it('rejects CNK_-prefixed keys (reserved namespace)', () => {
+    expect(() =>
+      validateTarget({ kind: 'exec', cmd: '/bin/sh', env: { CNK_SECRET: 'val' } })
+    ).toThrow(/reserved/)
+  })
+
+  it('rejects non-string env value', () => {
+    expect(() =>
+      validateTarget({ kind: 'exec', cmd: '/bin/sh', env: { MY_VAR: 42 } })
+    ).toThrow(/must be a string/)
+  })
+
+  it('allows safe env key MY_VAR with string value', () => {
+    expect(() =>
+      validateTarget({ kind: 'exec', cmd: '/bin/sh', env: { MY_VAR: 'hello' } })
+    ).not.toThrow()
+  })
+
+  it('allows exec target without env field', () => {
+    expect(() =>
+      validateTarget({ kind: 'exec', cmd: '/bin/sh' })
+    ).not.toThrow()
+  })
+})
