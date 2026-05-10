@@ -3,11 +3,21 @@ import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { recordSubagent, listLiveSubagents, removeSubagent } from '../src/daemon/pid-store.js'
+import { closeDb } from '../src/event-protocol/sqlite.js'
 
-const home = path.join(tmpdir(), `cnk-pid-${Date.now()}`)
+let home: string
 let prev: string | undefined
-beforeEach(() => { prev = process.env.CNK_HOME; process.env.CNK_HOME = home; fs.mkdirSync(home, { recursive: true }) })
-afterEach(() => { fs.rmSync(home, { recursive: true, force: true }); if (prev) process.env.CNK_HOME = prev; else delete process.env.CNK_HOME })
+beforeEach(() => {
+  prev = process.env.CNK_HOME
+  home = path.join(tmpdir(), `cnk-pid-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  process.env.CNK_HOME = home
+  fs.mkdirSync(home, { recursive: true })
+})
+afterEach(() => {
+  closeDb()
+  fs.rmSync(home, { recursive: true, force: true })
+  if (prev) process.env.CNK_HOME = prev; else delete process.env.CNK_HOME
+})
 
 describe('pid-store', () => {
   it('records and lists', () => {

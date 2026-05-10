@@ -10,6 +10,13 @@ function home(): string {
 }
 
 const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS subagent_pids (
+  subagent_id TEXT PRIMARY KEY,
+  pid INTEGER NOT NULL,
+  adapter TEXT NOT NULL,
+  started_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS subscriptions (
   sub_id              TEXT PRIMARY KEY,
   filter              TEXT NOT NULL,
@@ -54,6 +61,7 @@ export function openDb(): Database.Database {
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
   db.pragma('synchronous = NORMAL')
+  db.pragma('busy_timeout = 5000')
   db.exec(SCHEMA_SQL)
   // 0600 mode so signing keys at rest are FS-ACL trusted (spec §6.1).
   chmodSync(join(dir, 'cnk.db'), 0o600)
