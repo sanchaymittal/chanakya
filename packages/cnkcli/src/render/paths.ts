@@ -12,6 +12,10 @@ export function cnkHome(): string {
   return process.env.CNK_HOME ?? join(homedir(), '.cnk')
 }
 
+export function stateDir(): string {
+  return cnkHome()
+}
+
 export function dbPath(): string {
   return join(cnkHome(), 'cnk.db')
 }
