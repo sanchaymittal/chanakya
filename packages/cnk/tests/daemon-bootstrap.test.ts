@@ -18,7 +18,9 @@ describe('startDaemon', () => {
     const handle = await startDaemon({ inProcess: true })
     const reg = getRegistry()
     expect(reg).toBeDefined()
-    expect(handle).toHaveProperty('gcTickHandle')
+    // gcTickHandle removed from DaemonHandle (was void-typed dead field; GC
+    // is still started internally, just not exposed on the handle).
+    expect(handle).not.toHaveProperty('gcTickHandle')
     await handle.close()
   })
 

@@ -20,7 +20,6 @@ export interface DaemonHandle {
   close(): Promise<void>
   inProcess: boolean
   socketPath?: string
-  gcTickHandle: ReturnType<typeof startGcTick>
   adapters: typeof SUPPORTED_ADAPTERS
   /** Number of UDS handler invocations currently awaiting a result. Used by
    * graceful drain on SIGTERM. Returns 0 in inProcess mode (no RPC server). */
@@ -48,7 +47,6 @@ export async function startDaemon(opts: StartDaemonOptions = {}): Promise<Daemon
   return {
     inProcess: opts.inProcess ?? false,
     socketPath,
-    gcTickHandle: gc,
     adapters: SUPPORTED_ADAPTERS,
     inFlightCount(): number { return stopRpc ? stopRpc.inFlightCount() : 0 },
     async close(): Promise<void> {
