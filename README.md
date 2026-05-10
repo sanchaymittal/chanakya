@@ -65,6 +65,29 @@ MCP shim wiring (Claude Code etc.), and adapter notes.
 
 ---
 
+## Companion tools
+
+Two read-and-drive consumers of the daemon ship alongside `cnk`. Both
+are independent npm workspaces; pick whichever suits your terminal.
+
+- **`packages/cnk-statusline/`** — single-line `statusLine.command`
+  integration for Claude Code. Renders live activity inline at the
+  bottom of the CC chrome (e.g. `⏺ 3 cnk · claude-code 12s ⚙ · codex 8s 💭`).
+  Read-only; no daemon RPC. CC-only in v1 — Codex, Gemini, OpenCode have
+  no shipped command-backed statusline primitive yet.
+- **`packages/cnkcli/`** — interactive Ink TUI; `k9s`-for-cnk. Persistent
+  shell with sidebar of active subagents (cross-session aggregator),
+  tail pane for the selected subagent, 2-row statusline, and a prompt
+  with slash commands (`/codingagent`, `/dispatch`, `/cancel`, `/help`,
+  `/quit`). Read+write client of the daemon; auto-spawns it on launch.
+  Provider-agnostic — works regardless of which harness you started in.
+  See [`packages/cnkcli/README.md`](./packages/cnkcli/README.md).
+
+Install either via `npm link` from the package directory after
+`npm run build`.
+
+---
+
 ## Why two doors
 
 Same daemon, same semantics, different ergonomics:
@@ -96,10 +119,12 @@ integrations target `packages/cnk/`.
 
 ```
 packages/
-  cnk/        — current product: daemon + CLI + MCP shim + adapters
-  notify/     — kind=exec subscriber transport helper (cnk-notify CLI)
-docs/         — cnk-related specs + design docs (under docs/superpowers/)
-skills/       — utility skills (caveman/, cavecrew/, compress/)
+  cnk/             — current product: daemon + CLI + MCP shim + adapters
+  notify/          — kind=exec subscriber transport helper (cnk-notify CLI)
+  cnk-statusline/  — single-line CC statusline integration (read-only)
+  cnkcli/          — interactive Ink TUI (k9s-for-cnk)
+docs/              — cnk-related specs + design docs (under docs/superpowers/)
+skills/            — utility skills (caveman/, cavecrew/, compress/)
 ```
 
 Built from npm workspaces; see `packages/`.
@@ -124,6 +149,8 @@ See [`AGENTS.md`](./AGENTS.md) for repo conventions and
 ## Docs
 
 - [`packages/cnk/README.md`](./packages/cnk/README.md) — current product
+- [`packages/cnk-statusline/README.md`](./packages/cnk-statusline/README.md) — CC statusline plugin
+- [`packages/cnkcli/README.md`](./packages/cnkcli/README.md) — interactive TUI
 - [`docs/superpowers/specs/`](./docs/superpowers/specs/) — design docs
 - [`docs/superpowers/plans/`](./docs/superpowers/plans/) — implementation plans
 

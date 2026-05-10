@@ -13,6 +13,13 @@ repository. It supersedes the deleted `CLAUDE.md` and `GEMINI.md`.
 - `packages/cnk-statusline/` — `cnk-statusline` Node bin for Claude Code
   statusline integration. Read-only consumer of `~/.cnk/cnk.db` +
   `~/.cnk/subagents/<id>.jsonl`. No source coupling to `cnk`.
+- `packages/cnkcli/` — `cnkcli` Ink-based interactive TUI; k9s-for-cnk.
+  Persistent shell with sidebar of active subagents (cross-session
+  aggregator), tail pane, 2-row statusline, prompt with slash commands
+  (`/codingagent`, `/dispatch`, `/cancel`, `/help`, `/quit`). Read+write
+  client of the cnk daemon (UDS-RPC `dispatch` / `cancel`) plus
+  `fs.watch` on `~/.cnk/subagents/<id>.jsonl`. Auto-spawns daemon on
+  launch. Zero LLM tokens charged for the TUI itself.
 
 All packages are `private: true` with `version: 0.0.0`. Nothing is
 published to npm. Versions are placeholders until a future release decision.
@@ -21,9 +28,19 @@ published to npm. Versions are placeholders until a future release decision.
 
 - New cnk feature → `packages/cnk/src/...`
 - New adapter → `packages/cnk/src/adapters/<name>.ts` + register in
-  `packages/cnk/src/adapters/index.ts`
+  `packages/cnk/src/adapters/index.ts`. Also add the name to cnkcli's
+  hardcoded enum in `packages/cnkcli/src/daemon/adapters.ts` until the
+  Phase 3 `list_adapters` RPC promotion lands.
 - New CLI subcommand → `packages/cnk/src/cli/<name>.ts` + register in
   `packages/cnk/src/cli.ts`
+- New cnkcli slash command → `packages/cnkcli/src/slash/handlers.ts`
+  switch arm. Should compose existing daemon RPCs; cnkcli adds no new
+  daemon capability (parity with the CLI/MCP shim).
+- New cnkcli UI component → `packages/cnkcli/src/ui/<Component>.tsx`
+  (Ink). If the component registers `useInput`, gate it via the
+  parent's `focus` state + a `disabled` prop early-return — App and
+  Prompt already do this; unconditional handlers cause keystroke
+  double-dispatch (Ink fires every active callback per keypress).
 - New transport for `cnk sub create --kind <kind>` → extend
   `packages/cnk/src/mcp-tools/subscribe.ts` validator + add a delivery path
 - Cross-cutting helper used by multiple packages → propose a new package
@@ -107,4 +124,6 @@ See `packages/cnk/README.md` for the full CLI/MCP surface.
   for the pattern).
 - Don't claim work complete on the strength of a build pass alone — verify
   against the documented baseline (cnk: 519 pass + 1 known race-28 flake +
-  16 skip [6 skipped test files = live + tier3 without build]; notify: 4 pass).
+  16 skip [6 skipped test files = live + tier3 without build]; notify: 4
+  pass; cnk-statusline: 45 pass; cnkcli: 68 pass [67 unit + 1 integration
+  via real daemon]).
