@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS subagent_seq (
 export function openDb(): Database.Database {
   if (_db !== null) return _db
   const dir = home()
-  mkdirSync(dir, { recursive: true })
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
   const db = new Database(join(dir, 'cnk.db'))
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
