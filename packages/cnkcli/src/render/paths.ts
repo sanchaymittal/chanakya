@@ -20,6 +20,10 @@ export function dbPath(): string {
   return join(cnkHome(), 'cnk.db')
 }
 
+export function jsonlDir(): string {
+  return join(cnkHome(), 'subagents')
+}
+
 export function jsonlPath(subagentId: string): string {
-  return join(cnkHome(), 'subagents', `${subagentId}.jsonl`)
+  return join(jsonlDir(), `${subagentId}.jsonl`)
 }
