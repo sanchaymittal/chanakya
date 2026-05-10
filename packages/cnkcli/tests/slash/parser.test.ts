@@ -24,4 +24,11 @@ describe('parseSlash', () => {
   it('returns null for lone slash', () => {
     expect(parseSlash('/')).toBeNull()
   })
+
+  it('auto-closes unmatched double-quote at end of input', () => {
+    expect(parseSlash('/dispatch codex "unfinished intent')).toEqual({
+      name: 'dispatch',
+      args: ['codex', 'unfinished intent'],
+    })
+  })
 })
