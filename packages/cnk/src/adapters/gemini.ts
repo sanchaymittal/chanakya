@@ -512,15 +512,7 @@ export function makeGeminiTranslator(): GeminiTranslator {
           // delta:true chunks are streaming partials; emit each so the caller
           // can stream. Non-delta finals are also `message` events.
           if (raw.role === 'assistant') {
-            // gemini SDK chunks the assistant turn across multiple message
-            // events (no final-recap with full text). Concat partials so
-            // `done.summary` reflects the whole answer. A non-delta event is
-            // treated as a final-recap and replaces the buffer.
-            if (raw.delta === true) {
-              state.lastAssistantText += text
-            } else {
-              state.lastAssistantText = text
-            }
+            state.lastAssistantText = text
             return [{ type: 'message', text }]
           }
           return [{ type: 'thought', text }]

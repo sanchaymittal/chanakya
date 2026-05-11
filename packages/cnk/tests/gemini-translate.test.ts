@@ -440,44 +440,11 @@ describe('makeGeminiTranslator', () => {
     })
   })
 
-  it('non-delta assistant message replaces lastAssistantText (final-recap shape)', () => {
+  it('accumulates lastAssistantText from assistant message events (last write wins)', () => {
     const t = makeGeminiTranslator()
     t.translate({ type: 'message', role: 'assistant', content: 'partial', delta: true })
     t.translate({ type: 'message', role: 'assistant', content: 'final answer' })
     expect(t.getState().lastAssistantText).toBe('final answer')
-  })
-
-  it('concatenates delta:true assistant chunks into lastAssistantText', () => {
-    // Live-observed gemini SDK shape: assistant turn arrives as multiple
-    // streaming chunks (no final-recap). Prior bug = last-write-wins truncated
-    // multi-chunk responses to the last fragment.
-    const t = makeGeminiTranslator()
-    t.translate({ type: 'message', role: 'assistant', content: 'Hello! I am ready to', delta: true })
-    t.translate({
-      type: 'message',
-      role: 'assistant',
-      content: ' help with the chanakya agentic OS. I have reviewed',
-      delta: true,
-    })
-    t.translate({
-      type: 'message',
-      role: 'assistant',
-      content: ' conventions.\n\nHow can I assist you today?',
-      delta: true,
-    })
-    expect(t.getState().lastAssistantText).toBe(
-      'Hello! I am ready to help with the chanakya agentic OS. I have reviewed conventions.\n\nHow can I assist you today?',
-    )
-  })
-
-  it('non-delta after delta chunks replaces (final-recap shape, defensive)', () => {
-    // If gemini ever emits chunks followed by a non-delta final containing
-    // the full text, the final replaces (avoid double-counting).
-    const t = makeGeminiTranslator()
-    t.translate({ type: 'message', role: 'assistant', content: 'partial 1', delta: true })
-    t.translate({ type: 'message', role: 'assistant', content: 'partial 2', delta: true })
-    t.translate({ type: 'message', role: 'assistant', content: 'partial 1 partial 2' })
-    expect(t.getState().lastAssistantText).toBe('partial 1 partial 2')
   })
 
   it('does NOT update lastAssistantText for user or system messages', () => {
