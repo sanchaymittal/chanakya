@@ -86,6 +86,26 @@ describe('App composition (opentui)', () => {
     expect(captureCharFrame()).not.toContain('active (')
   })
 
+  it('closes help modal on Esc after /help opens it', async () => {
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 24 },
+    )
+    await renderOnce()
+    await act(async () => {
+      await mockInput.typeText('/help')
+      await mockInput.pressKeys(['\r'])
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('cnkcli — keybinds')
+    await act(async () => {
+      await mockInput.pressEscape()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+    expect(captureCharFrame()).not.toContain('cnkcli — keybinds')
+  })
+
   it('quits via /quit slash command', async () => {
     const daemon = fakeDaemon()
     const { renderOnce, mockInput } = await testRender(

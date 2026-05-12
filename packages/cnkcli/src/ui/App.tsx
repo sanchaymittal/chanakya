@@ -46,7 +46,13 @@ export function App({ daemon }: AppProps): React.ReactNode {
   const tail = useTail(selected?.subagentId ?? null)
 
   useKeyboard((key) => {
-    if (modal !== null) return // modals handle their own input
+    if (modal === 'help') {
+      if (key.name === 'escape' || key.sequence === 'q') {
+        setModal(null)
+      }
+      return
+    }
+    if (modal === 'agent-picker') return // AgentPicker handles its own input
     if (key.name === 'tab') {
       setModal('agent-picker')
       return
@@ -134,12 +140,15 @@ export function App({ daemon }: AppProps): React.ReactNode {
       {modal === 'help' ? (
         <box flexDirection="column" padding={1}>
           <text>cnkcli — keybinds</text>
-          <text>  Tab            open agent picker</text>
+          <text>  Tab            open AgentPicker</text>
+          <text>  Esc            close AgentPicker (or this modal)</text>
           <text>  ↑/↓            navigate active subagent list</text>
-          <text>  Enter          submit prompt</text>
+          <text>  Enter          submit composer</text>
           <text>  Alt+Enter      newline in composer</text>
           <text>  ↑/↓ in prompt  cycle history</text>
-          <text>  /quit          exit cnkcli</text>
+          <text>  j/k            navigate in AgentPicker</text>
+          <text> </text>
+          <text>slash commands: /codingagent  /dispatch  /cancel  /help  /quit</text>
           <text> </text>
           <text>press q or Esc to close</text>
         </box>

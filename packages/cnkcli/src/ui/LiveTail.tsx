@@ -46,7 +46,7 @@ export function LiveTail({ events, subagentId }: LiveTailProps): React.ReactNode
   if (subagentId === null) {
     return (
       <box flexDirection="column">
-        <text>select a subagent (Tab → AgentPicker, or j/k in picker)</text>
+        <text>no subagents active — dispatch one to view its tail</text>
       </box>
     )
   }

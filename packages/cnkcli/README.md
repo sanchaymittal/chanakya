@@ -75,12 +75,13 @@ Bottom-anchored three-zone layout (no persistent sidebar):
 
 ## Keybinds
 
-- `Tab` — open/close AgentPicker modal
-- `Ctrl-X` — cancel selected subagent
+- `Tab` — open AgentPicker modal
+- `Esc` — close AgentPicker modal (or `/help` modal)
 - `Enter` — submit Composer (dispatch or run slash command)
-- `Ctrl-J` — newline in Composer
-- `↑` / `↓` in Composer — cycle history
-- `Ctrl-C` — clear Composer; quit if already empty
+- `Alt+Enter` — newline in Composer
+- `↑` / `↓` — navigate active subagent list (top-level) or cycle history (in Composer)
+- `j` / `k` — navigate in AgentPicker
+- `q` — close `/help` modal
 
 ## Architecture
 

@@ -10,7 +10,7 @@ describe('LiveTail (opentui)', () => {
       <LiveTail events={[]} subagentId={null} />
     )
     await renderOnce()
-    expect(captureCharFrame()).toContain('select')
+    expect(captureCharFrame()).toContain('no subagents active')
   })
 
   it('renders the last MAX_TAIL_ROWS events when a subagent is selected', async () => {
