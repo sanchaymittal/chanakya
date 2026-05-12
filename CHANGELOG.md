@@ -24,8 +24,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - `cnk dispatch` now requires non-empty `notify[]` — zero-token-burn architecturally enforced; dropped dead `fifo`/`http` `NotifyTarget` kinds.
+- **cnkcli:** Renderer rewritten on OpenTUI (`@opentui/core` + `@opentui/react`). Persistent sidebar removed; agent selection now lives in a modal picker (Tab to open). Fixes the sparse-bordered-Box ghost-render layout class observed on Ink. **New prerequisite: Bun ≥ 1.3.0** (`curl -fsSL https://bun.sh/install | bash`). cnk daemon, cnk-notify, cnk-statusline remain on Node. Phase 1 of the OpenTUI rewrite — scrollback emission (P2) and streaming controller (P3) tracked separately.
 
 ### Removed
+
+- **cnkcli:** `ink`, `ink-testing-library`, `better-sqlite3` dependencies. The persistent Sidebar (`src/ui/Sidebar.tsx`), TailPane, and Prompt components are removed. Statusline/LiveTail/Composer/AgentPicker replace them.
+
+### Removed (legacy)
 
 - Legacy `chanakya run` orchestrator. Was archived to `old/` in commit
   `1257ff4` (2026-05-06); now deleted entirely from `main`. Reachable via
