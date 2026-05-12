@@ -6,7 +6,7 @@
 
 **Architecture:** Bottom-anchored composer + statusline + bounded inline live-tail. Persistent sidebar removed (incompatible with codex-style bottom-anchored model and source of current layout bug); agent selection moves to a modal `AgentPicker` overlay invoked by `/codingagent` or Tab. No scrollback emission in P1 — alt-screen + inline viewport only. P2 (DECSTBM/RI scrollback insertion) and P3 (two-region streaming controller) are separate plans.
 
-**Tech Stack:** `@opentui/core` ^0.2.6, `@opentui/react` ^0.2.6, React 18, TypeScript 5.6, Vitest 4, better-sqlite3 11 (already present), Node ≥20.
+**Tech Stack:** `@opentui/core` ^0.2.6, `@opentui/react` ^0.2.6, React 19 (opentui peer dep), TypeScript 5.6, Vitest 4 invoked via `bun --bun run vitest`, better-sqlite3 11. **Runtime: Bun ≥1.3.0 for cnkcli only** (other workspace packages stay on Node ≥20). Bun pivot decided at Task 2 implementer time when `@opentui/core` failed under Node with `bun-ffi-structs requires Bun or Node.js with node:ffi enabled`; advisor recommended Bun over Path B Rust fallback. User confirmed.
 
 **Spec:** `docs/superpowers/specs/2026-05-12-cnkcli-opentui-rewrite-design.md`
 

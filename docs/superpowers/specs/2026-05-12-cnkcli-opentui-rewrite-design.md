@@ -164,10 +164,11 @@ P1 ships as a single PR that replaces cnkcli's rendering layer wholesale. P2 + P
 - Existing `packages/cnkcli/src/{daemon,hooks,slash,state}/` — keep. The bug isn't there.
 - Existing `packages/cnkcli/src/ui/` — full rewrite under opentui-react. Old files removed in same PR.
 - Existing 67 tests — `ui/*` tests rewritten against opentui test harness; non-ui tests carry over.
-- npm dependencies: remove `ink`, `ink-testing-library`, `@types/react` (stays via opentui-react). Add `@opentui/core`, `@opentui/react`.
-- `package.json` `bin` unchanged.
-- Install path (`npm link`) unchanged.
-- Documentation: update root README's "Companion tools" section + `AGENTS.md` "Adding a new agent" only if the cnkcli entry point or install commands change. Both should remain stable.
+- npm dependencies: remove `ink`, `ink-testing-library`, `@types/react` (stays via opentui-react). Add `@opentui/core`, `@opentui/react`. React 19 bump required by opentui peer dep (spec originally said React 18; corrected during Task 1 implementation).
+- **Runtime: Bun (cnkcli only).** `@opentui/core` ships native Zig bindings via `bun-ffi-structs` and requires Bun runtime (or Node with `--experimental-ffi` which Node 24 doesn't support). cnkcli's `bin` shebang becomes `#!/usr/bin/env bun`. Tests run via `bun --bun run vitest`. Other workspace packages (cnk daemon, cnk-notify, cnk-statusline) stay on Node — daemon stays in-process callable via Bun's Node compat. Discovered at Task 2 implementer time when vitest+Node failed with `bun-ffi-structs requires Bun or Node.js with node:ffi enabled`; advisor pivoted to Bun rather than fall back to Path B Rust fork because sst/opencode (158k★ production precedent) runs on Bun for the same reason.
+- `package.json` `bin` path unchanged; shebang updated to `bun`.
+- Install path: `npm link` still works (creates the symlink; `cnkcli` invokes the bin which now uses `bun`). New user-facing prerequisite: Bun installed (`curl -fsSL https://bun.sh/install | bash`).
+- Documentation: update root README's "Companion tools" section + `AGENTS.md` "Adding a new agent" with the Bun prerequisite. Both still reference the same `cnkcli` bin name.
 
 ## §11 Decision log
 
@@ -175,6 +176,7 @@ P1 ships as a single PR that replaces cnkcli's rendering layer wholesale. P2 + P
 - **opentui-react over opentui-solid.** Lower porting cost — existing components, hooks, and tests are React-shaped. Solid's reactivity wins exist but aren't load-bearing; opentui's Zig core does the heavy lifting either way.
 - **Sidebar removed; AgentPicker modal added.** Persistent left-column sidebar is structurally incompatible with bottom-anchored composer + scrollback insertion. Codex demonstrates the modal-on-demand pattern works for agent selection.
 - **No scrollback in P1.** P1 ships the new renderer + bug fix only. Scrollback insertion (P2) is the more invasive piece — multiplexer detection, fallback path, resize handling — and benefits from landing on a stable P1 base.
+- **Bun runtime for cnkcli, not full Node compat.** Discovered at Task 2 implementer time. `@opentui/core` loads native Zig bindings via `bun-ffi-structs`; Node 24 lacks `node:ffi` support so vitest fails. Advisor pivoted to Bun (rather than Path B Rust fallback) on grounds that opencode runs Bun for the same reason. User-facing cost is one `curl | bash`. Surfaced to user 2026-05-12 with three options (Bun pivot recommended / Path B Rust / fix-in-place Ink rejected); user approved Bun. Lesson promoted to feedback memory: lib eval MUST include runtime compat check, not just API surface.
 
 ## §12 Open questions for user review
 
