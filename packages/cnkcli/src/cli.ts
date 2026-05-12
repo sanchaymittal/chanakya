@@ -35,9 +35,19 @@ export async function main(): Promise<void> {
   // The Ink-era alt-screen-buffer manual escape writes (PR #416) are now redundant.
   createRoot(renderer).render(React.createElement(App, { daemon }))
 
-  // Wait for explicit user-driven quit. opentui emits 'destroy' when the renderer
-  // is torn down (CliRenderEvents.DESTROY = "destroy"). The App's quit handler
-  // calls renderer.destroy() which resolves this promise.
+  // Fallback signal handler: opentui's exitOnCtrlC:false defers Ctrl-C to the
+  // App component's quit wiring. Until App handles SIGINT explicitly, trigger
+  // renderer.destroy() so the lifecycle promise below still resolves and the
+  // process can exit cleanly. Idempotent — destroy() handles repeat calls.
+  const onSignal = (): void => {
+    renderer.destroy?.()
+  }
+  process.once('SIGINT', onSignal)
+  process.once('SIGTERM', onSignal)
+  process.once('SIGHUP', onSignal)
+
+  // opentui emits 'destroy' when the renderer is torn down (CliRenderEvents.DESTROY
+  // = "destroy"). App's quit handler calls renderer.destroy() which resolves this.
   await new Promise<void>((resolve) => {
     renderer.on('destroy', resolve)
   })
