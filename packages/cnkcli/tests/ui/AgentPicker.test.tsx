@@ -49,9 +49,10 @@ describe('AgentPicker (opentui)', () => {
     )
     await renderOnce()
     await act(async () => {
-      // pressEscape() uses pressKey(KeyCodes.ESCAPE) which emits '\x1B' as a complete event.
-      // pressKeys(['\x1B']) also emits '\x1B' but the parser may hold it waiting for CSI bytes.
-      mockInput.pressEscape()
+      await mockInput.pressEscape()
+      // opentui StdinParser buffers \x1B for 20ms to disambiguate CSI sequences;
+      // wait past that timeout so escape dispatches as a keypress event.
+      await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
     expect(onCancel).toHaveBeenCalledTimes(1)
