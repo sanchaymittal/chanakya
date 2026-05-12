@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3'
+import { Database } from 'bun:sqlite'
 import { existsSync } from 'node:fs'
 import { dbPath, isValidSubagentId } from './paths.js'
 import type { SubagentPid } from './types.js'
@@ -6,15 +6,15 @@ import type { SubagentPid } from './types.js'
 export function listLiveSubagents(isAlive: (pid: number) => boolean): SubagentPid[] {
   const path = dbPath()
   if (!existsSync(path)) return []
-  let db: Database.Database
+  let db: Database
   try {
-    db = new Database(path, { readonly: true, fileMustExist: true })
+    db = new Database(path, { readonly: true })
   } catch {
     return []
   }
   try {
     const rows = db
-      .prepare(
+      .query(
         'SELECT subagent_id as subagentId, pid, adapter, started_at as startedAt FROM subagent_pids ORDER BY started_at ASC',
       )
       .all() as SubagentPid[]
