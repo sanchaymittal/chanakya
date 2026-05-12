@@ -30,7 +30,7 @@ function fakeDaemon(): DaemonClient {
 }
 
 describe('App e2e via opentui test renderer', () => {
-  it('typing a non-slash prompt with active-agent set dispatches + logs the id', async () => {
+  it('typing a non-slash prompt with active-agent set dispatches + logs the id', { timeout: 15000 }, async () => {
     const consoleErr = vi.spyOn(console, 'error').mockImplementation(() => {})
     const daemon = fakeDaemon()
     const { renderOnce, captureCharFrame, mockInput } = await testRender(

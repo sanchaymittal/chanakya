@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import Database from 'better-sqlite3'
+import { Database } from 'bun:sqlite'
 import { loadSubagents } from '../../src/hooks/useSubagents.js'
 
 describe('loadSubagents', () => {
@@ -12,16 +12,16 @@ describe('loadSubagents', () => {
     process.env.CNK_HOME = dir
     mkdirSync(path.join(dir, 'subagents'), { recursive: true })
     const db = new Database(path.join(dir, 'cnk.db'))
-    db.exec(
+    db.run(
       `CREATE TABLE subagent_pids (subagent_id TEXT, pid INTEGER, adapter TEXT, started_at INTEGER)`,
     )
-    db.prepare(`INSERT INTO subagent_pids VALUES (?, ?, ?, ?)`).run(
+    db.run(`INSERT INTO subagent_pids VALUES (?, ?, ?, ?)`,
       '11111111-1111-4111-8111-111111111111',
       99999,
       'claude-code',
       Date.now() - 5000,
     )
-    db.prepare(`INSERT INTO subagent_pids VALUES (?, ?, ?, ?)`).run(
+    db.run(`INSERT INTO subagent_pids VALUES (?, ?, ?, ?)`,
       '22222222-2222-4222-8222-222222222222',
       99998,
       'codex',
