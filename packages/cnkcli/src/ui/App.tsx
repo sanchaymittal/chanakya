@@ -33,7 +33,7 @@ export interface AppProps {
 
 type Modal = null | 'agent-picker' | 'help'
 
-export function App({ daemon }: AppProps): React.ReactElement {
+export function App({ daemon }: AppProps): React.ReactNode {
   const renderer = useRenderer()
   const rows = useSubagents()
   const [selectedIdx, setSelectedIdx] = useState(0)

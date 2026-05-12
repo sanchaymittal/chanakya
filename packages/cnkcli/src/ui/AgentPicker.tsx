@@ -8,7 +8,7 @@ export interface AgentPickerProps {
   onCancel: () => void
 }
 
-export function AgentPicker({ selected, onSelect, onCancel }: AgentPickerProps): React.ReactElement {
+export function AgentPicker({ selected, onSelect, onCancel }: AgentPickerProps): React.ReactNode {
   const initialIdx = selected ? Math.max(0, ADAPTER_NAMES.indexOf(selected)) : 0
   const [idx, setIdx] = useState(initialIdx)
 

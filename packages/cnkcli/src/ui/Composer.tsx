@@ -22,7 +22,7 @@ export function Composer({
   history,
   onSubmit,
   disabled,
-}: ComposerProps): React.ReactElement {
+}: ComposerProps): React.ReactNode {
   const [buf, setBuf] = useState('')
   const bufRef = useRef('')
   const [histIdx, setHistIdx] = useState<number | null>(null)

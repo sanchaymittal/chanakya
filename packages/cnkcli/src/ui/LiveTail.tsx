@@ -42,7 +42,7 @@ function summarize(e: AgentEvent): string {
  * subagent. No border, no flexGrow — fixed-row block above statusline.
  * Structurally cannot stretch into empty space (the bug class fixed).
  */
-export function LiveTail({ events, subagentId }: LiveTailProps): React.ReactElement {
+export function LiveTail({ events, subagentId }: LiveTailProps): React.ReactNode {
   if (subagentId === null) {
     return (
       <box flexDirection="column">

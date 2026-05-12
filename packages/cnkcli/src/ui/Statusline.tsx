@@ -16,7 +16,7 @@ export function Statusline({
   selected,
   daemonOk,
   activeAgent,
-}: StatuslineProps): React.ReactElement {
+}: StatuslineProps): React.ReactNode {
   const totalWall = rows.reduce((sum, r) => sum + r.wallSec, 0)
   const daemonGlyph = daemonOk ? 'daemon✓' : 'daemon✗'
   const activeLabel = activeAgent ?? '(none)'
