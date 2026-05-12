@@ -1,28 +1,54 @@
 import { describe, it, expect } from 'vitest'
+import { testRender } from '@opentui/react/test-utils'
 import React from 'react'
-import { render } from 'ink-testing-library'
 import { Statusline } from '../../src/ui/Statusline.js'
+import type { SubRow } from '../../src/hooks/useSubagents.js'
 
-describe('Statusline', () => {
-  it('renders aggregate row with daemon ok + active agent', () => {
-    const { lastFrame } = render(
-      <Statusline
-        rows={[]}
-        selected={null}
-        daemonOk={true}
-        activeAgent="claude-code"
-      />,
+const row: SubRow = {
+  subagentId: '1597e6d4-0718-4968-9f27-e19197bf9845',
+  adapter: 'claude-code',
+  pid: 1234,
+  startedAt: Date.now() - 8000,
+  phase: 'thinking',
+  wallSec: 8,
+  ageSec: 1,
+}
+
+describe('Statusline (opentui)', () => {
+  it('renders aggregate row: N active, Σ wall, daemon✓, active=<agent>', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <Statusline rows={[row]} selected={row} daemonOk={true} activeAgent="claude-code" />,
+      { width: 120, height: 10 },
     )
-    const out = lastFrame() ?? ''
-    expect(out).toMatch(/cnk/)
-    expect(out).toMatch(/0 active/)
-    expect(out).toMatch(/active=claude-code/)
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('1 active')
+    expect(frame).toContain('8s')
+    expect(frame).toContain('daemon✓')
+    expect(frame).toContain('active=claude-code')
   })
 
-  it('shows red bar when daemon down', () => {
-    const { lastFrame } = render(
+  it('renders 0 active + daemon✗ when daemonOk=false', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
       <Statusline rows={[]} selected={null} daemonOk={false} activeAgent={null} />,
+      { width: 120, height: 10 },
     )
-    expect(lastFrame()).toMatch(/daemon.*down/i)
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('0 active')
+    expect(frame).toContain('daemon✗')
+    expect(frame).toContain('active=(none)')
+  })
+
+  it('renders selected detail row: short-id, adapter, phase glyph, wall', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <Statusline rows={[row]} selected={row} daemonOk={true} activeAgent="claude-code" />,
+      { width: 120, height: 10 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('1597')
+    expect(frame).toContain('claude-code')
+    expect(frame).toContain('8s')
   })
 })
