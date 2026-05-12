@@ -55,7 +55,8 @@ Bottom-anchored three-zone layout (no persistent sidebar):
 
 - **LiveTail** — last 10 event lines from the selected subagent's JSONL stream
   (`~/.cnk/subagents/<id>.jsonl`), read via `fs.watch`. No border, no
-  padding. Shows "select a subagent" when none is selected.
+  padding. Shows "no subagents active — dispatch one to view its tail"
+  when none is selected.
 - **Statusline** — 2 rows: aggregate counts + selected subagent detail.
 - **Composer** — free-text input line. Prefixed by the active agent name.
   Slash commands and plain text both land here. History persisted at
@@ -79,7 +80,8 @@ Bottom-anchored three-zone layout (no persistent sidebar):
 - `Esc` — close AgentPicker modal (or `/help` modal)
 - `Enter` — submit Composer (dispatch or run slash command)
 - `Alt+Enter` — newline in Composer
-- `↑` / `↓` — navigate active subagent list (top-level) or cycle history (in Composer)
+- `↑` / `↓` — cycle Composer prompt history
+- `Ctrl-N` / `Ctrl-P` — next / previous active subagent (sidebar nav)
 - `j` / `k` — navigate in AgentPicker
 - `q` — close `/help` modal
 

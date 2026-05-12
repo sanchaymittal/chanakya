@@ -45,6 +45,13 @@ export function App({ daemon }: AppProps): React.ReactNode {
   const selected = rows[selectedIdx] ?? null
   const tail = useTail(selected?.subagentId ?? null)
 
+  // useKeyboard is broadcast in @opentui/react (same EventEmitter pattern as
+  // Ink useInput): every active handler fires on every keypress. Composer also
+  // registers useKeyboard and consumes ↑/↓ for history cycling. To avoid
+  // double-dispatch we DO NOT handle ↑/↓ here — sidebar selection uses
+  // Ctrl-N / Ctrl-P (codex precedent) which Composer ignores. PR #420
+  // review caught this regression; see feedback_useKeyboard_broadcast in
+  // memory + PR #411 for the Ink-era version of the same fix.
   useKeyboard((key) => {
     if (modal === 'help') {
       if (key.name === 'escape' || key.sequence === 'q') {
@@ -57,10 +64,12 @@ export function App({ daemon }: AppProps): React.ReactNode {
       setModal('agent-picker')
       return
     }
-    if (key.name === 'down' && rows.length > 0) {
+    // Ctrl-N / Ctrl-P → next / prev subagent (no overlap with Composer keys).
+    if (key.ctrl && key.sequence === 'n' && rows.length > 0) {
       setSelectedIdx((i) => Math.min(rows.length - 1, i + 1))
+      return
     }
-    if (key.name === 'up' && rows.length > 0) {
+    if (key.ctrl && key.sequence === 'p' && rows.length > 0) {
       setSelectedIdx((i) => Math.max(0, i - 1))
     }
   })
@@ -142,7 +151,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
           <text>cnkcli — keybinds</text>
           <text>  Tab            open AgentPicker</text>
           <text>  Esc            close AgentPicker (or this modal)</text>
-          <text>  ↑/↓            navigate active subagent list</text>
+          <text>  Ctrl-N / Ctrl-P  next / prev active subagent</text>
           <text>  Enter          submit composer</text>
           <text>  Alt+Enter      newline in composer</text>
           <text>  ↑/↓ in prompt  cycle history</text>

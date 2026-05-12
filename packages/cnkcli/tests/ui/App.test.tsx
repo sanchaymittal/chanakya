@@ -106,6 +106,25 @@ describe('App composition (opentui)', () => {
     expect(captureCharFrame()).not.toContain('cnkcli — keybinds')
   })
 
+  it('App does NOT consume bare ↑/↓ — only Ctrl-N/Ctrl-P navigate subagents (broadcast fix)', async () => {
+    // Regression: PR #420 review caught that App.tsx + Composer.tsx both handled
+    // bare ↑/↓ → double-dispatch on every keypress when no modal open. App now
+    // uses Ctrl-N/Ctrl-P; Composer keeps ↑/↓ for history cycle. This test
+    // exercises bare ↑/↓ on the App level and asserts no AgentPicker opens
+    // (the old wrong handler-set could plausibly mis-route).
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 24 },
+    )
+    await renderOnce()
+    await act(async () => {
+      await mockInput.pressKeys(['\x1B[A']) // bare ↑
+      await mockInput.pressKeys(['\x1B[B']) // bare ↓
+    })
+    await renderOnce()
+    expect(captureCharFrame()).not.toContain('select adapter')
+  })
+
   it('quits via /quit slash command', async () => {
     const daemon = fakeDaemon()
     const { renderOnce, mockInput } = await testRender(
