@@ -1,10 +1,11 @@
-import React from 'react'
-import { render } from 'ink'
+import { createCliRenderer } from '@opentui/core'
+import { createRoot } from '@opentui/react'
 import { UdsClient } from '@sanchaymittal/cnk/dist/client/uds-client.js'
 import { ensureDaemonRunning } from '@sanchaymittal/cnk/dist/client/spawn.js'
 import { sockPath } from '@sanchaymittal/cnk/dist/client/paths.js'
 import { createRequire } from 'node:module'
 import { spawn } from 'node:child_process'
+import React from 'react'
 import { App } from './ui/App.js'
 import { DaemonClient } from './daemon/client.js'
 
@@ -20,52 +21,26 @@ async function defaultSpawn(): Promise<void> {
   await new Promise((r) => setTimeout(r, 250))
 }
 
-/**
- * Switch the terminal into the alternate screen buffer (vim / htop / less
- * pattern). Without this, Ink renders inline against the main scrollback —
- * each redraw on a tall TUI leaves the previous frame's box borders behind
- * as scrollback "stains" because Ink's cursor-up-and-clear can't always
- * reclaim taller-than-terminal output. Alt-screen gives Ink a fresh,
- * scroll-isolated canvas; on exit the user's pre-cnkcli terminal state is
- * restored exactly.
- */
-const ALT_SCREEN_ENTER = '\x1b[?1049h\x1b[H'
-const ALT_SCREEN_LEAVE = '\x1b[?1049l'
-
-let altScreenActive = false
-function enterAltScreen(): void {
-  if (altScreenActive) return
-  if (!process.stdout.isTTY) return // headless / piped — leave plain rendering
-  process.stdout.write(ALT_SCREEN_ENTER)
-  altScreenActive = true
-}
-function leaveAltScreen(): void {
-  if (!altScreenActive) return
-  process.stdout.write(ALT_SCREEN_LEAVE)
-  altScreenActive = false
-}
-
 export async function main(): Promise<void> {
   await ensureDaemonRunning({ spawnFn: defaultSpawn, expectedVersion: cnkPkg.version })
   const uds = new UdsClient(sockPath())
   const daemon = new DaemonClient(uds)
 
-  // Restore terminal on every exit path — clean exit, throw, signal.
-  process.on('exit', leaveAltScreen)
-  const onSignal = (code: number): void => {
-    leaveAltScreen()
-    process.exit(code)
-  }
-  process.on('SIGINT', () => onSignal(130))
-  process.on('SIGTERM', () => onSignal(143))
-  process.on('SIGHUP', () => onSignal(129))
+  const renderer = await createCliRenderer({
+    exitOnCtrlC: false,
+    useMouse: false,
+  })
 
-  enterAltScreen()
-  try {
-    const app = render(React.createElement(App, { daemon }))
-    await app.waitUntilExit()
-  } finally {
-    leaveAltScreen()
-    await daemon.close()
-  }
+  // opentui owns terminal setup/teardown — alt-screen, raw mode, restore on exit.
+  // The Ink-era alt-screen-buffer manual escape writes (PR #416) are now redundant.
+  createRoot(renderer).render(React.createElement(App, { daemon }))
+
+  // Wait for explicit user-driven quit. opentui emits 'destroy' when the renderer
+  // is torn down (CliRenderEvents.DESTROY = "destroy"). The App's quit handler
+  // calls renderer.destroy() which resolves this promise.
+  await new Promise<void>((resolve) => {
+    renderer.on('destroy', resolve)
+  })
+
+  await daemon.close()
 }
