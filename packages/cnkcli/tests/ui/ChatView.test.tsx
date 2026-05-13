@@ -16,7 +16,6 @@ describe('ChatView', () => {
 
   it('renders LiveTail event summaries when subagent selected', async () => {
     const events = [
-      { type: 'subagent_started', agent: 'claude-code', cwd: '/tmp' },
       { type: 'thought', text: 'thinking about it' },
     ] as const as unknown as AgentEvent[]
     const { captureCharFrame, renderOnce } = await testRender(
@@ -25,7 +24,23 @@ describe('ChatView', () => {
     )
     await renderOnce()
     const frame = captureCharFrame()
-    expect(frame).toContain('subagent_started')
     expect(frame).toContain('thought: thinking about it')
+  })
+
+  it('renders only tail-class events inline; commit events absent from frame', async () => {
+    const events = [
+      { type: 'tool_call', name: 'ls', callId: 'c1' },     // commit
+      { type: 'thought', text: 'thinking inline' },        // tail
+      { type: 'message', text: 'committed message' },      // commit
+    ] as const as unknown as AgentEvent[]
+    const { captureCharFrame, renderOnce } = await testRender(
+      <ChatView events={events as never} subagentId="uuid-1" />,
+      { width: 120, height: 10 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('thought: thinking inline')
+    expect(frame).not.toContain('tool_call ls')
+    expect(frame).not.toContain('committed message')
   })
 })
