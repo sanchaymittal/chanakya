@@ -8,7 +8,7 @@ import type { AgentEvent } from '../../src/render/types.js'
 describe('ChatView', () => {
   it('renders LiveTail empty-state when no subagent selected', async () => {
     const { captureCharFrame, renderOnce } = await testRender(
-      <ChatView events={[]} subagentId={null} />,
+      <ChatView events={[]} subagentId={null} active={[]} history={[]} selectedId={null} />,
       { width: 120, height: 10 },
     )
     await renderOnce()
@@ -20,7 +20,7 @@ describe('ChatView', () => {
       { type: 'thought', text: 'thinking about it' },
     ] as const as unknown as AgentEvent[]
     const { captureCharFrame, renderOnce } = await testRender(
-      <ChatView events={events} subagentId="uuid-1" />,
+      <ChatView events={events} subagentId="uuid-1" active={[]} history={[]} selectedId={null} />,
       { width: 120, height: 10 },
     )
     await renderOnce()
@@ -35,7 +35,7 @@ describe('ChatView', () => {
       { type: 'message', text: 'committed message' },      // commit
     ] as const as unknown as AgentEvent[]
     const { captureCharFrame, renderOnce } = await testRender(
-      <ChatView events={events as never} subagentId="uuid-1" />,
+      <ChatView events={events as never} subagentId="uuid-1" active={[]} history={[]} selectedId={null} />,
       { width: 120, height: 10 },
     )
     await renderOnce()
@@ -78,7 +78,7 @@ describe('ChatView', () => {
       const [sid, setSid] = useState<string>(initialId)
       setEventsRef = setEvs
       setIdRef = setSid
-      return <ChatView events={evs} subagentId={sid} _emitter={mockEmitter} />
+      return <ChatView events={evs} subagentId={sid} active={[]} history={[]} selectedId={null} _emitter={mockEmitter} />
     }
 
     const { renderOnce } = await testRender(
@@ -104,5 +104,28 @@ describe('ChatView', () => {
     })
     await renderOnce()
     expect(commitRow).toHaveBeenCalledTimes(4)
+  })
+
+  it('renders ActiveHistoryPanel below LiveTail', async () => {
+    const events = [
+      { type: 'thought', text: 'one' },
+    ] as const
+    const { captureCharFrame, renderOnce } = await testRender(
+      <ChatView
+        events={events as never}
+        subagentId="uuid-1"
+        active={[]}
+        history={[]}
+        selectedId={null}
+      />,
+      { width: 120, height: 20 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    const lines = frame.split('\n')
+    const thoughtLine = lines.findIndex((l) => l.includes('thought: one'))
+    const panelLine = lines.findIndex((l) => l.includes('no subagents'))
+    expect(thoughtLine).toBeGreaterThanOrEqual(0)
+    expect(panelLine).toBeGreaterThan(thoughtLine)
   })
 })

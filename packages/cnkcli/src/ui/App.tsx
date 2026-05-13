@@ -178,7 +178,13 @@ export function App({ daemon }: AppProps): React.ReactNode {
   return (
     <box flexDirection="column" justifyContent="flex-end" width={width} height={height}>
       {mode === 'chat' ? (
-        <ChatView events={tail} subagentId={selected?.subagentId ?? null} />
+        <ChatView
+          events={tail}
+          subagentId={effectiveSelectedId}
+          active={rows}
+          history={history}
+          selectedId={effectiveSelectedId}
+        />
       ) : (
         <CockpitView rows={rows} selectedIdx={effectiveIdx >= 0 && combined[effectiveIdx].kind === 'active' ? effectiveIdx : 0} events={tail} />
       )}
