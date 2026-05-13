@@ -149,6 +149,36 @@ describe('App composition (opentui)', () => {
     expect(daemon.close).toHaveBeenCalled()
   })
 
+  it('log box renders above Statusline (not below Composer) when populated', async () => {
+    // Submit a non-slash prompt with no active agent — triggers ctx.log('no active agent. Tab to pick one.')
+    // readActiveAgent is mocked to return null in beforeEach mocks above.
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 24 },
+    )
+    await renderOnce()
+    await act(async () => {
+      await mockInput.typeText('hello world')
+      await mockInput.pressKeys(['\r'])
+    })
+    // Allow async dispatch path / log state update to flush
+    await new Promise((r) => setTimeout(r, 30))
+    await renderOnce()
+    const frame = captureCharFrame()
+    const lines = frame.trimEnd().split('\n')
+    const logLine = lines.findIndex((l) => l.includes('no active agent'))
+    // findLastIndex may not exist in all envs — use manual loop
+    let composerLine = -1
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (lines[i].includes('>')) {
+        composerLine = i
+        break
+      }
+    }
+    expect(logLine).toBeGreaterThanOrEqual(0)   // log message is visible
+    expect(logLine).toBeLessThan(composerLine)   // log renders ABOVE composer
+  })
+
   it('Alt-2 switches to cockpit, Alt-1 returns to chat', async () => {
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
       <App daemon={fakeDaemon()} />,

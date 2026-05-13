@@ -150,6 +150,13 @@ export function App({ daemon }: AppProps): React.ReactNode {
       ) : (
         <CockpitView rows={rows} selectedIdx={selectedIdx} events={tail} />
       )}
+      {log.length > 0 ? (
+        <box flexDirection="column">
+          {log.slice(-3).map((l, i) => (
+            <text key={i}>{l}</text>
+          ))}
+        </box>
+      ) : null}
       <Statusline
         rows={rows}
         selected={selected}
@@ -163,13 +170,6 @@ export function App({ daemon }: AppProps): React.ReactNode {
         history={history}
         disabled={modal !== null}
       />
-      {log.length > 0 ? (
-        <box flexDirection="column">
-          {log.slice(-3).map((l, i) => (
-            <text key={i}>{l}</text>
-          ))}
-        </box>
-      ) : null}
       {modal === 'agent-picker' ? (
         <AgentPicker
           selected={activeAgent}
