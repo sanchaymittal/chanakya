@@ -197,4 +197,25 @@ describe('Composer (opentui)', () => {
     expect(frame).toContain('line one')
     expect(frame).toContain('line two')
   })
+
+  it('shows cursor "█" at end of buffer', async () => {
+    const { captureCharFrame, renderOnce, mockInput } = await testRender(
+      <Composer
+        activeAgent="claude-code"
+        history={[]}
+        onSubmit={() => {}}
+        disabled={false}
+      />,
+      { width: 120, height: 3 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).toContain('█') // empty buffer still shows cursor
+
+    await act(async () => {
+      await mockInput.typeText('hi')
+    })
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('hi█') // cursor follows the text
+  })
 })
