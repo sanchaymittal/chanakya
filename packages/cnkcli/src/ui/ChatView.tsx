@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { useTerminalDimensions } from '@opentui/react'
-import { LiveTail } from './LiveTail.js'
+import { LiveTail, MAX_TAIL_ROWS } from './LiveTail.js'
 import { classifyEvent } from '../render/streaming.js'
 import { createScrollbackEmitter, detectMultiplexer, type ScrollbackEmitter } from '../render/scrollback.js'
 import type { AgentEvent } from '../render/types.js'
@@ -12,7 +12,7 @@ export interface ChatViewProps {
   _emitter?: ScrollbackEmitter
 }
 
-const VIEWPORT_HEIGHT = 3 // LiveTail row + Statusline row + Composer row at bottom
+const VIEWPORT_HEIGHT = MAX_TAIL_ROWS + 2 // LiveTail max (10) + Statusline (1) + Composer (1) = 12
 
 function isTestEnv(): boolean {
   // Avoid ANSI escape emission during vitest runs; tests assert on the
