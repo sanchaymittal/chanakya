@@ -105,6 +105,17 @@ export function App({ daemon }: AppProps): React.ReactNode {
     },
     showHelp: () => setModal('help'),
     log: (msg) => setLog((prev) => [...prev.slice(-19), msg]),
+    cancelSelected: async () => {
+      if (selected) {
+        const r = await daemon.cancel(selected.subagentId)
+        setLog((prev) => [
+          ...prev.slice(-19),
+          r.ok ? `cancelled ${selected.subagentId}` : `cancel failed: ${selected.subagentId}`,
+        ])
+      } else {
+        setLog((prev) => [...prev.slice(-19), 'no selection to cancel'])
+      }
+    },
   }
 
   const onSubmit = async (text: string): Promise<void> => {
