@@ -29,7 +29,7 @@ const histRow = (overrides: Partial<HistoryRow> = {}): HistoryRow => ({
 describe('ActiveHistoryPanel', () => {
   it('renders empty-state when no active and no history', async () => {
     const { captureCharFrame, renderOnce } = await testRender(
-      <ActiveHistoryPanel active={[]} history={[]} selectedId={null} />,
+      <ActiveHistoryPanel active={[]} history={[]} selectedId={null} panelFocus={null} />,
       { width: 120, height: 20 },
     )
     await renderOnce()
@@ -38,7 +38,7 @@ describe('ActiveHistoryPanel', () => {
 
   it('renders ACTIVE header + active row', async () => {
     const { captureCharFrame, renderOnce } = await testRender(
-      <ActiveHistoryPanel active={[subRow()]} history={[]} selectedId={null} />,
+      <ActiveHistoryPanel active={[subRow()]} history={[]} selectedId={null} panelFocus={null} />,
       { width: 120, height: 20 },
     )
     await renderOnce()
@@ -49,7 +49,7 @@ describe('ActiveHistoryPanel', () => {
 
   it('renders HISTORY header + history row', async () => {
     const { captureCharFrame, renderOnce } = await testRender(
-      <ActiveHistoryPanel active={[]} history={[histRow()]} selectedId={null} />,
+      <ActiveHistoryPanel active={[]} history={[histRow()]} selectedId={null} panelFocus={null} />,
       { width: 120, height: 20 },
     )
     await renderOnce()
@@ -65,6 +65,7 @@ describe('ActiveHistoryPanel', () => {
         active={[subRow({ subagentId: 'a' }), subRow({ subagentId: 'b', adapter: 'gemini' })]}
         history={[]}
         selectedId="b"
+        panelFocus={null}
       />,
       { width: 120, height: 20 },
     )
@@ -85,6 +86,7 @@ describe('ActiveHistoryPanel', () => {
         active={[]}
         history={[histRow({ subagentId: 'h1' }), histRow({ subagentId: 'h2', adapter: 'gemini' })]}
         selectedId="h2"
+        panelFocus={null}
       />,
       { width: 120, height: 20 },
     )
@@ -100,12 +102,45 @@ describe('ActiveHistoryPanel', () => {
       adapter: `agent-${i}`,
     }))
     const { captureCharFrame, renderOnce } = await testRender(
-      <ActiveHistoryPanel active={[]} history={history} selectedId="h9" />,
+      <ActiveHistoryPanel active={[]} history={history} selectedId="h9" panelFocus={null} />,
       { width: 120, height: 20 },
     )
     await renderOnce()
     const frame = captureCharFrame()
     expect(frame).toContain('agent-9')
     expect(frame).not.toContain('agent-0')
+  })
+
+  it('renders intent column when row.intent is set and width >= 100', async () => {
+    const rows = [subRow({ subagentId: 'a', adapter: 'claude-code', intent: 'review pr 422' })]
+    const { captureCharFrame, renderOnce } = await testRender(
+      <ActiveHistoryPanel active={rows} history={[]} selectedId={null} panelFocus={null} />,
+      { width: 120, height: 20 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).toContain('review pr 422')
+  })
+
+  it('drops intent column when width < 100', async () => {
+    const rows = [subRow({ subagentId: 'a', adapter: 'claude-code', intent: 'review pr 422' })]
+    const { captureCharFrame, renderOnce } = await testRender(
+      <ActiveHistoryPanel active={rows} history={[]} selectedId={null} panelFocus={null} />,
+      { width: 60, height: 20 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).not.toContain('review pr 422')
+  })
+
+  it('renders "?" for active row with no intent (width >= 100)', async () => {
+    const rows = [subRow({ subagentId: 'a', adapter: 'claude-code' })]  // no intent
+    const { captureCharFrame, renderOnce } = await testRender(
+      <ActiveHistoryPanel active={rows} history={[]} selectedId={null} panelFocus={null} />,
+      { width: 120, height: 20 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    const claudeLine = frame.split('\n').find((l) => l.includes('claude-code'))
+    expect(claudeLine).toBeDefined()
+    expect(claudeLine).toContain('?')
   })
 })
