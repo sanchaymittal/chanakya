@@ -125,7 +125,7 @@ const modeView = mode === 'chat'
 
 The principle: mode is a *lens* on the same daemon state. Switching lens should not lose user-typed input or selection of which agent to talk to. It should reset only view-local state.
 
-**Keybind choice:** Ctrl-1 / Ctrl-2. Tab is already AgentPicker; not viable. Ctrl-N / Ctrl-P are already cockpit-mode subagent selection. Ctrl-1/2 is unambiguous and codex-precedent for numbered actions.
+**Keybind choice:** Alt-1 / Alt-2. Tab is already AgentPicker; not viable. Ctrl-N / Ctrl-P are already cockpit-mode subagent selection. Alt-1/2 is unambiguous; Ctrl+digit has no ASCII encoding (default macOS terminals send the bare digit, no modifier signal), making Ctrl-1/2 unreliable.
 
 ## 7. Chat layout
 
@@ -231,7 +231,7 @@ Three layers, mirroring the prior spec:
 
 1. **Pure-module tests** for `ScrollbackEmitter` + `StreamingController` — exact byte sequence assertions. ~25 tests.
 2. **Component tests** via opentui-react test-utils:
-   - `App.test.tsx` (refined) — bottom-anchored layout assertion (composer in last row, statusline in second-to-last), mode switch via Ctrl-1/2, state preservation across mode switch.
+   - `App.test.tsx` (refined) — bottom-anchored layout assertion (composer in last row, statusline in second-to-last), mode switch via Alt-1/2, state preservation across mode switch.
    - `ChatView.test.tsx` (new) — LiveTail bounded, scrollback emit calls.
    - `CockpitTable.test.tsx` (new) — row render, selection, drill-down, /cancel.
    - Existing `Composer.test.tsx` + `Statusline.test.tsx` + `LiveTail.test.tsx` + `AgentPicker.test.tsx` carry forward with minor updates.
@@ -262,7 +262,7 @@ Total: ~1470 LOC. Buffer of 330 LOC for unknowns. If a piece blows the budget, e
 Single PR. Both modes ship together as one feature. Rationale per advisor: shipping only one mode then adding the other later means the chassis (mode router, state preservation, statusline indicator) is built twice — first for the single mode, then refactored to support two.
 
 If during implementation the PR feels too large to land safely, split as:
-- **P1a:** Bottom-anchor fix + mode router + Chat mode (the bug fix + chat experience). Cockpit mode lands as a feature-flagged stub (Ctrl-2 shows "Cockpit — coming soon").
+- **P1a:** Bottom-anchor fix + mode router + Chat mode (the bug fix + chat experience). Cockpit mode lands as a feature-flagged stub (Alt-2 shows "Cockpit — coming soon").
 - **P1b:** Cockpit mode implementation.
 
 Decide during implementation, not now.
@@ -273,7 +273,7 @@ Decide during implementation, not now.
 
 - **Bottom-anchor via `justifyContent="flex-end"` + `useTerminalDimensions`.** Verified `useTerminalDimensions` exists in `@opentui/react` exports (`node_modules/@opentui/react/index.js:120-132`). Alternative — manual `process.stdout.rows` tracking + `renderer.on("resize")` — is what `useTerminalDimensions` already does internally. Use the hook.
 
-- **Ctrl-1/Ctrl-2 for mode switch.** Tab is AgentPicker. Ctrl-N/Ctrl-P are subagent selection. Ctrl-1/2 is unambiguous and matches codex's numbered-action precedent. Function keys (F1/F2) were considered but mac terminal apps remap them inconsistently.
+- **Alt-1/Alt-2 for mode switch.** Tab is AgentPicker. Ctrl-N/Ctrl-P are subagent selection. Alt-1/2 is unambiguous; Ctrl+digit was the original choice but Ctrl+digit has no ASCII encoding — default macOS terminals cannot differentiate Ctrl-1 from plain 1, making it unreliable. Function keys (F1/F2) were also considered but mac terminal apps remap them inconsistently.
 
 - **Default mode = Chat.** Most familiar to codex/claude-code users coming to cnkcli. Cockpit users invoke explicitly.
 
@@ -287,11 +287,13 @@ Decide during implementation, not now.
 
 - **Fleet mode (Mode 3) deferred to separate spec.** Read-only filters, multi-user observability, $cost roll-ups are nontrivial. Land Chat + Cockpit first; design Fleet against the chassis they prove out.
 
+- **Mode-switch keybind changed from Ctrl-1/Ctrl-2 to Alt-1/Alt-2 at Task 4 spec-review time.** Ctrl+digit has no standard ASCII/VT encoding: default macOS terminal.app sends the bare digit byte (0x31, 0x32) with no modifier flag — the terminal cannot distinguish Ctrl-1 from plain "1". Alt (Meta) sends ESC + digit (`\x1B1`, `\x1B2`), which is reliably decoded by opentui/react's keyboard parser. All references in this spec and the plan doc were updated to Alt-1/Alt-2 during the pre-push review pass (2026-05-13).
+
 ## 15. Open questions
 
 Resolved internally per advisor's direction (no user input required for these):
 
-- **Mode-switch hotkey:** Ctrl-1 / Ctrl-2.
+- **Mode-switch hotkey:** Alt-1 / Alt-2.
 - **Mode persistence:** yes, in `cnkcli-state.json`.
 - **Default mode:** Chat.
 - **Cockpit composer behavior:** same — dispatches; cockpit is "fan out from chat".

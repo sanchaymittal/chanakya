@@ -29,7 +29,7 @@
 - `packages/cnkcli/tests/ui/CockpitTable.test.tsx`
 
 **Modify:**
-- `packages/cnkcli/src/ui/App.tsx` — bottom-anchor wrapper, mode router (Ctrl-1/2), modeView branching
+- `packages/cnkcli/src/ui/App.tsx` — bottom-anchor wrapper, mode router (Alt-1/2), modeView branching
 - `packages/cnkcli/src/ui/Statusline.tsx` — `[<mode>]` indicator
 - `packages/cnkcli/src/ui/Composer.tsx` — explicit cursor char `█`
 - `packages/cnkcli/src/slash/handlers.ts` — `/cancel.` sugar
@@ -270,7 +270,7 @@ to chat (forward-compat for Mode 3 'fleet' when added)."
 
 ---
 
-## Task 3: Mode router in App.tsx (Ctrl-1 / Ctrl-2)
+## Task 3: Mode router in App.tsx (Alt-1 / Alt-2)
 
 **Files:**
 - Modify: `packages/cnkcli/src/ui/App.tsx`
@@ -281,7 +281,7 @@ to chat (forward-compat for Mode 3 'fleet' when added)."
 Add to `packages/cnkcli/tests/ui/App.test.tsx` (after the existing tests):
 
 ```tsx
-it('Ctrl-2 switches to cockpit, Ctrl-1 returns to chat', async () => {
+it('Alt-2 switches to cockpit, Alt-1 returns to chat', async () => {
   const { renderOnce, captureCharFrame, mockInput } = await testRender(
     <App daemon={fakeDaemon()} />,
     { width: 120, height: 24 },
@@ -291,14 +291,14 @@ it('Ctrl-2 switches to cockpit, Ctrl-1 returns to chat', async () => {
   expect(captureCharFrame()).toContain('[chat]')
 
   await act(async () => {
-    // Ctrl-2 sends '\x12' but mockInput uses key+modifiers
-    await mockInput.pressKey('2', { ctrl: true })
+    // Alt-2 sends '\x1B2' (ESC + digit)
+    await mockInput.pressKeys(['\x1B2'])
   })
   await renderOnce()
   expect(captureCharFrame()).toContain('[cockpit]')
 
   await act(async () => {
-    await mockInput.pressKey('1', { ctrl: true })
+    await mockInput.pressKeys(['\x1B1'])
   })
   await renderOnce()
   expect(captureCharFrame()).toContain('[chat]')
@@ -308,12 +308,12 @@ it('Ctrl-2 switches to cockpit, Ctrl-1 returns to chat', async () => {
 - [ ] **Step 2: Run test to verify it fails**
 
 ```bash
-bun --bun run vitest run tests/ui/App.test.tsx -t "Ctrl-2 switches" 2>&1 | tail -10
+bun --bun run vitest run tests/ui/App.test.tsx -t "Alt-2 switches" 2>&1 | tail -10
 ```
 
 Expected: FAIL. `[chat]`/`[cockpit]` not in frame yet (Statusline doesn't show mode indicator).
 
-- [ ] **Step 3: Add mode state + Ctrl-1/Ctrl-2 handlers to App.tsx**
+- [ ] **Step 3: Add mode state + Alt-1/Alt-2 handlers to App.tsx**
 
 Edit `packages/cnkcli/src/ui/App.tsx`. Add to imports:
 
@@ -405,7 +405,7 @@ In `packages/cnkcli/src/ui/App.tsx`, update the `<Statusline ... />` JSX (around
 - [ ] **Step 4: Run mode-switch test from Task 3**
 
 ```bash
-bun --bun run vitest run tests/ui/App.test.tsx -t "Ctrl-2 switches" 2>&1 | tail -10
+bun --bun run vitest run tests/ui/App.test.tsx -t "Alt-2 switches" 2>&1 | tail -10
 ```
 
 Expected: PASS.
@@ -443,7 +443,7 @@ Expected: all pass.
 git add packages/cnkcli/src/ui/App.tsx packages/cnkcli/src/ui/Statusline.tsx packages/cnkcli/tests/ui/App.test.tsx packages/cnkcli/tests/ui/Statusline.test.tsx
 git commit -m "feat(cnkcli): mode router + Statusline mode indicator
 
-Ctrl-1 switches to chat (default), Ctrl-2 switches to cockpit.
+Alt-1 switches to chat (default), Alt-2 switches to cockpit.
 Mode persisted via writeMode() in cnkcli-state.json.
 Statusline renders [<mode>] between daemon health and active agent.
 
@@ -1292,7 +1292,7 @@ git add packages/cnkcli/src/ui/CockpitView.tsx packages/cnkcli/src/ui/App.tsx pa
 git commit -m "feat(cnkcli): CockpitView (table + drill-down LiveTail)
 
 App.tsx now renders ChatView in chat mode, CockpitView in cockpit
-mode. Ctrl-1/Ctrl-2 switches between them. Composer + Statusline
+mode. Alt-1/Alt-2 switches between them. Composer + Statusline
 stay pinned to the bottom in both modes."
 ```
 
@@ -1589,8 +1589,8 @@ cnkcli has two viewport layouts over the same daemon state:
 
 | Mode | Hotkey | Purpose |
 |---|---|---|
-| Chat (default) | Ctrl-1 | Single-thread conversation. Finalized events emit to native terminal scrollback. Closest to codex / claude-code. |
-| Cockpit | Ctrl-2 | k9s-style fan-out table with drill-down LiveTail. Best when running 3+ subagents in parallel. |
+| Chat (default) | Alt-1 | Single-thread conversation. Finalized events emit to native terminal scrollback. Closest to codex / claude-code. |
+| Cockpit | Alt-2 | k9s-style fan-out table with drill-down LiveTail. Best when running 3+ subagents in parallel. |
 
 Mode persists across launches via `~/.cnk/cnkcli-state.json`.
 
@@ -1605,7 +1605,7 @@ Also update keybind documentation:
 
 | Key | Action |
 |---|---|
-| Ctrl-1 / Ctrl-2 | switch mode (Chat / Cockpit) |
+| Alt-1 / Alt-2 | switch mode (Chat / Cockpit) |
 | Tab | open AgentPicker |
 | Esc | close AgentPicker / help modal |
 | Ctrl-N / Ctrl-P | next / prev subagent (Cockpit only) |
@@ -1631,7 +1631,7 @@ Also update keybind documentation:
 git add packages/cnkcli/README.md
 git commit -m "docs(cnkcli): add Modes section + keybind table
 
-Documents Chat (default) + Cockpit modes, Ctrl-1/Ctrl-2 switch,
+Documents Chat (default) + Cockpit modes, Alt-1/Alt-2 switch,
 state preservation rules, and the new /cancel. sugar."
 ```
 
@@ -1656,7 +1656,7 @@ Insert above the most recent entry:
 ## [Unreleased] — 2026-05-13
 
 ### Added
-- **Modes**: Chat (default) and Cockpit (k9s-style fan-out). Ctrl-1 / Ctrl-2 switches. Mode persists in `~/.cnk/cnkcli-state.json`.
+- **Modes**: Chat (default) and Cockpit (k9s-style fan-out). Alt-1 / Alt-2 switches. Mode persists in `~/.cnk/cnkcli-state.json`.
 - **Native scrollback emission** (Chat mode): finalized events (tool_call/result/message/done/error) push above the inline viewport into the terminal's native scrollback via DECSTBM + Reverse Index escape sequences. Port of codex-rs/tui `insert_history.rs`.
 - **CockpitTable**: k9s-style table of active subagents with Ctrl-N/Ctrl-P selection and drill-down LiveTail.
 - **`/cancel.` slash sugar**: cancels the subagent at the current Cockpit selection without typing the UUID.
@@ -1734,7 +1734,7 @@ gh pr create --title "feat(cnkcli): modal redesign — Chat + Cockpit viewports"
 ## Summary
 
 - Bottom-anchored root container fixes both visible top-anchor bug AND perceived input freeze post-dispatch (one root cause).
-- New mode router: Ctrl-1 Chat (default, codex-style native scrollback), Ctrl-2 Cockpit (k9s-style fan-out table).
+- New mode router: Alt-1 Chat (default, codex-style native scrollback), Alt-2 Cockpit (k9s-style fan-out table).
 - Mode persists in `~/.cnk/cnkcli-state.json`.
 - ScrollbackEmitter (DECSTBM + Reverse Index) ports codex-rs `insert_history.rs`.
 - CockpitTable + drill-down LiveTail + `/cancel.` slash sugar.
@@ -1749,7 +1749,7 @@ gh pr create --title "feat(cnkcli): modal redesign — Chat + Cockpit viewports"
 - [ ] `bun --bun run vitest run` → ≥80 pass, no new failures
 - [ ] Manual: launch cnkcli, observe Composer pinned to last row
 - [ ] Manual: dispatch a subagent, observe LiveTail grows upward, Composer stays put
-- [ ] Manual: Ctrl-2 swaps to Cockpit, table renders, Ctrl-1 returns to Chat
+- [ ] Manual: Alt-2 swaps to Cockpit, table renders, Alt-1 returns to Chat
 - [ ] Manual: type "/cancel." in Cockpit, verify selected row cancels
 EOF
 )"
