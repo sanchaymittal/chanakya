@@ -68,12 +68,12 @@ export function App({ daemon }: AppProps): React.ReactNode {
       return
     }
     if (modal === 'agent-picker') return // AgentPicker handles its own input
-    // Ctrl-1 / Ctrl-2 → mode switch (before Tab so they fire first).
-    if (key.ctrl && key.sequence === '1') {
+    // Alt-1 / Alt-2 → mode switch (before Tab so they fire first).
+    if (key.meta && key.name === '1') {
       switchMode('chat')
       return
     }
-    if (key.ctrl && key.sequence === '2') {
+    if (key.meta && key.name === '2') {
       switchMode('cockpit')
       return
     }
@@ -169,6 +169,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
           <text>cnkcli — keybinds</text>
           <text>  Tab            open AgentPicker</text>
           <text>  Esc            close AgentPicker (or this modal)</text>
+          <text>  Alt-1 / Alt-2  switch mode (chat / cockpit)</text>
           <text>  Ctrl-N / Ctrl-P  next / prev active subagent</text>
           <text>  Enter          submit composer</text>
           <text>  Alt+Enter      newline in composer</text>

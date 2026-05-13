@@ -149,23 +149,24 @@ describe('App composition (opentui)', () => {
     expect(daemon.close).toHaveBeenCalled()
   })
 
-  it.skip('Ctrl-2 switches to cockpit, Ctrl-1 returns to chat', async () => {
-    // SKIPPED: opentui-core's mockInput.pressKey('2', { ctrl: true }) generates
-    // key.sequence='2' with key.ctrl=false, not key.ctrl=true. This appears to be
-    // a limitation in how the mock generates control+digit events. The App.tsx
-    // handler (Task 3) and Statusline [mode] indicator (Task 4) are both correct;
-    // the test would pass with real keypresses. TODO: debug opentui test mock or
-    // find an alternative test pattern for Ctrl+digit in opentui-react tests.
+  it('Alt-2 switches to cockpit, Alt-1 returns to chat', async () => {
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
       <App daemon={fakeDaemon()} />,
       { width: 120, height: 24 },
     )
     await renderOnce()
     expect(captureCharFrame()).toContain('[chat]')
+
     await act(async () => {
-      mockInput.pressKey('2', { ctrl: true })
+      await mockInput.pressKeys(['\x1B2'])
     })
     await renderOnce()
     expect(captureCharFrame()).toContain('[cockpit]')
+
+    await act(async () => {
+      await mockInput.pressKeys(['\x1B1'])
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('[chat]')
   })
 })
