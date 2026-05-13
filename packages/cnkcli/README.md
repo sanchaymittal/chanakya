@@ -55,6 +55,17 @@ Mode persists across launches via `~/.cnk/cnkcli-state.json`.
 
 > **Note (macOS):** Alt-1 / Alt-2 require the Option key to be set as "Esc+" or "Meta" in your terminal preferences (default in Terminal.app and most iTerm2 profiles).
 
+### Chat-mode panels
+
+Chat mode shows two small panels below the live tail:
+
+- **ACTIVE** — running subagents (mirrored from `~/.cnk/cnk.db`, filtered by PID alive)
+- **HISTORY** — last 20 finished subagents from `~/.cnk/subagents/*.jsonl` sorted by recency
+
+Ctrl-N / Ctrl-P navigates across both panels (active first, history below). The selected row drives the LiveTail above — for active subagents that's real-time events; for history that's the static tail of the JSONL.
+
+If a running subagent finishes while selected, the selection follows it into the HISTORY panel — no drill-down target loss.
+
 ## Layout
 
 Bottom-anchored three-zone layout (no persistent sidebar):
