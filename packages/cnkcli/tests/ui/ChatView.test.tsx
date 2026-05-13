@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { testRender } from '@opentui/react/test-utils'
-import React from 'react'
+import { act } from 'react'
+import React, { useState } from 'react'
 import { ChatView } from '../../src/ui/ChatView.js'
 import type { AgentEvent } from '../../src/render/types.js'
 
@@ -42,5 +43,66 @@ describe('ChatView', () => {
     expect(frame).toContain('thought: thinking inline')
     expect(frame).not.toContain('tool_call ls')
     expect(frame).not.toContain('committed message')
+  })
+
+  it('commit cursor is monotonic across re-renders with same subagentId (no duplicates)', async () => {
+    // Inject a mock emitter via the _emitter prop so we can count commitRow
+    // calls without needing a real TTY or fighting module mock resolution.
+    // The injected emitter is available synchronously (no useEffect lag), so
+    // commit-class events are visible from the very first render.
+    const commitRow = vi.fn()
+    const mockEmitter = {
+      commitRow,
+      resize: vi.fn(),
+      dispose: vi.fn(),
+    }
+
+    const events1: AgentEvent[] = [
+      { type: 'tool_call', name: 'ls', callId: 'c1' } as AgentEvent,
+      { type: 'message', text: 'hi' } as AgentEvent,
+    ]
+    const events2: AgentEvent[] = [
+      ...events1,
+      { type: 'tool_call', name: 'cat', callId: 'c2' } as AgentEvent,
+    ]
+    const events3: AgentEvent[] = [
+      { type: 'tool_call', name: 'pwd', callId: 'c3' } as AgentEvent,
+    ]
+
+    // Use a stateful wrapper to drive prop changes (testRender has no rerender()).
+    let setEventsRef!: (e: AgentEvent[]) => void
+    let setIdRef!: (s: string) => void
+
+    function Harness({ initialEvents, initialId }: { initialEvents: AgentEvent[]; initialId: string }) {
+      const [evs, setEvs] = useState<AgentEvent[]>(initialEvents)
+      const [sid, setSid] = useState<string>(initialId)
+      setEventsRef = setEvs
+      setIdRef = setSid
+      return <ChatView events={evs} subagentId={sid} _emitter={mockEmitter} />
+    }
+
+    const { renderOnce } = await testRender(
+      <Harness initialEvents={events1} initialId="uuid-1" />,
+      { width: 120, height: 24 },
+    )
+
+    // Render 1: mount with events1 (tool_call=commit, message=commit → 2 commits)
+    await renderOnce()
+    expect(commitRow).toHaveBeenCalledTimes(2)
+
+    // Render 2: same subagentId, one new commit event appended.
+    // The cursor must advance monotonically: only 1 new call (not 2 re-emitted duplicates).
+    await act(async () => { setEventsRef(events2) })
+    await renderOnce()
+    expect(commitRow).toHaveBeenCalledTimes(3)
+
+    // Render 3: switch subagentId — cursor resets BEFORE the for-loop.
+    // events3 has 1 commit-class event → exactly 1 new call (total 4).
+    await act(async () => {
+      setEventsRef(events3)
+      setIdRef('uuid-2')
+    })
+    await renderOnce()
+    expect(commitRow).toHaveBeenCalledTimes(4)
   })
 })

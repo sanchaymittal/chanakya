@@ -8,6 +8,8 @@ import type { AgentEvent } from '../render/types.js'
 export interface ChatViewProps {
   events: AgentEvent[]
   subagentId: string | null
+  /** @internal test-only: inject a pre-built emitter instead of creating one */
+  _emitter?: ScrollbackEmitter
 }
 
 const VIEWPORT_HEIGHT = 3 // LiveTail row + Statusline row + Composer row at bottom
@@ -55,13 +57,16 @@ function summarizeForScrollback(e: AgentEvent): string {
   }
 }
 
-export function ChatView({ events, subagentId }: ChatViewProps): React.ReactNode {
+export function ChatView({ events, subagentId, _emitter: injectedEmitter }: ChatViewProps): React.ReactNode {
   const { height } = useTerminalDimensions()
-  const emitter = useRef<ScrollbackEmitter | null>(null)
+  const emitter = useRef<ScrollbackEmitter | null>(injectedEmitter ?? null)
   const committedCount = useRef<number>(0)
+  const prevSubagentId = useRef(subagentId)
 
   // Initialize ScrollbackEmitter once per mount (outside test env).
+  // Skip if an emitter was injected (test mode).
   useEffect(() => {
+    if (injectedEmitter) return
     if (isTestEnv()) return
     emitter.current = createScrollbackEmitter({
       viewportHeight: VIEWPORT_HEIGHT,
@@ -81,15 +86,19 @@ export function ChatView({ events, subagentId }: ChatViewProps): React.ReactNode
     emitter.current?.resize(height)
   }, [height])
 
-  // When subagent changes, reset the committed cursor (we re-mount the
-  // scroll position for the new subagent's event stream).
-  useEffect(() => {
-    committedCount.current = 0
-  }, [subagentId])
-
   // Commit every new commit-class event since the last render. The commit
   // cursor advances monotonically through `events` (subagent jsonl is
   // append-only so indices are stable).
+  //
+  // When the subagent changes, reset the cursor BEFORE the for-loop (not in
+  // a useEffect) so the reset happens in the same render pass that sees the
+  // new events. A useEffect reset would fire AFTER the render body loop,
+  // causing the loop to advance the cursor to N, then the effect to reset it
+  // to 0, then the next render to re-emit all N events as duplicates.
+  if (prevSubagentId.current !== subagentId) {
+    prevSubagentId.current = subagentId
+    committedCount.current = 0
+  }
   for (let i = committedCount.current; i < events.length; i++) {
     if (classifyEvent(events[i]) === 'commit') {
       emitter.current?.commitRow(summarizeForScrollback(events[i]))
