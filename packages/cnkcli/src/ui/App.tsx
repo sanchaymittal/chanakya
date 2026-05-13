@@ -1,16 +1,18 @@
 import React, { useState } from 'react'
-import { useKeyboard, useRenderer } from '@opentui/react'
+import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Composer } from './Composer.js'
-import { LiveTail } from './LiveTail.js'
+import { ChatView } from './ChatView.js'
+import { CockpitView } from './CockpitView.js'
 import { Statusline } from './Statusline.js'
 import { AgentPicker } from './AgentPicker.js'
 import { useSubagents } from '../hooks/useSubagents.js'
 import { useTail } from '../hooks/useTail.js'
 import { readActiveAgent, writeActiveAgent } from '../state/active-agent.js'
 import { readHistory, appendHistory } from '../state/history.js'
+import { readMode, writeMode, type Mode } from '../state/mode.js'
 import { parseSlash } from '../slash/parser.js'
 import { runHandler, type HandlerContext } from '../slash/handlers.js'
 import type { AdapterName } from '../daemon/adapters.js'
@@ -35,15 +37,22 @@ type Modal = null | 'agent-picker' | 'help'
 
 export function App({ daemon }: AppProps): React.ReactNode {
   const renderer = useRenderer()
+  const { width, height } = useTerminalDimensions()
   const rows = useSubagents()
   const [selectedIdx, setSelectedIdx] = useState(0)
   const [activeAgent, setActiveAgent] = useState<AdapterName | null>(readActiveAgent)
   const [history, setHistory] = useState<string[]>(readHistory)
   const [log, setLog] = useState<string[]>([])
   const [modal, setModal] = useState<Modal>(null)
+  const [mode, setMode] = useState<Mode>(readMode)
 
   const selected = rows[selectedIdx] ?? null
   const tail = useTail(selected?.subagentId ?? null)
+
+  const switchMode = (m: Mode): void => {
+    setMode(m)
+    writeMode(m)
+  }
 
   // useKeyboard is broadcast in @opentui/react (same EventEmitter pattern as
   // Ink useInput): every active handler fires on every keypress. Composer also
@@ -60,6 +69,15 @@ export function App({ daemon }: AppProps): React.ReactNode {
       return
     }
     if (modal === 'agent-picker') return // AgentPicker handles its own input
+    // Alt-1 / Alt-2 → mode switch (before Tab so they fire first).
+    if (key.meta && key.name === '1') {
+      switchMode('chat')
+      return
+    }
+    if (key.meta && key.name === '2') {
+      switchMode('cockpit')
+      return
+    }
     if (key.name === 'tab') {
       setModal('agent-picker')
       return
@@ -87,6 +105,17 @@ export function App({ daemon }: AppProps): React.ReactNode {
     },
     showHelp: () => setModal('help'),
     log: (msg) => setLog((prev) => [...prev.slice(-19), msg]),
+    cancelSelected: async () => {
+      if (selected) {
+        const r = await daemon.cancel(selected.subagentId)
+        setLog((prev) => [
+          ...prev.slice(-19),
+          r.ok ? `cancelled ${selected.subagentId}` : `cancel failed: ${selected.subagentId}`,
+        ])
+      } else {
+        setLog((prev) => [...prev.slice(-19), 'no selection to cancel'])
+      }
+    },
   }
 
   const onSubmit = async (text: string): Promise<void> => {
@@ -115,20 +144,12 @@ export function App({ daemon }: AppProps): React.ReactNode {
   }
 
   return (
-    <box flexDirection="column">
-      <LiveTail events={tail} subagentId={selected?.subagentId ?? null} />
-      <Statusline
-        rows={rows}
-        selected={selected}
-        daemonOk={true}
-        activeAgent={activeAgent}
-      />
-      <Composer
-        activeAgent={activeAgent}
-        onSubmit={onSubmit}
-        history={history}
-        disabled={modal !== null}
-      />
+    <box flexDirection="column" justifyContent="flex-end" width={width} height={height}>
+      {mode === 'chat' ? (
+        <ChatView events={tail} subagentId={selected?.subagentId ?? null} />
+      ) : (
+        <CockpitView rows={rows} selectedIdx={selectedIdx} events={tail} />
+      )}
       {log.length > 0 ? (
         <box flexDirection="column">
           {log.slice(-3).map((l, i) => (
@@ -136,6 +157,19 @@ export function App({ daemon }: AppProps): React.ReactNode {
           ))}
         </box>
       ) : null}
+      <Statusline
+        rows={rows}
+        selected={selected}
+        daemonOk={true}
+        activeAgent={activeAgent}
+        mode={mode}
+      />
+      <Composer
+        activeAgent={activeAgent}
+        onSubmit={onSubmit}
+        history={history}
+        disabled={modal !== null}
+      />
       {modal === 'agent-picker' ? (
         <AgentPicker
           selected={activeAgent}
@@ -151,6 +185,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
           <text>cnkcli — keybinds</text>
           <text>  Tab            open AgentPicker</text>
           <text>  Esc            close AgentPicker (or this modal)</text>
+          <text>  Alt-1 / Alt-2  switch mode (chat / cockpit)</text>
           <text>  Ctrl-N / Ctrl-P  next / prev active subagent</text>
           <text>  Enter          submit composer</text>
           <text>  Alt+Enter      newline in composer</text>

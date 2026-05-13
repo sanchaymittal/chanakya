@@ -17,7 +17,7 @@ const row: SubRow = {
 describe('Statusline (opentui)', () => {
   it('renders aggregate row: N active, Σ wall, daemon✓, active=<agent>', async () => {
     const { captureCharFrame, renderOnce } = await testRender(
-      <Statusline rows={[row]} selected={row} daemonOk={true} activeAgent="claude-code" />,
+      <Statusline rows={[row]} selected={row} daemonOk={true} activeAgent="claude-code" mode="chat" />,
       { width: 120, height: 10 },
     )
     await renderOnce()
@@ -30,7 +30,7 @@ describe('Statusline (opentui)', () => {
 
   it('renders 0 active + daemon✗ when daemonOk=false', async () => {
     const { captureCharFrame, renderOnce } = await testRender(
-      <Statusline rows={[]} selected={null} daemonOk={false} activeAgent={null} />,
+      <Statusline rows={[]} selected={null} daemonOk={false} activeAgent={null} mode="chat" />,
       { width: 120, height: 10 },
     )
     await renderOnce()
@@ -42,7 +42,7 @@ describe('Statusline (opentui)', () => {
 
   it('renders selected detail row: short-id, adapter, phase glyph, wall', async () => {
     const { captureCharFrame, renderOnce } = await testRender(
-      <Statusline rows={[row]} selected={row} daemonOk={true} activeAgent="claude-code" />,
+      <Statusline rows={[row]} selected={row} daemonOk={true} activeAgent="claude-code" mode="chat" />,
       { width: 120, height: 10 },
     )
     await renderOnce()
@@ -50,5 +50,23 @@ describe('Statusline (opentui)', () => {
     expect(frame).toContain('1597')
     expect(frame).toContain('claude-code')
     expect(frame).toContain('8s')
+  })
+
+  it('renders [chat] when mode=chat', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <Statusline rows={[]} selected={null} daemonOk={true} activeAgent={null} mode="chat" />,
+      { width: 120, height: 3 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).toContain('[chat]')
+  })
+
+  it('renders [cockpit] when mode=cockpit', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <Statusline rows={[]} selected={null} daemonOk={true} activeAgent={null} mode="cockpit" />,
+      { width: 120, height: 3 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).toContain('[cockpit]')
   })
 })

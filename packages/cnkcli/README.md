@@ -38,6 +38,23 @@ cnkcli
 
 Opens the TUI. Auto-spawns the cnk daemon if not already running.
 
+## Modes
+
+cnkcli has two viewport layouts over the same daemon state:
+
+| Mode | Hotkey | Purpose |
+|---|---|---|
+| Chat (default) | Alt-1 | Single-thread conversation. Finalized events emit to native terminal scrollback. Closest to codex / claude-code. |
+| Cockpit | Alt-2 | k9s-style fan-out table with drill-down LiveTail. Best when running multiple subagents in parallel. |
+
+Mode persists across launches via `~/.cnk/cnkcli-state.json`.
+
+**State preserved across mode switch:** active agent, composer buffer, history.
+
+**State reset on mode switch:** drill-down selection (re-derived from rows[0]).
+
+> **Note (macOS):** Alt-1 / Alt-2 require the Option key to be set as "Esc+" or "Meta" in your terminal preferences (default in Terminal.app and most iTerm2 profiles).
+
 ## Layout
 
 Bottom-anchored three-zone layout (no persistent sidebar):
@@ -66,24 +83,28 @@ Bottom-anchored three-zone layout (no persistent sidebar):
 
 ## Slash commands
 
-| Slash                         | Action                              |
-| ----------------------------- | ----------------------------------- |
-| `/codingagent [name]`         | List adapters or set active agent   |
-| `/dispatch <agent> <intent>`  | Explicit dispatch                   |
-| `/cancel <subagentId>`        | Cancel a subagent                   |
-| `/help`                       | Keybind cheatsheet                  |
-| `/quit`                       | Quit                                |
+| Command | Action |
+|---|---|
+| `/codingagent <name>` | Set active agent (claude-code / codex / gemini / opencode / antigravity) |
+| `/dispatch <intent>` | Dispatch new subagent with active agent |
+| `/cancel <subagentId>` | Cancel a subagent by uuid |
+| `/cancel.` | Cancel currently selected (Cockpit mode — uses Ctrl-N/Ctrl-P selection) |
+| `/help` | Show keybinds modal |
+| `/quit` | Close daemon connection + exit |
 
 ## Keybinds
 
-- `Tab` — open AgentPicker modal
-- `Esc` — close AgentPicker modal (or `/help` modal)
-- `Enter` — submit Composer (dispatch or run slash command)
-- `Alt+Enter` — newline in Composer
-- `↑` / `↓` — cycle Composer prompt history
-- `Ctrl-N` / `Ctrl-P` — next / previous active subagent (sidebar nav)
-- `j` / `k` — navigate in AgentPicker
-- `q` — close `/help` modal
+| Key | Action |
+|---|---|
+| Alt-1 / Alt-2 | Switch mode (Chat / Cockpit) |
+| Tab | Open AgentPicker modal |
+| Esc | Close AgentPicker / help modal |
+| Ctrl-N / Ctrl-P | Next / previous subagent (Cockpit only) |
+| Enter | Submit composer (dispatch or run slash command) |
+| Alt+Enter | Newline in composer |
+| ↑ / ↓ | Cycle composer history |
+| j / k | Navigate in AgentPicker |
+| q | Close `/help` modal |
 
 ## Architecture
 

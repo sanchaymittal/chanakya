@@ -25,5 +25,11 @@ export function parseSlash(input: string): ParsedSlash | null {
     }
   }
   if (tokens.length === 0) return null
+  // Dot-sugar: "/cancel." → { name: 'cancel', args: ['.'] }
+  // If the command token ends with '.' and has length > 1, strip the trailing
+  // dot and prepend '.' to args so handlers can detect the selected-row sentinel.
+  if (tokens[0].endsWith('.') && tokens[0].length > 1) {
+    return { name: tokens[0].slice(0, -1), args: ['.', ...tokens.slice(1)] }
+  }
   return { name: tokens[0], args: tokens.slice(1) }
 }

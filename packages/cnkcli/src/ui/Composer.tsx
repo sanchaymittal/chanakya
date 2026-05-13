@@ -85,7 +85,7 @@ export function Composer({
   return (
     <box flexDirection="column">
       <text>
-        [{agentLabel}]{' '}{'>'} {buf}
+        [{agentLabel}]{' '}{'>'} {buf}█
       </text>
     </box>
   )

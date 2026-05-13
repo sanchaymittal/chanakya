@@ -8,6 +8,8 @@ export interface HandlerContext {
   quit(): void
   showHelp(): void
   log(msg: string): void
+  /** Cancel the currently selected cockpit row. Absent in non-cockpit contexts. */
+  cancelSelected?: () => Promise<void>
 }
 
 export async function runHandler(p: ParsedSlash, c: HandlerContext): Promise<void> {
@@ -29,6 +31,14 @@ export async function runHandler(p: ParsedSlash, c: HandlerContext): Promise<voi
       return
     }
     case 'cancel': {
+      if (p.args[0] === '.') {
+        if (c.cancelSelected) {
+          await c.cancelSelected()
+        } else {
+          c.log('no selection to cancel')
+        }
+        return
+      }
       const id = p.args[0]
       if (!id) { c.log('usage: /cancel <subagentId>'); return }
       const r = await c.cancel(id)

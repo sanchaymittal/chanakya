@@ -20,6 +20,10 @@ vi.mock('../../src/state/history.js', () => ({
   readHistory: () => [],
   appendHistory: vi.fn(),
 }))
+vi.mock('../../src/state/mode.js', () => ({
+  readMode: () => 'chat',
+  writeMode: vi.fn(),
+}))
 
 function fakeDaemon(): DaemonClient {
   return {
@@ -34,16 +38,20 @@ describe('App composition (opentui)', () => {
     vi.clearAllMocks()
   })
 
-  it('renders statusline + composer at bottom on first mount', async () => {
+  it('Composer pinned to last row + Statusline second-to-last (bottom-anchored)', async () => {
     const { renderOnce, captureCharFrame } = await testRender(
       <App daemon={fakeDaemon()} />,
       { width: 120, height: 24 },
     )
     await renderOnce()
     const frame = captureCharFrame()
-    expect(frame).toContain('cnk')
-    expect(frame).toContain('daemon')
-    expect(frame).toContain('>')
+    // Trim trailing newline that may result from opentui padding
+    const lines = frame.trimEnd().split('\n')
+    // Composer must be the last non-empty line (or last line, opentui pads)
+    const composerLine = lines.findIndex((l) => l.includes('>'))
+    const statuslineLine = lines.findIndex((l) => l.includes('daemon'))
+    expect(composerLine).toBe(lines.length - 1)
+    expect(statuslineLine).toBe(lines.length - 2)
   })
 
   it('opens AgentPicker on Tab', async () => {
@@ -139,5 +147,56 @@ describe('App composition (opentui)', () => {
     // /quit calls daemon.close() asynchronously — allow microtask flush
     await new Promise((r) => setTimeout(r, 20))
     expect(daemon.close).toHaveBeenCalled()
+  })
+
+  it('log box renders above Statusline (not below Composer) when populated', async () => {
+    // Submit a non-slash prompt with no active agent — triggers ctx.log('no active agent. Tab to pick one.')
+    // readActiveAgent is mocked to return null in beforeEach mocks above.
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 24 },
+    )
+    await renderOnce()
+    await act(async () => {
+      await mockInput.typeText('hello world')
+      await mockInput.pressKeys(['\r'])
+    })
+    // Allow async dispatch path / log state update to flush
+    await new Promise((r) => setTimeout(r, 30))
+    await renderOnce()
+    const frame = captureCharFrame()
+    const lines = frame.trimEnd().split('\n')
+    const logLine = lines.findIndex((l) => l.includes('no active agent'))
+    // findLastIndex may not exist in all envs — use manual loop
+    let composerLine = -1
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (lines[i].includes('>')) {
+        composerLine = i
+        break
+      }
+    }
+    expect(logLine).toBeGreaterThanOrEqual(0)   // log message is visible
+    expect(logLine).toBeLessThan(composerLine)   // log renders ABOVE composer
+  })
+
+  it('Alt-2 switches to cockpit, Alt-1 returns to chat', async () => {
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 24 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).toContain('[chat]')
+
+    await act(async () => {
+      await mockInput.pressKeys(['\x1B2'])
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('[cockpit]')
+
+    await act(async () => {
+      await mockInput.pressKeys(['\x1B1'])
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('[chat]')
   })
 })

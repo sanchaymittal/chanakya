@@ -1,7 +1,7 @@
 import React from 'react'
 import type { AgentEvent } from '../render/types.js'
 
-const MAX_TAIL_ROWS = 10
+export const MAX_TAIL_ROWS = 10
 
 export interface LiveTailProps {
   events: AgentEvent[]
