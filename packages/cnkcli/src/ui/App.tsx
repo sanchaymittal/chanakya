@@ -201,6 +201,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
         daemonOk={true}
         activeAgent={activeAgent}
         mode={mode}
+        historyCount={history.length}
       />
       <Composer
         activeAgent={activeAgent}
