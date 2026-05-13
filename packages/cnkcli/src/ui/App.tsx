@@ -10,6 +10,7 @@ import { Statusline } from './Statusline.js'
 import { AgentPicker } from './AgentPicker.js'
 import { useSubagents } from '../hooks/useSubagents.js'
 import { useTail } from '../hooks/useTail.js'
+import { useHistory } from '../hooks/useHistory.js'
 import { readActiveAgent, writeActiveAgent } from '../state/active-agent.js'
 import { readHistory, appendHistory } from '../state/history.js'
 import { readMode, writeMode, type Mode } from '../state/mode.js'
@@ -39,15 +40,37 @@ export function App({ daemon }: AppProps): React.ReactNode {
   const renderer = useRenderer()
   const { width, height } = useTerminalDimensions()
   const rows = useSubagents()
-  const [selectedIdx, setSelectedIdx] = useState(0)
+  const history = useHistory(20)
+  // Selection tracked by subagentId (stable across active/history churn).
+  // When a row transitions active→done, its position changes but selection
+  // follows the id, not the index.
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+
+  // Combined list for navigation bounds. Active first, history below.
+  type CombinedEntry = { subagentId: string; kind: 'active' | 'history' }
+  const combined: CombinedEntry[] = [
+    ...rows.map((r): CombinedEntry => ({ subagentId: r.subagentId, kind: 'active' })),
+    ...history.map((h): CombinedEntry => ({ subagentId: h.subagentId, kind: 'history' })),
+  ]
+  const selectedIdx = selectedId
+    ? combined.findIndex((c) => c.subagentId === selectedId)
+    : -1
+  // Effective selection: explicit if valid, else first item if any, else nothing.
+  const effectiveIdx = selectedIdx >= 0
+    ? selectedIdx
+    : (combined.length > 0 ? 0 : -1)
+  const effectiveSelectedId = effectiveIdx >= 0 ? combined[effectiveIdx].subagentId : null
+
+  const selected = effectiveIdx >= 0 && combined[effectiveIdx].kind === 'active'
+    ? rows.find((r) => r.subagentId === combined[effectiveIdx].subagentId) ?? null
+    : null
+  const tail = useTail(effectiveSelectedId)
+
   const [activeAgent, setActiveAgent] = useState<AdapterName | null>(readActiveAgent)
-  const [history, setHistory] = useState<string[]>(readHistory)
+  const [promptHistory, setPromptHistory] = useState<string[]>(readHistory)
   const [log, setLog] = useState<string[]>([])
   const [modal, setModal] = useState<Modal>(null)
   const [mode, setMode] = useState<Mode>(readMode)
-
-  const selected = rows[selectedIdx] ?? null
-  const tail = useTail(selected?.subagentId ?? null)
 
   const switchMode = (m: Mode): void => {
     setMode(m)
@@ -69,6 +92,13 @@ export function App({ daemon }: AppProps): React.ReactNode {
       return
     }
     if (modal === 'agent-picker') return // AgentPicker handles its own input
+    // Ctrl-C → quit. opentui sets stdin raw mode so Ctrl-C arrives as a
+    // \x03 keypress (NOT as SIGINT); cli.ts's process.on('SIGINT') fallback
+    // never fires in raw mode. Must handle here explicitly.
+    if (key.ctrl && (key.sequence === 'c' || key.sequence === '\x03' || key.name === 'c')) {
+      void daemon.close().finally(() => renderer.destroy?.())
+      return
+    }
     // Alt-1 / Alt-2 → mode switch (before Tab so they fire first).
     if (key.meta && key.name === '1') {
       switchMode('chat')
@@ -82,13 +112,15 @@ export function App({ daemon }: AppProps): React.ReactNode {
       setModal('agent-picker')
       return
     }
-    // Ctrl-N / Ctrl-P → next / prev subagent (no overlap with Composer keys).
-    if (key.ctrl && key.sequence === 'n' && rows.length > 0) {
-      setSelectedIdx((i) => Math.min(rows.length - 1, i + 1))
+    // Ctrl-N / Ctrl-P → next / prev across combined active+history list.
+    if (key.ctrl && key.sequence === 'n' && combined.length > 0) {
+      const next = Math.min(combined.length - 1, effectiveIdx + 1)
+      setSelectedId(combined[next].subagentId)
       return
     }
-    if (key.ctrl && key.sequence === 'p' && rows.length > 0) {
-      setSelectedIdx((i) => Math.max(0, i - 1))
+    if (key.ctrl && key.sequence === 'p' && combined.length > 0) {
+      const prev = Math.max(0, effectiveIdx - 1)
+      setSelectedId(combined[prev].subagentId)
     }
   })
 
@@ -120,7 +152,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
 
   const onSubmit = async (text: string): Promise<void> => {
     appendHistory(text)
-    setHistory((h) => [...h, text])
+    setPromptHistory((h) => [...h, text])
     const slash = parseSlash(text)
     if (slash) {
       await runHandler(slash, ctx)
@@ -148,7 +180,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
       {mode === 'chat' ? (
         <ChatView events={tail} subagentId={selected?.subagentId ?? null} />
       ) : (
-        <CockpitView rows={rows} selectedIdx={selectedIdx} events={tail} />
+        <CockpitView rows={rows} selectedIdx={effectiveIdx >= 0 && combined[effectiveIdx].kind === 'active' ? effectiveIdx : 0} events={tail} />
       )}
       {log.length > 0 ? (
         <box flexDirection="column">
@@ -167,7 +199,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
       <Composer
         activeAgent={activeAgent}
         onSubmit={onSubmit}
-        history={history}
+        history={promptHistory}
         disabled={modal !== null}
       />
       {modal === 'agent-picker' ? (
