@@ -1,7 +1,9 @@
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { jsonlDir, isValidSubagentId } from './paths.js'
-import { tailEvents, lastEventTs } from './phase.js'
+import { tailEvents, lastEventTs, firstEventTs } from './phase.js'
+import { listLiveSubagents, defaultIsAlive } from './pids.js'
+import { getIntent } from './intent.js'
 import type { AgentEvent, HistoryRow, HistoryPhase } from './types.js'
 
 export const MAX_HISTORY = 20
@@ -26,12 +28,21 @@ export function derivePhaseFromEvents(events: AgentEvent[]): HistoryPhase {
 
 export function listHistorySubagents(limit = MAX_HISTORY): HistoryRow[] {
   const dir = jsonlDir()
+
+  // Cross-reference live subagents from DB to exclude currently running ones.
+  // (derivePhaseFromEvents cannot distinguish "running" from "unknown" from
+  // JSONL tail alone — the previous if (phase === 'running') guard was dead.)
+  const activeIds = new Set(
+    listLiveSubagents(defaultIsAlive).map((r) => r.subagentId),
+  )
+
   let entries: { id: string; mtimeMs: number }[]
   try {
     entries = readdirSync(dir)
       .filter((n) => n.endsWith('.jsonl'))
       .map((n) => n.slice(0, -'.jsonl'.length))
       .filter(isValidSubagentId)
+      .filter((id) => !activeIds.has(id))
       .map((id) => {
         try {
           return { id, mtimeMs: statSync(join(dir, `${id}.jsonl`)).mtimeMs }
@@ -49,17 +60,22 @@ export function listHistorySubagents(limit = MAX_HISTORY): HistoryRow[] {
   for (const { id, mtimeMs } of entries) {
     const events = tailEvents(id)
     const phase = derivePhaseFromEvents(events)
-    if (phase === 'running') continue
     const startedEvt = events.find((e) => e.type === 'subagent_started') as
-      | { agent?: string; cwd?: string }
+      | { agent?: string; intent?: string }
       | undefined
     const adapter = startedEvt?.agent ?? 'unknown'
+
+    // wallSec from first JSONL line's ts (not file mtime — fixes wallSec ≈ 0
+    // bug flagged in PR #422 review).
+    const firstTs = firstEventTs(id)
+    const startedAt = firstTs ? Date.parse(firstTs) : mtimeMs
     const last = lastEventTs(id)
-    const startedAt = mtimeMs
     const wallSec = last
       ? Math.max(0, Math.floor((Date.parse(last) - startedAt) / 1000))
       : 0
-    rows.push({ subagentId: id, adapter, phase, startedAt, lastEventTs: last, wallSec })
+
+    const intent = getIntent(id, mtimeMs) ?? startedEvt?.intent
+    rows.push({ subagentId: id, adapter, phase, startedAt, lastEventTs: last, wallSec, intent })
     if (rows.length >= limit) break
   }
   return rows
