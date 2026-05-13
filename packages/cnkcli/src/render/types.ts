@@ -31,3 +31,14 @@ export interface RenderOpts {
   maxCols: number
   color: boolean
 }
+
+export type HistoryPhase = 'done' | 'error' | 'cancelled' | 'running' | 'unknown'
+
+export interface HistoryRow {
+  subagentId: string
+  adapter: string           // derived from subagent_started.agent in tail; falls back to 'unknown'
+  phase: HistoryPhase
+  startedAt: number         // file mtime/ctime in ms (AgentEvent has no .ts field)
+  lastEventTs: string | null  // from lastEventTs(), reads JSONL wrapper.ts
+  wallSec: number           // (last - started) / 1000 if last else 0
+}
