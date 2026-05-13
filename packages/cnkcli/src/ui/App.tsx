@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { useKeyboard, useRenderer } from '@opentui/react'
+import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -35,6 +35,7 @@ type Modal = null | 'agent-picker' | 'help'
 
 export function App({ daemon }: AppProps): React.ReactNode {
   const renderer = useRenderer()
+  const { width, height } = useTerminalDimensions()
   const rows = useSubagents()
   const [selectedIdx, setSelectedIdx] = useState(0)
   const [activeAgent, setActiveAgent] = useState<AdapterName | null>(readActiveAgent)
@@ -115,7 +116,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
   }
 
   return (
-    <box flexDirection="column">
+    <box flexDirection="column" justifyContent="flex-end" width={width} height={height}>
       <LiveTail events={tail} subagentId={selected?.subagentId ?? null} />
       <Statusline
         rows={rows}

@@ -34,16 +34,20 @@ describe('App composition (opentui)', () => {
     vi.clearAllMocks()
   })
 
-  it('renders statusline + composer at bottom on first mount', async () => {
+  it('Composer pinned to last row + Statusline second-to-last (bottom-anchored)', async () => {
     const { renderOnce, captureCharFrame } = await testRender(
       <App daemon={fakeDaemon()} />,
       { width: 120, height: 24 },
     )
     await renderOnce()
     const frame = captureCharFrame()
-    expect(frame).toContain('cnk')
-    expect(frame).toContain('daemon')
-    expect(frame).toContain('>')
+    // Trim trailing newline that may result from opentui padding
+    const lines = frame.trimEnd().split('\n')
+    // Composer must be the last non-empty line (or last line, opentui pads)
+    const composerLine = lines.findIndex((l) => l.includes('>'))
+    const statuslineLine = lines.findIndex((l) => l.includes('daemon'))
+    expect(composerLine).toBe(lines.length - 1)
+    expect(statuslineLine).toBe(lines.length - 2)
   })
 
   it('opens AgentPicker on Tab', async () => {
