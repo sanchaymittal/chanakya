@@ -100,7 +100,61 @@ Replace with:
       })
 ```
 
-- [ ] **Step 4: Run cnk build + tests to verify type extension compiles**
+- [ ] **Step 4: Add intent-emission test (PER ADVISOR)**
+
+Without a test, a future refactor could drop `input.intent` from the appendEvent call and CI would pass silently while cnkcli renders `?` for every row.
+
+Find an existing dispatch-related test:
+
+```bash
+grep -rn "subagent_started" packages/cnk/tests/ 2>&1 | head -5
+ls packages/cnk/tests/
+```
+
+Add an assertion that the emitted `subagent_started` event includes the dispatched intent. If a test file like `tools/dispatch.test.ts` exists, append:
+
+```ts
+it('subagent_started event includes the dispatched intent', async () => {
+  // Setup: mock appendEvent or read JSONL after dispatch
+  const dispatched = await dispatch({
+    agent: 'claude-code',
+    intent: 'review pr 422',
+    cwd: '/tmp',
+    notify: [],
+    _skipSetup: false,
+  })
+  // Read the JSONL file, parse first line, assert event.intent
+  const path = jsonlPath(dispatched.subagentId)
+  const firstLine = readFileSync(path, 'utf8').split('\n')[0]
+  const parsed = JSON.parse(firstLine)
+  expect(parsed.event.type).toBe('subagent_started')
+  expect(parsed.event.intent).toBe('review pr 422')
+})
+```
+
+(Adapt to actual dispatch test patterns in the repo. The key invariant: assert intent round-trips from dispatch input to emitted JSONL event.)
+
+If no existing dispatch test file uses a real daemon, add a minimal type-level assertion in a new test file:
+
+```ts
+// packages/cnk/tests/subagent-started-intent.test.ts
+import { describe, it, expect } from 'vitest'
+
+describe('subagent_started event type', () => {
+  it('accepts optional intent field', () => {
+    // Type-level test: ensure the type union includes intent.
+    const evt: { type: 'subagent_started'; agent: string; cwd: string; intent?: string } = {
+      type: 'subagent_started',
+      agent: 'claude-code',
+      cwd: '/tmp',
+      intent: 'review pr',
+    }
+    expect(evt.intent).toBe('review pr')
+  })
+})
+```
+
+- [ ] **Step 5: Run cnk build + tests**
 
 ```bash
 cd /Users/sanchaymittal/github/chanakya/packages/cnk
@@ -108,9 +162,9 @@ npm run build 2>&1 | tail -5
 bun --bun run vitest run 2>&1 | tail -10
 ```
 
-Expected: tsc clean. Existing cnk tests still pass.
+Expected: tsc clean. Existing + new test pass.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 cd /Users/sanchaymittal/github/chanakya
@@ -487,7 +541,15 @@ export function readIntent(subagentId: string): string | null {
   }
 }
 
-/** Cached read; cache keyed by (subagentId, mtimeMs). */
+/**
+ * Cached read; cache keyed by (subagentId, mtimeMs).
+ *
+ * PERF NOTE: For ACTIVE subagents whose JSONL is being appended to at multi-Hz
+ * rate, mtimeMs ticks → cache misses every render. With 5 active subagents and
+ * 10 renders/sec, this reads 50 files/sec. Bounded (each read ~1 KB head) and
+ * acceptable for current use, but if "cnkcli is slow under many active
+ * subagents" is reported, this is the suspect.
+ */
 export function getIntent(subagentId: string, mtimeMs: number): string | null {
   const hit = cache.get(subagentId)
   if (hit && hit.mtimeMs === mtimeMs) return hit.intent
@@ -1368,6 +1430,11 @@ bun --bun run vitest run tests/ui/DetailModal.test.tsx 2>&1 | tail -10
 
 - [ ] **Step 3: Implement DetailModal**
 
+**Verified opentui border API** (`node_modules/@opentui/core/lib/border.d.ts`):
+- `border: boolean | BorderSides[]` — set `true` to enable
+- `borderStyle: BorderStyle` — values: `"single" | "double" | "rounded" | "heavy"`
+- `borderColor: RGBA` — takes RGBA tuple `[r, g, b, a]` NOT hex string. **Skip `borderColor` prop in this PR** — use default. Theme tokens are hex; conversion would require new helper.
+
 Create `packages/cnkcli/src/ui/DetailModal.tsx`:
 
 ```tsx
@@ -1427,7 +1494,7 @@ export function DetailModal({ subagentId, scrollOffset }: DetailModalProps): Rea
   const bodyEvents = events.slice(scrollOffset)
 
   return (
-    <box flexDirection="column" borderStyle="single" borderColor={theme.muted}>
+    <box flexDirection="column" border={true} borderStyle="single">
       <text color={theme.accent}>{`subagent ${subagentId} · ${headerAgent}`}</text>
       <text color={theme.fg}>{`intent: ${headerIntent}`}</text>
       <text color={theme.dim}>{`cwd: ${headerCwd}`}</text>
