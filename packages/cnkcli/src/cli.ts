@@ -13,8 +13,17 @@ const _require = createRequire(import.meta.url)
 const cnkPkg = _require('@sanchaymittal/cnk/package.json') as { version: string }
 
 async function defaultSpawn(): Promise<void> {
+  // cnk daemon must run under Node, NOT Bun: it depends on better-sqlite3
+  // which is incompatible with Bun runtime (88 baseline cnk test failures
+  // under Bun confirm this). cnkcli itself runs under Bun (opentui FFI
+  // requirement) — so `process.execPath` here is `bun`. Using it for the
+  // daemon spawn made the daemon crash silently on better-sqlite3 import,
+  // never wrote cnkd.json, spawn.ts timed out with "no cnkd.json after
+  // spawn". Fall through to `node` (overridable via CNK_NODE_PATH for
+  // users with custom Node installs).
+  const nodePath = process.env.CNK_NODE_PATH ?? 'node'
   spawn(
-    process.execPath,
+    nodePath,
     [_require.resolve('@sanchaymittal/cnk/dist/cli.js'), 'daemon', 'start', '--detach'],
     { detached: true, stdio: 'ignore' },
   ).unref()
