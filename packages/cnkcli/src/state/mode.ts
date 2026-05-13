@@ -34,6 +34,10 @@ export function writeMode(mode: Mode): void {
   } catch {
     // File doesn't exist or is invalid JSON, start fresh
   }
+  // Guard against null, array, or primitive JSON
+  if (typeof current !== 'object' || current === null || Array.isArray(current)) {
+    current = {}
+  }
   current.mode = mode
   writeFileSync(statePath(), JSON.stringify(current) + '\n')
 }

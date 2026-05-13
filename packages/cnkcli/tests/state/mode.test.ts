@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -38,5 +38,30 @@ describe('mode state', () => {
     writeFileSync(join(tmpDir, 'cnkcli-state.json'), JSON.stringify({ mode: 'unknown-mode' }))
     const { readMode } = await import('../../src/state/mode.js')
     expect(readMode()).toBe('chat')
+  })
+
+  it('writeMode preserves pre-existing fields in state JSON', async () => {
+    // Pre-seed state with an unrelated field (mimics active-agent.ts using the same file)
+    mkdirSync(join(tmpDir), { recursive: true })
+    writeFileSync(
+      join(tmpDir, 'cnkcli-state.json'),
+      JSON.stringify({ activeAgent: 'claude-code', mode: 'chat' })
+    )
+    const { writeMode } = await import('../../src/state/mode.js')
+    writeMode('cockpit')
+    const raw = JSON.parse(readFileSync(join(tmpDir, 'cnkcli-state.json'), 'utf8'))
+    expect(raw.activeAgent).toBe('claude-code')
+    expect(raw.mode).toBe('cockpit')
+  })
+
+  it('writeMode succeeds even if state file contains null JSON', async () => {
+    mkdirSync(join(tmpDir), { recursive: true })
+    writeFileSync(
+      join(tmpDir, 'cnkcli-state.json'),
+      'null'
+    )
+    const { writeMode, readMode } = await import('../../src/state/mode.js')
+    expect(() => writeMode('cockpit')).not.toThrow()
+    expect(readMode()).toBe('cockpit')
   })
 })
