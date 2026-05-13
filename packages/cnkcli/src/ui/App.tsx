@@ -18,6 +18,7 @@ import { parseSlash } from '../slash/parser.js'
 import { runHandler, type HandlerContext } from '../slash/handlers.js'
 import type { AdapterName } from '../daemon/adapters.js'
 import type { DaemonClient, NotifyTarget } from '../daemon/client.js'
+import type { Focus, PanelFocus } from './HintLine.js'
 
 /**
  * Daemon's trust boundary rejects dispatch w/o notify[] (zero-token-burn).
@@ -71,6 +72,10 @@ export function App({ daemon }: AppProps): React.ReactNode {
   const [log, setLog] = useState<string[]>([])
   const [modal, setModal] = useState<Modal>(null)
   const [mode, setMode] = useState<Mode>(readMode)
+  const [focus, setFocus] = useState<Focus>('composer')
+  const [panelFocus, setPanelFocus] = useState<PanelFocus>('active')
+  const [modalSubagentId, setModalSubagentId] = useState<string | null>(null)
+  const [modalScroll, setModalScroll] = useState(0)
 
   const switchMode = (m: Mode): void => {
     setMode(m)
@@ -79,26 +84,83 @@ export function App({ daemon }: AppProps): React.ReactNode {
 
   // useKeyboard is broadcast in @opentui/react (same EventEmitter pattern as
   // Ink useInput): every active handler fires on every keypress. Composer also
-  // registers useKeyboard and consumes ↑/↓ for history cycling. To avoid
-  // double-dispatch we DO NOT handle ↑/↓ here — sidebar selection uses
-  // Ctrl-N / Ctrl-P (codex precedent) which Composer ignores. PR #420
-  // review caught this regression; see feedback_useKeyboard_broadcast in
-  // memory + PR #411 for the Ink-era version of the same fix.
+  // registers useKeyboard and consumes ↑/↓ for history cycling. The focus
+  // state machine below gates navigation so each focus level owns its keys.
+  // Composer.tsx gates with `if (disabled) return` at top of its useKeyboard.
+  // PR #420 review + feedback_useKeyboard_broadcast in memory document this
+  // broadcast bug class; PR #411 for the Ink-era version of the same fix.
   useKeyboard((key) => {
-    if (modal === 'help') {
-      if (key.name === 'escape' || key.sequence === 'q') {
-        setModal(null)
+    // ── Esc precedence ladder (single point of escape handling) ──────────
+    if (key.name === 'escape') {
+      if (modal === 'help') { setModal(null); return }
+      if (modal === 'agent-picker') { setModal(null); return }
+      if (focus === 'modal') { setFocus('panel'); setModalSubagentId(null); return }
+      if (focus === 'panel') { setFocus('composer'); return }
+      // Composer + no modal: enter panel mode if rows exist
+      if (focus === 'composer' && combined.length > 0) {
+        setFocus('panel')
+        return
       }
+      return  // noop
+    }
+
+    // ── Help modal: swallow all keys except q (Esc handled above) ────────
+    if (modal === 'help') {
+      if (key.sequence === 'q') setModal(null)
       return
     }
     if (modal === 'agent-picker') return // AgentPicker handles its own input
-    // Ctrl-C → quit. opentui sets stdin raw mode so Ctrl-C arrives as a
-    // \x03 keypress (NOT as SIGINT); cli.ts's process.on('SIGINT') fallback
-    // never fires in raw mode. Must handle here explicitly.
+
+    // ── Ctrl-C → quit ────────────────────────────────────────────────────
+    // opentui sets stdin raw mode so Ctrl-C arrives as a \x03 keypress
+    // (NOT as SIGINT); cli.ts's process.on('SIGINT') fallback never fires
+    // in raw mode. Must handle here explicitly.
     if (key.ctrl && (key.sequence === 'c' || key.sequence === '\x03' || key.name === 'c')) {
       void daemon.close().finally(() => renderer.destroy?.())
       return
     }
+
+    // ── Modal focus — scroll keys ─────────────────────────────────────────
+    if (focus === 'modal') {
+      if (key.name === 'down' || key.sequence === 'j') {
+        setModalScroll((s) => s + 1)
+        return
+      }
+      if (key.name === 'up' || key.sequence === 'k') {
+        setModalScroll((s) => Math.max(0, s - 1))
+        return
+      }
+      if (key.sequence === 'g') { setModalScroll(0); return }
+      if (key.sequence === 'G' || (key.shift && key.sequence === 'g')) { setModalScroll(999_999); return }
+      return  // Modal swallows other keys
+    }
+
+    // ── Panel focus — Left/Right/Up/Down/Enter ────────────────────────────
+    if (focus === 'panel') {
+      if (key.name === 'left') { setPanelFocus('active'); return }
+      if (key.name === 'right') { setPanelFocus('history'); return }
+      if (key.name === 'up') {
+        const next = Math.max(0, effectiveIdx - 1)
+        if (combined[next]) setSelectedId(combined[next].subagentId)
+        return
+      }
+      if (key.name === 'down') {
+        const next = Math.min(combined.length - 1, effectiveIdx + 1)
+        if (combined[next]) setSelectedId(combined[next].subagentId)
+        return
+      }
+      if (key.name === 'return') {
+        if (effectiveSelectedId) {
+          setModalSubagentId(effectiveSelectedId)
+          setModalScroll(0)
+          setFocus('modal')
+        }
+        return
+      }
+      return  // Panel swallows other keys
+    }
+
+    // ── Composer-mode keys (focus === 'composer') ─────────────────────────
     // Alt-1 / Alt-2 → mode switch (before Tab so they fire first).
     if (key.meta && key.name === '1') {
       switchMode('chat')
@@ -112,7 +174,8 @@ export function App({ daemon }: AppProps): React.ReactNode {
       setModal('agent-picker')
       return
     }
-    // Ctrl-N / Ctrl-P → next / prev across combined active+history list.
+    // Ctrl-N / Ctrl-P → next / prev across combined active+history list
+    // (backup keybinds kept alongside panel-mode Up/Down nav).
     if (key.ctrl && key.sequence === 'n' && combined.length > 0) {
       const next = Math.min(combined.length - 1, effectiveIdx + 1)
       setSelectedId(combined[next].subagentId)
@@ -184,6 +247,10 @@ export function App({ daemon }: AppProps): React.ReactNode {
           active={rows}
           history={history}
           selectedId={effectiveSelectedId}
+          focus={focus}
+          panelFocus={panelFocus}
+          modalSubagentId={modalSubagentId}
+          modalScroll={modalScroll}
         />
       ) : (
         <CockpitView rows={rows} selectedIdx={effectiveIdx >= 0 && combined[effectiveIdx].kind === 'active' ? effectiveIdx : 0} events={tail} />
@@ -207,7 +274,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
         activeAgent={activeAgent}
         onSubmit={onSubmit}
         history={promptHistory}
-        disabled={modal !== null}
+        disabled={modal !== null || focus !== 'composer'}
       />
       {modal === 'agent-picker' ? (
         <AgentPicker

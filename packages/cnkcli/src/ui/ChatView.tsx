@@ -6,6 +6,7 @@ import { classifyEvent } from '../render/streaming.js'
 import { createScrollbackEmitter, detectMultiplexer, type ScrollbackEmitter } from '../render/scrollback.js'
 import type { AgentEvent, HistoryRow } from '../render/types.js'
 import type { SubRow } from '../hooks/useSubagents.js'
+import type { Focus, PanelFocus } from './HintLine.js'
 
 export interface ChatViewProps {
   events: AgentEvent[]
@@ -15,6 +16,11 @@ export interface ChatViewProps {
   selectedId: string | null
   /** @internal test-only: inject a pre-built emitter instead of creating one */
   _emitter?: ScrollbackEmitter
+  /** Focus state — consumed in T14 to render DetailModal and HintLine */
+  focus?: Focus
+  panelFocus?: PanelFocus
+  modalSubagentId?: string | null
+  modalScroll?: number
 }
 
 const MAX_PANEL_ROWS = 14  // ActiveHistoryPanel worst case: 2 headers + 5+5 visible + 2 empty-state
