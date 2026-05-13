@@ -53,14 +53,14 @@ export function DetailModal({ subagentId, scrollOffset }: DetailModalProps): Rea
 
   return (
     <box flexDirection="column" border={true} borderStyle="single">
-      <text color={theme.accent}>{`subagent ${subagentId} · ${headerAgent}`}</text>
-      <text color={theme.fg}>{`intent: ${headerIntent}`}</text>
-      <text color={theme.dim}>{`cwd: ${headerCwd}`}</text>
-      <text color={theme.dim}>{'─'.repeat(40)}</text>
+      <text fg={theme.accent}>{`subagent ${subagentId} · ${headerAgent}`}</text>
+      <text fg={theme.fg}>{`intent: ${headerIntent}`}</text>
+      <text fg={theme.dim}>{`cwd: ${headerCwd}`}</text>
+      <text fg={theme.dim}>{'─'.repeat(40)}</text>
       {bodyEvents.map((e, i) => (
-        <text key={i} color={theme.fg}>{summarize(e)}</text>
+        <text key={i} fg={theme.fg}>{summarize(e)}</text>
       ))}
-      <text color={theme.dim}>{'↑↓ / j k scroll · g/G top/bottom · Esc close'}</text>
+      <text fg={theme.dim}>{'↑↓ / j k scroll · g/G top/bottom · Esc close'}</text>
     </box>
   )
 }

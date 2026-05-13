@@ -51,7 +51,7 @@ export function ActiveHistoryPanel({
   if (active.length === 0 && history.length === 0) {
     return (
       <box flexDirection="column">
-        <text color={theme.dim}>── no subagents — dispatch one to begin ──</text>
+        <text fg={theme.dim}>── no subagents — dispatch one to begin ──</text>
       </box>
     )
   }
@@ -66,27 +66,27 @@ export function ActiveHistoryPanel({
 
   return (
     <box flexDirection="column">
-      <text color={activeHeaderColor}>{`── ACTIVE (${active.length}) ${'─'.repeat(40)}`}</text>
+      <text fg={activeHeaderColor}>{`── ACTIVE (${active.length}) ${'─'.repeat(40)}`}</text>
       {active.length === 0 ? (
-        <text color={theme.dim}>  (none running)</text>
+        <text fg={theme.dim}>  (none running)</text>
       ) : (
         activeWindow.map((r) => {
           const isSel = r.subagentId === selectedId
           const marker = isSel ? '▸' : ' '
           return (
             <box key={r.subagentId} flexDirection="row">
-              <text color={isSel ? theme.accent : theme.fg}>{`${marker} `}</text>
-              <text color={theme.fg}>{`${fmt(r.adapter, 14)}  `}</text>
-              <text color={phaseColor(r.phase)}>{fmt(r.phase, 10)}</text>
-              {showIntent ? <text color={theme.fg}>{`  ${fmt(r.intent ?? '?', 30)}`}</text> : null}
-              <text color={theme.dim}>{`  ${r.wallSec}s`}</text>
+              <text fg={isSel ? theme.accent : theme.fg}>{`${marker} `}</text>
+              <text fg={theme.fg}>{`${fmt(r.adapter, 14)}  `}</text>
+              <text fg={phaseColor(r.phase)}>{fmt(r.phase, 10)}</text>
+              {showIntent ? <text fg={theme.fg}>{`  ${fmt(r.intent ?? '?', 30)}`}</text> : null}
+              <text fg={theme.dim}>{`  ${r.wallSec}s`}</text>
             </box>
           )
         })
       )}
-      <text color={histHeaderColor}>{`── HISTORY (${history.length}) ${'─'.repeat(40)}`}</text>
+      <text fg={histHeaderColor}>{`── HISTORY (${history.length}) ${'─'.repeat(40)}`}</text>
       {history.length === 0 ? (
-        <text color={theme.dim}>  (no finished subagents)</text>
+        <text fg={theme.dim}>  (no finished subagents)</text>
       ) : (
         histWindow.map((r) => {
           const isSel = r.subagentId === selectedId
@@ -95,11 +95,11 @@ export function ActiveHistoryPanel({
           const age = fmtAge(Math.max(0, Math.floor(ageMs / 1000)))
           return (
             <box key={r.subagentId} flexDirection="row">
-              <text color={isSel ? theme.accent : theme.fg}>{`${marker} `}</text>
-              <text color={theme.fg}>{`${fmt(r.adapter, 14)}  `}</text>
-              <text color={phaseColor(r.phase)}>{fmt(r.phase, 10)}</text>
-              {showIntent ? <text color={theme.fg}>{`  ${fmt(r.intent ?? '?', 30)}`}</text> : null}
-              <text color={theme.dim}>{`  ${age} ago`}</text>
+              <text fg={isSel ? theme.accent : theme.fg}>{`${marker} `}</text>
+              <text fg={theme.fg}>{`${fmt(r.adapter, 14)}  `}</text>
+              <text fg={phaseColor(r.phase)}>{fmt(r.phase, 10)}</text>
+              {showIntent ? <text fg={theme.fg}>{`  ${fmt(r.intent ?? '?', 30)}`}</text> : null}
+              <text fg={theme.dim}>{`  ${age} ago`}</text>
             </box>
           )
         })

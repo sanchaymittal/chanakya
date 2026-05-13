@@ -32,14 +32,14 @@ export function Statusline({
   return (
     <box flexDirection="column">
       <box flexDirection="row" width={width}>
-        <text color={theme.fg}>{`cnk · ${rows.length} active`}</text>
+        <text fg={theme.fg}>{`cnk · ${rows.length} active`}</text>
         {historyCount > 0 && width >= 80 ? (
-          <text color={theme.dim}>{` · ${historyCount} history`}</text>
+          <text fg={theme.dim}>{` · ${historyCount} history`}</text>
         ) : null}
-        <text color={theme.dim}>{` · Σ ${humanizeSeconds(totalWall)} wall`}</text>
-        <text color={daemonOk ? theme.ok : theme.err}>{` · ${daemonGlyph}`}</text>
-        <text color={theme.accent}>{` · [${mode}]`}</text>
-        <text color={theme.fg}>{` · active=${activeLabel}`}</text>
+        <text fg={theme.dim}>{` · Σ ${humanizeSeconds(totalWall)} wall`}</text>
+        <text fg={daemonOk ? theme.ok : theme.err}>{` · ${daemonGlyph}`}</text>
+        <text fg={theme.accent}>{` · [${mode}]`}</text>
+        <text fg={theme.fg}>{` · active=${activeLabel}`}</text>
       </box>
       {selected ? (
         <text>

@@ -16,7 +16,7 @@ export function HintLine({ focus }: HintLineProps): React.ReactNode {
     : '↑↓ nav · ←→ panel · Enter detail · Esc back to composer'
   return (
     <box flexDirection="column">
-      <text color={theme.dim}>{text}</text>
+      <text fg={theme.dim}>{text}</text>
     </box>
   )
 }

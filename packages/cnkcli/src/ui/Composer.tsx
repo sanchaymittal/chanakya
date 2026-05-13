@@ -87,7 +87,7 @@ export function Composer({
   const textColor = disabled ? theme.dim : theme.fg
   return (
     <box flexDirection="column">
-      <text color={textColor}>
+      <text fg={textColor}>
         [{agentLabel}]{' '}{'>'} {buf}{cursor}
       </text>
     </box>
