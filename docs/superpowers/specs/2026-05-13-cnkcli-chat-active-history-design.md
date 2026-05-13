@@ -1,10 +1,12 @@
 # cnkcli Chat mode — Active + History panels
 
 **Date:** 2026-05-13
-**Status:** Spec — awaiting advisor review
+**Status:** Spec — advisor-approved (rev 2 with corrections)
 **Branch:** `feat/cnkcli-chat-active-history` (off main `11132a9`)
 **Builds on:** `2026-05-13-cnkcli-modal-redesign-design.md` (P1 merged)
 **Related:** `project_chanakya_cnkcli_p4_polish_gap_2026_05_13` (separate polish work — color/banner/streaming)
+
+**Preconditions:** Ctrl-C handler added to App.tsx on main HEAD `<TBD>` 2026-05-13 14:56 is unverified by user in real terminal as of spec write time. This PR inherits that change. If Ctrl-C does not exit cleanly when testing this feature, the bug lives in the inherited handler — not in this PR's code.
 
 ## 1. Intent
 
@@ -102,9 +104,14 @@ export function listHistorySubagents(limit = 20): HistoryRow[] {
     const events = tailEvents(id)
     const phase = derivePhaseFromEvents(events)
     if (phase === 'running') continue  // exclude active (those come from useSubagents)
-    const startedEvt = events.find((e) => e.type === 'subagent_started') as { adapter?: string; ts?: string } | undefined
-    const adapter = startedEvt?.adapter ?? 'unknown'
-    const startedAt = startedEvt?.ts ? Date.parse(startedEvt.ts) : mtimeMs
+    // CORRECTION: subagent_started field is `agent` (verified types.ts:21), not `adapter`.
+    // SubagentPid.adapter is the DB column name; the event payload uses `agent`.
+    const startedEvt = events.find((e) => e.type === 'subagent_started') as { agent?: string } | undefined
+    const adapter = startedEvt?.agent ?? 'unknown'
+    // CORRECTION: AgentEvent does not carry `ts` (timestamp is on the JSONL line wrapper,
+    // not the event). Use file ctime as startedAt; lastEventTs comes from lastEventTs()
+    // which reads the wrapper's `ts` field per phase.ts:57.
+    const startedAt = mtimeMs  // file ctime/mtime approximation
     const last = lastEventTs(id)
     const wallSec = last
       ? Math.max(0, Math.floor((Date.parse(last) - startedAt) / 1000))
@@ -119,11 +126,16 @@ function derivePhaseFromEvents(events: AgentEvent[]): 'done' | 'error' | 'cancel
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]
     if (e.type === 'done') return 'done'
-    if (e.type === 'error') return 'error'
-    // optional: 'cancelled' event if cnk daemon emits one
+    if (e.type === 'error') {
+      // CORRECTION: cnk adapters emit cancellation as `{type:'error', message:'cancelled'}`
+      // (verified packages/cnk/src/adapters/{codex,opencode,antigravity}.ts). No
+      // dedicated 'cancelled' event type. Detect via message string.
+      if (e.message === 'cancelled') return 'cancelled'
+      return 'error'
+    }
   }
-  // If no terminal event, fall back to classifyPhase + check whether PID was active
-  // For history listing we don't have PID context — treat unknown.
+  // No terminal event — JSONL exists but neither done nor error was emitted.
+  // Treat as 'unknown' (likely crashed/orphaned). User can drill in to inspect.
   return 'unknown'
 }
 ```
@@ -225,41 +237,66 @@ export function ActiveHistoryPanel({ active, history, selectedIdx }: ActiveHisto
 }
 ```
 
-Row height bound: max ~25 rows (ACTIVE header + 10 active rows + HISTORY header + 20 history rows + (none/empty) lines + 4 spacing). In practice typical = `2 + active_n + history_n` rows where active is usually 0-5 and history is 0-20. Capped via `slice(0, MAX_HISTORY=20)`.
-
-Per advisor's I1 from Task 8 review: when ChatView's `VIEWPORT_HEIGHT` was bumped to `MAX_TAIL_ROWS + 2`, the scroll region above was sized for inline content. Now adding ActiveHistoryPanel means `VIEWPORT_HEIGHT = LIVE_TAIL + ACTIVE_HISTORY_MAX + 2 (statusline + composer)`. New constant in ChatView:
+**Bounded display + internal pagination.** ActiveHistoryPanel caps visible rows per panel to avoid swallowing the scrollback region on small terminals:
 
 ```ts
-const MAX_PANEL_ROWS = 25  // ACTIVE header + 5 active + HISTORY header + 20 history (worst-case)
-const VIEWPORT_HEIGHT = MAX_TAIL_ROWS + MAX_PANEL_ROWS + 2
+const MAX_ACTIVE_VISIBLE = 5
+const MAX_HISTORY_VISIBLE = 5
+// Display window = active[0..5] + history[startIdx..startIdx+5]
+// startIdx scrolls with selectedIdx so selected row stays visible
 ```
 
-If terminal height is small (e.g. 30 rows), the scroll region for native scrollback shrinks to `[1, 30 - 37] = [1, 2]` (clamped to minimum 2). This is acceptable degradation; on smaller terminals the user gets less scrollback emission, but cnkcli remains usable.
+Row height max = 2 headers + 5 active + 5 history + 2 empty-state lines = **14 rows worst case**.
+
+Selection still navigates the full lists (`active.length + history.length` total) via Ctrl-N/P, but display window slides to keep selected row visible — same pattern as terminal `less` / `htop`. Older history items reachable by holding Ctrl-N past visible window edge.
+
+**ScrollbackEmitter viewport bump:**
+
+```ts
+const MAX_PANEL_ROWS = 14  // bounded by visible window (see above)
+const VIEWPORT_HEIGHT = MAX_TAIL_ROWS + MAX_PANEL_ROWS + 2  // = 10 + 14 + 2 = 26
+```
+
+On a 30-row terminal, scroll region = `[1, 30 - 26] = [1, 4]` — 4 rows of native scrollback. Tight but functional (codex-rs/tui handles similar via `terminalHeight < 12` early-exit; cnkcli uses the multiplexer fallback path when height < 30 — see §12 degraded modes below). Acceptable trade-off: cnkcli loses scrollback emission on tiny terminals but the Active+History panel renders correctly.
 
 ## 8. App.tsx selection wiring
 
 ```tsx
 const rows = useSubagents()                              // active
 const history = useHistory(20)                            // new
-const [selectedIdx, setSelectedIdx] = useState(0)
-const totalRows = rows.length + history.length
+// CORRECTION: track selected subagentId (stable across row churn) not numeric idx.
+// When a new active subagent appears, an absolute idx points at a different row;
+// using subagentId keeps the user's drill-down target consistent.
+const [selectedId, setSelectedId] = useState<string | null>(null)
 
-// Existing Ctrl-N/Ctrl-P handlers — change bounds:
-if (key.ctrl && key.sequence === 'n' && totalRows > 0) {
-  setSelectedIdx((i) => Math.min(totalRows - 1, i + 1))
+// Recompute idx + selected each render (cheap — array.findIndex over ~25 items).
+const combined: Array<{ subagentId: string; kind: 'active' | 'history' }> = [
+  ...rows.map((r) => ({ subagentId: r.subagentId, kind: 'active' as const })),
+  ...history.map((h) => ({ subagentId: h.subagentId, kind: 'history' as const })),
+]
+const selectedIdx = selectedId
+  ? combined.findIndex((c) => c.subagentId === selectedId)
+  : -1
+// Auto-select first item if nothing selected yet OR previous selection vanished.
+const effectiveIdx = selectedIdx >= 0 ? selectedIdx : (combined.length > 0 ? 0 : -1)
+const selected = effectiveIdx >= 0 ? combined[effectiveIdx] : null
+
+// Existing Ctrl-N/Ctrl-P handlers — bound by combined.length:
+if (key.ctrl && key.sequence === 'n' && combined.length > 0) {
+  const next = Math.min(combined.length - 1, effectiveIdx + 1)
+  setSelectedId(combined[next].subagentId)
   return
 }
-if (key.ctrl && key.sequence === 'p' && totalRows > 0) {
-  setSelectedIdx((i) => Math.max(0, i - 1))
+if (key.ctrl && key.sequence === 'p' && combined.length > 0) {
+  const prev = Math.max(0, effectiveIdx - 1)
+  setSelectedId(combined[prev].subagentId)
   return
 }
 
-// Selected subagentId — works for both active and history:
-const selected = selectedIdx < rows.length
-  ? rows[selectedIdx]
-  : history[selectedIdx - rows.length]
 const tail = useTail(selected?.subagentId ?? null)
 ```
+
+**Selection stability invariant:** `selectedId` survives across `useSubagents` refresh ticks (1s) and `useHistory` ticks (5s). If the currently-selected subagent transitions from active→history (daemon emits `done`), the row moves between panels but the user's drill-down target stays the same because we match by id.
 
 `useTail` doesn't care whether the subagent is alive — it just reads + watches the JSONL. For history items, fs.watch never fires (file is closed), so the events render once and stay static. Perfect.
 
@@ -335,11 +372,14 @@ Single PR. No phased split needed.
 - **Chat-mode extension, not new mode / not Cockpit replacement.** Per user pick.
 - **Ctrl-N/P unified across active+history.** Simpler than Tab-toggle two-panel focus. Per user pick.
 - **History limit = 20.** Per user pick. Constant `MAX_HISTORY = 20` in `history.ts`.
+- **Selection tracked by `subagentId` not index.** Stable across active/history churn — if a row moves between panels (active→done→history), user's drill-down target persists. Advisor flagged this in rev 1 review.
+- **Panel display capped at 5+5 visible** with internal scroll. Worst-case 14 rows. `VIEWPORT_HEIGHT = 26` (MAX_TAIL_ROWS + MAX_PANEL_ROWS + 2). Scroll region tight on 30-row terminals but functional. Advisor flagged the original 37 in rev 1 review.
 - **5s refresh tick** (vs useSubagents's 1s). History changes less frequently; reduces unnecessary disk reads.
-- **`derivePhaseFromEvents` walks events backward.** Last terminal event wins. Same approach as existing `classifyPhase` but with concrete terminal types (done/error/cancelled).
+- **`derivePhaseFromEvents`** detects `cancelled` via `{type:'error', message:'cancelled'}` (cnk adapter emission pattern verified). No dedicated `'cancelled'` event type.
+- **`subagent_started.agent`** (NOT `.adapter`) is the field name. Spec rev 1 had `adapter` — verified against `types.ts:21` + `LiveTail.tsx:14`.
+- **AgentEvent has no `.ts` field.** Timestamp lives on JSONL line wrapper (read via `lastEventTs()`). `startedAt` uses file mtime/ctime.
 - **useTail works unchanged for history items.** No new "static tail" code path needed. fs.watch on a closed file is a no-op; tailEvents just reads + returns.
 - **Statusline gets optional `H history` segment.** Show by default; drop if line >120 cols. Implementation: compute total length, conditional render.
-- **ScrollbackEmitter viewport bumps to accommodate panels.** `VIEWPORT_HEIGHT = MAX_TAIL_ROWS + MAX_PANEL_ROWS + 2 = 37`. Tight on small terminals (<40 rows) — scroll region shrinks. Acceptable.
 
 ## 16. Out of scope (separate work)
 
