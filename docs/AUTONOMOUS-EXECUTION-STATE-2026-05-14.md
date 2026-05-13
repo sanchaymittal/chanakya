@@ -16,8 +16,8 @@ This explicitly overrides the `superpowers:brainstorming` HARD-GATE that normall
 
 | # | Phase | Status | Evidence | Next |
 |---|-------|--------|----------|------|
-| 1 | Storage spec | IN PROGRESS | this commit | Write spec, advisor pass, Opus 4.7 review |
-| 2 | Storage plan | PENDING | — | invoke `superpowers:writing-plans` |
+| 1 | Storage spec | DONE | commits `c4c00c9` (initial) + Opus-fixes (pending commit) | Spec written 561 LOC; codex+advisor+Opus 4.7 all consulted; P1+P2 fixes applied |
+| 2 | Storage plan | IN PROGRESS | — | invoke `superpowers:writing-plans` next |
 | 3 | Storage impl | PENDING | — | parallel subagents via `subagent-driven-development` |
 | 4 | Storage code review | PENDING | — | `/code-review:code-review` OR `/review` (decide by diff size) |
 | 5 | Storage PR + merge | PENDING | — | `/ship`, gate on green CI |
@@ -84,4 +84,5 @@ If any of these fire, write `## BLOCKED` here with reason + attempted path + rec
 
 ## Updates log
 
-- 2026-05-14 (start): branch `feat/cnk-storage-rearchitecture` created off main `8738a4e`. State doc + spec land in this commit.
+- 2026-05-14 (start): branch `feat/cnk-storage-rearchitecture` created off main `8738a4e`. State doc + spec land in `c4c00c9`.
+- 2026-05-14 (Opus review applied): Opus 4.7 review returned PASS WITH FIXES (2 P1 + 7 P2 + 3 P3 findings). P1.1 = `cnkd.lock` file/dir name collision → renamed singleton lock dir to `cnkd.lock.d/` + added legacy file unlink in §10.2 first-boot housekeeping. P1.2 = compaction critical section <50ms unachievable → split into Phase A (μs pointer-swap under mutex) + Phase B (background I/O <200ms outside mutex). P2 fixes = struck "modeled after Codex" misframing / expanded §10.3 file map by 17 sites (cli/status.ts + daemon/re-attach.ts ad-hoc-CREATE-TABLE + 15 test rewrites) / tiered §8.1 per-log repair (state-of-record hard-fail + hot-path auto-truncate) / added §8.2 cross-recovery scan from subagents/*.jsonl for subject-seq reconciliation / added sub_id reuse-forbidden invariant + appendBatchAndSync GC API + dirty-queue backpressure cap / added §6.4 per-RPC durability contract table / added Bun fdatasync+fs.watch parity smokes in §11.3 / soak demoted (merge-gate 100k×5 / nightly 1M) / added §16 operational contracts (cnk daemon stop cleanup + ~/.cnk hot-reload undefined + chokidar coalesce). P3 findings carried into impl plan as tasks.

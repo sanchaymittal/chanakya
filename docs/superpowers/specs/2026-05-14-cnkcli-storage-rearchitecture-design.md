@@ -39,8 +39,10 @@ Replace SQLite (`better-sqlite3` + `bun:sqlite`) entirely as the cnk daemon's co
 ~/.cnk/
 ├── cnkd.json                  # existing — daemon registry (PID + port + sock path)
 ├── cnkd.sock                  # existing — UDS socket
-├── cnkd.lock/                 # NEW — atomic-mkdir singleton-daemon lock (directory)
+├── cnkd.lock.d/               # NEW — atomic-mkdir singleton-daemon lock (directory)
 │   └── pid                    # NEW — owning daemon's PID (one-line text)
+│                              # NOTE: dir suffix `.d` avoids collision with legacy
+│                              # `cnkd.lock` FILE used by proper-lockfile (§10.2 unlinks it).
 ├── subs.jsonl                 # NEW — subscription registry mutations (control)
 ├── subs.snap.json             # NEW — subs projection snapshot (canonical baseline)
 ├── pids.jsonl                 # NEW — spawned subagent process registry (control)
@@ -100,6 +102,8 @@ All records are JSON objects, one per line, UTF-8. `ts` is RFC3339 UTC. Every re
 
 **Projection**: in-memory `Map<sub_id, SubscriptionState>` rebuilt by replaying `subs.snap.json` then applying tail of `subs.jsonl`. Latest record wins per `sub_id`. Tombstones drop the entry.
 
+**Tombstone-vs-reuse invariant (per Opus review §12 P3):** `sub_id` IS terminal once `delete` is appended. The same `sub_id` MUST NOT be reused for a subsequent `create`. ULIDs make this naturally safe (time-monotonic 80-bit randomness), but the daemon MUST also reject create with `sub_id ∈ tombstones` at append time. Tombstones are pruned from in-memory after next compaction; tombstone-set is rebuilt on boot from snapshot+tail scan.
+
 ### §4.2 `pids.jsonl`
 
 ```jsonc
@@ -158,6 +162,8 @@ For mutations (e.g., `cnk run-subagent` cleanup on child exit), the client SHOUL
 
 **Rationale (per codex consult)**: "O_APPEND line atomicity is not enough once you care about total order across pids, subs, and seq state. A child writing pid.removed directly means your replay ordering can diverge from daemon decisions."
 
+**Design ancestry note (per Opus 4.7 review §5.1 P2):** The snapshot+atomic-rename+truncate model below (§7.2) is closer to LevelDB/etcd checkpointing than Codex CLI. Codex `message-history` uses `try_lock` + retries + in-place trim + flush; Codex `rollout/session_index` uses unlocked append-only scan-from-end. We borrow from Codex selectively: `0o600` ACL, base64 BLOB serialization, and JSONL-as-canonical-record. The snapshot+atomic-rename compaction is OUR design, defensible on its own merits (deterministic compaction trigger + crash-safe rename invariant).
+
 ### §5.2 Reader concurrency
 
 Multiple readers can tail JSONL files freely. Reads do not block writes. Readers tolerate truncation (partial trailing line on read = ignore, retry).
@@ -168,7 +174,7 @@ Replaces `proper-lockfile` (Bun-incompat).
 
 **Acquire**:
 ```typescript
-const lockDir = '~/.cnk/cnkd.lock'
+const lockDir = '~/.cnk/cnkd.lock.d'
 try {
   await fs.mkdir(lockDir, { recursive: false, mode: 0o700 })  // atomic
   await fs.writeFile(`${lockDir}/pid`, String(process.pid), { mode: 0o600 })
@@ -191,6 +197,8 @@ try {
 **Heal layer**: same pattern as PR #424's `cnkd.json` heal. `spawn.ts` checks `cnkd.lock/pid` liveness before failing to acquire — auto-removes stale lock.
 
 **Cross-runtime verified**: Node `fs.mkdir({recursive:false})` and Bun `fs.mkdir({recursive:false})` both POSIX-atomic. No native binding. No mtime precision dep.
+
+**Scope (per Opus review §14.1 P2):** atomicity guaranteed on **local POSIX FS** (APFS, ext4, btrfs, NTFS-WSL via ext4-VHD). NFSv3 NOT guaranteed atomic across clients; NFSv4 better but untested. cnk is **single-host local-trust scoped** (§12) so networked FS is explicitly out-of-scope. Daemon refuses to boot if `~/.cnk/` resides on a known-non-local mount (best-effort detection: `statfs.f_type` not in {APFS, EXT4, BTRFS, OVERLAYFS, TMPFS}, warn-only).
 
 ---
 
@@ -220,9 +228,30 @@ Background timer `setInterval(syncDirtyLogs, 200)` triggers `fdatasync` on any l
 class AppendLog {
   appendNoSync(record: object): Promise<void>          // hot path
   appendAndSync(record: object): Promise<void>          // critical mutations
+  appendBatchAndSync(records: object[]): Promise<void>  // batched (GC sweeps)
   syncIfDirty(): Promise<void>                          // background timer
 }
 ```
+
+**`appendBatchAndSync` rationale (per Opus review §12 P3):** `gc.ts:31` currently calls `deleteSub` per expired sub. At 1000s of TTL'd transient subs, one append per delete dominates write traffic. Batched API writes all records in one I/O + one fdatasync.
+
+**Dirty-queue backpressure cap (per Opus review §6.1 P3):** AppendLog enforces `maxDirtyRecords = 10000` per log. On burst exceeding cap, `appendNoSync` blocks until `syncIfDirty()` drains. Documents acceptable RSS bound and prevents unbounded growth between 200ms syncs.
+
+### §6.4 Per-RPC durability contract (per Opus review §6.2 P3)
+
+| IPC RPC | Durability before ACK |
+|---------|----------------------|
+| `subscribe` | YES — `appendAndSync` on subs.jsonl |
+| `unsubscribe` | YES — `appendAndSync` on subs.jsonl |
+| `rotate_key` | YES — `appendAndSync` on subs.jsonl |
+| `quarantine` | YES — `appendAndSync` on subs.jsonl |
+| `dispatch` (creates pid record) | YES — `appendAndSync` on pids.jsonl |
+| `cancel` (terminates subagent) | YES — `appendAndSync` on subs (if transient sub) + pids |
+| `subagent.emit` (hot path) | BATCHED — `appendNoSync` on subject-seqs.jsonl + sub-seqs.jsonl; durability deferred to 200ms timer |
+| `child.exit` (pid removal) | BATCHED — `appendNoSync` on pids.jsonl; durability deferred (next dispatch will durable-write) |
+| `terminal_event` (subagent_completed/error/cancelled) | YES — `appendAndSync` to guarantee final-state observable |
+
+**Worst-case loss window** for BATCHED RPCs: ~700ms (timer interval + jitter, per Opus review §14.2 answer).
 
 ---
 
@@ -239,21 +268,34 @@ class AppendLog {
 
 Plus: tombstone-ratio trigger for `subs.jsonl` / `pids.jsonl` when superseded+deleted records exceed 50% of total lines.
 
-### §7.2 Algorithm (per concern, atomic + crash-safe)
+### §7.2 Algorithm (per concern, atomic + crash-safe, **split critical section**)
 
+**Phase A — under mutex (microseconds):**
 ```
-1. acquire process-local mutex for the concern (blocks new appends briefly)
-2. read current in-memory projection
-3. write ~/.cnk/<concern>.snap.json.next with full projection + source_log_byte_offset = current append cursor
-4. fdatasync(<concern>.snap.json.next)
-5. rename ~/.cnk/<concern>.snap.json.next → ~/.cnk/<concern>.snap.json (atomic)
-6. fdatasync(~/.cnk/) parent directory
-7. truncate ~/.cnk/<concern>.jsonl to zero bytes
-8. fdatasync(~/.cnk/<concern>.jsonl)
-9. release mutex (resumes appends)
+1. acquire process-local mutex for the concern (blocks new appends)
+2. snapshot in-memory projection by REFERENCE (Map<T> pointer swap)
+   — pointer-swap into `pendingSnapshot[concern] = projection`
+   — replace live projection with cloned-empty-shell that copies-on-write
+3. record current append cursor as `source_log_byte_offset`
+4. release mutex (appends resume IMMEDIATELY against new projection)
 ```
 
-**Critical section duration target**: < 50ms for control-plane logs at 100k lines.
+**Phase B — outside mutex (200ms-ish I/O bound):**
+```
+5. serialize `pendingSnapshot[concern]` to JSON
+6. write ~/.cnk/<concern>.snap.json.next
+7. fdatasync(<concern>.snap.json.next)
+8. rename ~/.cnk/<concern>.snap.json.next → ~/.cnk/<concern>.snap.json (atomic)
+9. fdatasync(~/.cnk/) parent directory
+10. truncate ~/.cnk/<concern>.jsonl prefix to source_log_byte_offset
+    (preserving any lines appended during Phase B; for hot logs this matters)
+11. fdatasync(~/.cnk/<concern>.jsonl)
+12. clear pendingSnapshot[concern]
+```
+
+**Rationale (per Opus 4.7 review §7.2 P1):** 100k subs × ~500B JSON ≈ 50MB I/O at 80-120ms NVMe minimum — cannot fit in original <50ms critical-section target. Split decouples critical section from I/O.
+
+**Truncation note**: step 10 uses `fs.truncate(fd, 0)` if zero new appends occurred during Phase B, or copy-tail-then-rename if appends raced. Simplest correct impl = `ftruncate` to zero then re-append the new lines from Phase B in-memory (already in the projection, which becomes part of next snapshot anyway). Detailed in plan task.
 
 ### §7.3 Crash safety during compaction
 
@@ -266,26 +308,62 @@ Plus: tombstone-ratio trigger for `subs.jsonl` / `pids.jsonl` when superseded+de
 
 ## §8 Boot replay + crash recovery
 
-### §8.1 Boot sequence (per concern)
+### §8.1 Boot sequence (per concern, tiered per Opus review §8.1 P2)
 
+**Logs are tiered by recoverability**:
+
+| Log | Tier | Bad-interior-record policy |
+|-----|------|---------------------------|
+| `subs.jsonl` | state-of-record (irrecoverable) | REFUSE BOOT; require `--repair` flag |
+| `pids.jsonl` | state-of-record (irrecoverable) | REFUSE BOOT; require `--repair` flag |
+| `sub-seqs.jsonl` | hot-path (recoverable from event JSONL) | AUTO-TRUNCATE at first bad line + warn |
+| `subject-seqs.jsonl` | hot-path (recoverable from event JSONL) | AUTO-TRUNCATE at first bad line + warn |
+
+Partial trailing line at EOF (from crash mid-append) is ALWAYS truncate-and-warn for ALL tiers (normal append-log recovery).
+
+**Boot sequence per concern**:
 ```
 1. open ~/.cnk/<concern>.snap.json.next — if exists, delete (crash residue)
 2. open ~/.cnk/<concern>.snap.json — if exists, load projection
 3. open ~/.cnk/<concern>.jsonl — scan from source_log_byte_offset (or 0 if no snapshot)
 4. for each line:
      - if valid JSON and recognized op → apply to projection
-     - if invalid JSON mid-file → REFUSE BOOT (corruption); user must run cnk daemon --repair
-     - if invalid JSON at EOF (partial trailing line) → truncate file to last valid-line end + WARN
+     - if invalid JSON mid-file:
+         - tier = state-of-record → REFUSE BOOT (require --repair flag)
+         - tier = hot-path → AUTO-TRUNCATE at this offset + warn (recoverable from event JSONL §8.2.b)
+     - if invalid JSON at EOF (partial trailing line) → truncate to last valid-line end + WARN
 5. emit boot-replay metric (line count, ms elapsed) to pino logger
 ```
 
-### §8.2 `--repair` flag
+### §8.2 Cross-recovery (subject-seqs from event JSONL replay)
 
-When `cnk daemon start --repair` is passed: truncate at first invalid JSON line + warn + log dropped records' byte range. Recovery tool of last resort.
+**Required for the §6.1 "monotonicity restored on restart" claim to hold (per Opus review §8.1 P2).**
 
-### §8.3 Perf target
+`broker.ts:30` appends CEEvent JSONL to `~/.cnk/subagents/<id>.jsonl` BEFORE fan-out (durable-first invariant). If `subject-seqs.jsonl` loses its last <700ms via §6.1 timer drift (per Opus review §14.2 jitter answer), the projection's `last_seq` per subject may be stale → on next boot, `broker.emit` could re-issue an already-delivered seq → MONOTONICITY VIOLATION.
 
-Cold replay of 100k control-plane records < 500ms on dev SSD. Measured via integration test in §11.
+**Cross-recovery sequence (runs AFTER all 4 control-plane logs replayed):**
+
+```
+1. for each subagent JSONL file under ~/.cnk/subagents/:
+   - scan envelope.sequence + envelope.subject from each event
+   - track max(sequence) per subject in shadowMap<subject, seq>
+2. for each subject in subject-seqs projection:
+   - reconciled = max(projection[subject].last_seq, shadowMap[subject])
+   - if reconciled > projection[subject].last_seq:
+       - emit info log: "subject-seq cross-recovery: subject=X projected=Y reconciled=Z"
+       - update projection[subject].last_seq = reconciled
+3. similar reconcile for sub-seqs (per-(sub,subject) last_seq_delivered) using delivery-receipts in event log
+```
+
+Cost: linear in total event-JSONL byte size across all subagents. Bounded by retention policy (event JSONL files are rotated/archived per separate spec). For typical user with <100MB event history, < 1 second on dev SSD.
+
+### §8.3 `--repair` flag
+
+When `cnk daemon start --repair` is passed: for state-of-record logs (subs/pids), truncate at first invalid JSON line + warn + log dropped records' byte range. Recovery tool of last resort. NOT needed for hot-path logs (auto-truncate is default).
+
+### §8.4 Perf target
+
+Cold replay of 100k control-plane records < 500ms on dev SSD. Cross-recovery scan of ≤100MB event JSONLs < 1000ms on dev SSD. Measured via integration test in §11.
 
 ---
 
@@ -338,14 +416,25 @@ Cold replay of 100k control-plane records < 500ms on dev SSD. Measured via integ
 
 ### §10.2 First-boot housekeeping
 
-In daemon startup, before lock acquire:
+In daemon startup, BEFORE lock acquire:
+
 ```typescript
+// Delete legacy SQLite files (one-shot; users on upgrade lose existing subs)
 for (const stale of ['cnk.db', 'cnk.db-wal', 'cnk.db-shm']) {
   await fs.rm(path.join(homeCnk(), stale), { force: true })
 }
+
+// CRITICAL: unlink legacy `cnkd.lock` FILE (used by proper-lockfile pre-rewrite).
+// Without this, mkdir('cnkd.lock.d') would NOT collide, but readers of the old
+// path would, AND the legacy file would persist as dead disk garbage. We also
+// unlink any stray cnkd.lock.d.next directory left over from interrupted heal.
+await fs.rm(path.join(homeCnk(), 'cnkd.lock'), { force: true })          // legacy FILE
+await fs.rm(path.join(homeCnk(), 'cnkd.lock.d.next'), { recursive: true, force: true })  // heal crash residue
 ```
 
-One-shot. Users on upgrade lose existing subs (acceptable per locked decision §4 of state doc).
+The new lock directory `cnkd.lock.d/` is named with `.d` suffix specifically to avoid the legacy-file collision identified in Opus 4.7 review §10.2 P1.
+
+`packages/cnk/src/client/paths.ts:18` `lockPath()` export — DELETE (proper-lockfile only consumer). Replace with `singletonLockDir()` returning the new directory path.
 
 ### §10.3 Coupling map — files to change
 
@@ -364,10 +453,10 @@ Per §1.5 of context audit:
 - `packages/cnk/src/event-protocol/gc.ts`
 - `packages/cnk/src/daemon/spawn-runner.ts:9`
 - `packages/cnk/src/cli/run-subagent.ts:13`
-- `packages/cnk/src/cli/status.ts:1`
-- `packages/cnk/src/daemon/re-attach.ts:2`
+- `packages/cnk/src/cli/status.ts:1,10` — has direct `new Database(dbPath())` outside openDb() wrapper (Opus review §10.3 P2). Full rewrite to read snapshot.
+- `packages/cnk/src/daemon/re-attach.ts:2,45-48` — has ad-hoc `CREATE TABLE subagent_pids` outside the canonical schema (Opus review §10.3 P2). Full rewrite to load `~/.cnk/pids.snap.json` + tail.
 - `packages/cnk/src/client/spawn.ts` (drop proper-lockfile + node-not-bun fallback)
-- `packages/cnk/src/client/paths.ts:21` (drop dbPath; add snapshot path helpers)
+- `packages/cnk/src/client/paths.ts:18,21` (drop `dbPath` + `lockPath` exports; add `singletonLockDir`, `subsLogPath`, `subsSnapPath`, `pidsLogPath`, `pidsSnapPath`, `subSeqsLogPath`, `subSeqsSnapPath`, `subjectSeqsLogPath`, `subjectSeqsSnapPath` helpers).
 
 **Update (loose coupling)**:
 - `packages/cnk-statusline/src/pids.ts:1` (drop better-sqlite3)
@@ -376,12 +465,38 @@ Per §1.5 of context audit:
 - `packages/cnkcli/src/render/pids.ts:1` (drop bun:sqlite)
 - `packages/cnkcli/tests/hooks/useSubagents.test.ts:5` (rewrite fixture)
 
+**Tests — REWRITE (existing tests import closeDb/openDb directly, must be rewritten not deleted; per Opus review §10.3 P2)**:
+- `packages/cnk/tests/pid-store.test.ts`
+- `packages/cnk/tests/unit/event-protocol/sequencer.test.ts`
+- `packages/cnk/tests/unit/event-protocol/subscribe.test.ts`
+- `packages/cnk/tests/unit/event-protocol/dispatch-notify.test.ts`
+- `packages/cnk/tests/unit/event-protocol/broker.test.ts`
+- `packages/cnk/tests/unit/event-protocol/broker-seq-rewind.test.ts`
+- `packages/cnk/tests/unit/event-protocol/sub-store.test.ts`
+- `packages/cnk/tests/unit/event-protocol/gc-transient-ttl.test.ts`
+- `packages/cnk/tests/unit/event-protocol/dispatch-validate-notify.test.ts`
+- `packages/cnk/tests/unit/event-protocol/registry.test.ts`
+- `packages/cnk/tests/unit/event-protocol/gc.test.ts`
+- `packages/cnk/tests/unit/event-protocol/subscribe-tool.test.ts`
+- `packages/cnk/tests/unit/event-protocol/sqlite.test.ts` — DELETE (SQLite no longer exists)
+- `packages/cnk/tests/unit/event-protocol/sqlite-dir-mode.test.ts` — REPURPOSE as `home-dir-mode.test.ts` (0o700 on ~/.cnk, 0o600 on logs)
+- `packages/cnk/tests/integration/phase-b-e2e.test.ts`
+- `packages/cnk/tests/integration/event-protocol-mvp.test.ts`
+- `packages/cnk/tests/unit/daemon/pid-store-singleton.test.ts`
+- `packages/cnk/tests/client-paths.test.ts` (dbPath/lockPath removed; snapshot/log path helpers added)
+
+Rewrite budget: ~17 test files, primarily fixture/setup swaps (`openDb()`/`closeDb()` → JSONL fixture writers from `tests/helpers/jsonl-fixture.ts`). Bulk of test bodies unchanged.
+
 **Tests — new**:
 - `packages/cnk/tests/jsonl-store.test.ts` (AppendLog + Snapshot unit)
-- `packages/cnk/tests/singleton-lock.test.ts` (atomic-mkdir lock + stale heal)
-- `packages/cnk/tests/boot-replay.test.ts` (cold replay perf + crash recovery scenarios §11)
-- `packages/cnk/tests/compaction.test.ts` (atomic rename + crash safety)
-- `packages/cnk/tests/soak/1m-seq-updates.test.ts` (long-running, mark `slow`)
+- `packages/cnk/tests/singleton-lock.test.ts` (atomic-mkdir lock + stale heal + legacy-file-collision unlink)
+- `packages/cnk/tests/boot-replay.test.ts` (cold replay perf + 6 crash recovery scenarios §11)
+- `packages/cnk/tests/compaction.test.ts` (split critical section + atomic rename + crash safety)
+- `packages/cnk/tests/cross-recovery.test.ts` (subject-seq reconciliation from subagents/*.jsonl after sync loss)
+- `packages/cnk/tests/bun-parity.test.ts` (`bun --bun -e "fs.fdatasyncSync(...)"` smoke)
+- `packages/cnk/tests/soak/100k-crash-soak.test.ts` (merge-gate: 100k seq updates × 5 random crashes, minutes-scale)
+- `packages/cnk/tests/soak/1m-seq-updates.test.ts` (FOLLOW-UP, nightly, NOT merge-gate per Opus review §11.4)
+- `packages/cnk/tests/helpers/jsonl-fixture.ts` (new fixture helpers for the rewritten tests above)
 
 ---
 
@@ -412,18 +527,24 @@ Per §1.5 of context audit:
 |--------------------------------------|-----------|
 | Cold replay 100k control-plane records | < 500ms on dev SSD (CI: < 1500ms on GitHub-Actions ubuntu-latest) |
 | Hot-path append (1 subscriber, exclude downstream notify) | p50 < 1ms, p95 < 5ms |
-| Compaction critical section (100k → 10k live records) | < 50ms |
-| Snapshot write (100k records) | < 200ms |
+| Compaction critical section Phase A (pointer-swap only) | < 5ms |
+| Compaction Phase B (serialize + write + fdatasync + rename + dir fsync, 100k records) | < 200ms |
 
 ### §11.3 Bun parity
 
 - Full `packages/cnk` test suite runs under `bun --bun run vitest`. Required: **0 failures attributable to SQLite/native bindings** (the 88 baseline failures per memory must go to 0).
 - Daemon spawn path under Bun without `CNK_NODE_PATH` — verified by spawn test.
 - File watcher tests on macOS local + Linux CI.
+- **Bun fdatasync parity smoke** (per Opus review §11.3 P3): `bun --bun -e "const fs = require('fs'); const fd = fs.openSync('/tmp/cnk-bun-smoke', 'a'); fs.fdatasyncSync(fd); fs.closeSync(fd);"` exits 0 on both macOS + Linux.
+- **Bun fs.watch macOS coalescing smoke** (per Opus review §9.1 P3): write 10 events at 100ms intervals; assert `useSubagents` hook observes ≥8 of 10 within 5s on macOS (FSEvents-coalesce-aware, not 1:1).
 
-### §11.4 Soak (slow, optional but recommended)
+### §11.4 Soak (per Opus review §11.4 P3 — tier-split)
 
-- 1M seq updates in one daemon process; periodic random crash/restart via test harness; final projection compared against shadow in-memory model.
+**Merge-gate (minutes-scale, required for PR merge):**
+- 100k seq updates in one daemon process × 5 random crashes; final projection compared against shadow in-memory model; replay determinism verified.
+
+**Nightly follow-up (NOT merge-gate):**
+- 1M seq updates × random crash/restart cycle; runs on schedule, alerts on regression but does not block PRs.
 
 ### §11.5 Security
 
@@ -450,25 +571,49 @@ The 2026-05-13 cnkcli P4 polish gap (color, padding, user-msg identification, ma
 
 ---
 
-## §14 Open questions for Opus 4.7 spec review
+## §14 Opus 4.7 review answers (RESOLVED — review completed 2026-05-14)
 
-The Opus 4.7 review (per autonomous-execution-state.md phase 1) should specifically pressure-test:
+The Opus 4.7 review pressure-tested each open question. Answers below; all integrated into the relevant sections above.
 
-1. **§5.3 atomic-mkdir lock** — is `fs.mkdir({recursive:false})` actually POSIX-atomic on **all filesystems Bun targets** (APFS, ext4, NTFS via WSL, btrfs)? Or only POSIX-atomic on POSIX FS, with edge cases on networked / non-POSIX?
-2. **§6 fsync timer accuracy** — Bun's `setInterval(200ms)` jitter under daemon load. Worst-case drift before sync?
-3. **§7.2 compaction critical section** — does in-memory projection materialization actually fit in < 50ms for 100k subs? Need cost model.
-4. **§8.1 boot replay invalid-interior-record** — should we offer auto-repair-with-warn instead of `--repair` flag (lower ops friction)? Or is hard-fail the right default?
-5. **§10.3 spawn.ts changes** — does dropping `proper-lockfile` ALSO simplify the cnkd.json + cnkd.sock + cnkd.lock three-piece heal logic from PR #424? Or is the lockdir replacement orthogonal?
-6. **§11.4 soak test** — should it be a merge-gate or follow-up? 1M updates × random crash is slow; CI minute cost vs. signal.
-7. **Signing-key BLOB serialization** — base64 in JSONL line vs `tweetnacl.util.encodeBase64` specifically — encoding library choice (sodium / nodejs Buffer / tweetnacl-util)?
-8. **What's missing entirely** — Codex's audit covered 8 questions; this spec's design surface is larger. What gaps?
-
----
+1. **§5.3 atomic-mkdir lock cross-FS** — Atomic on local POSIX FS only (APFS, ext4, btrfs, NTFS-WSL via ext4-VHD). NFSv3 NOT guaranteed; NFSv4 better but untested. Networked FS out-of-scope per single-host trust. **Applied to §5.3.**
+2. **§6 fsync timer jitter** — Worst-case drift under event-loop saturation ~500-700ms (not 200ms). Loss window ≈ 700ms. Acceptable with subagent-JSONL cross-recovery; documented accurately in §8.2.
+3. **§7.2 compaction <50ms feasibility** — NOT feasible @ 100k records (50MB serialize+write+fsync ≈ 80-120ms on NVMe). Split into Phase A pointer-swap (μs under mutex) + Phase B background I/O (<200ms). **Applied to §7.2 + §11.2.**
+4. **§8.1 hard-fail-without-`--repair`** — Wrong default for hot-path logs (sub-seqs/subject-seqs are recoverable from event JSONL). Tier per log: state-of-record hard-fail, hot-path auto-truncate-with-warn + cross-recovery scan. **Applied to §8.1 + §8.2.**
+5. **§10.3 spawn.ts simplification** — Partial. mkdir-lock replaces `lockfile.lock()` (~40 LOC). PR #424's cnkd.json + cnkd.sock heal is **orthogonal** (registry hygiene ≠ mutex) — keep. Net simplification ~30-50 LOC.
+6. **§11.4 soak merge-gate?** — Follow-up. 100k × 5 crashes (minutes-scale) becomes merge-gate; 1M × random crash runs nightly. **Applied to §11.4.**
+7. **Signing-key base64 library** — `Buffer.from(str,'base64')` / `Buffer.toString('base64')` from `node:buffer`. Fully implemented under Bun. **Zero new dep.** No tweetnacl-util / sodium needed.
+8. **What's missing entirely** — Per-RPC durability contract (§6.4) / hot-path subject-seq cross-dependency on broker JSONL durable-first invariant (§8.2) / tombstone amplification + GC batching (§6.3 batch API + §4.1 reuse-forbidden) / dirty-queue backpressure cap (§6.3) / sub_id reuse-forbidden rule (§4.1) / chokidar fs.watch macOS coalescing (§9.1 + §11.3 smoke) / Bun fdatasync parity smoke (§11.3) / hot-reload of `~/.cnk/` during running daemon (DOCUMENTED as undefined-behavior; see §16 below) / `cnk daemon stop` cleanup contract (§16). **All applied.**
 
 ## §15 References
 
 - `~/.claude/projects/-Users-sanchaymittal-github-chanakya/memory/project_chanakya_cnk_stale_daemon_registry_pr424_2026_05_14.md` — PR #424 context (the workaround this spec eliminates)
 - `~/.claude/projects/-Users-sanchaymittal-github-chanakya/memory/project_chanakya_cnkcli_storage_rearch_brainstorm_2026_05_14.md` — brainstorm trail
-- Codex CLI source (reference impl): `codex-rs/message-history/src/lib.rs`, `codex-rs/rollout/src/session_index.rs`
+- Codex CLI source (reference impl for 0o600 + base64 + JSONL-first ONLY; compaction design is OURS): `codex-rs/message-history/src/lib.rs`, `codex-rs/rollout/src/session_index.rs`
 - Existing event-protocol spec (superseded portion): `docs/superpowers/specs/2026-05-08-cnk-event-protocol-design.md` §4.5–§4.6
 - Autonomous execution state: `docs/AUTONOMOUS-EXECUTION-STATE-2026-05-14.md`
+- Opus 4.7 spec review (2026-05-14): verdict PASS WITH FIXES; 2 P1 + 7 P2 + 3 P3 findings; all P1 + P2 applied above; P3s carried into implementation plan as tasks
+
+## §16 Operational contracts (newly surfaced by Opus review)
+
+### `cnk daemon stop` cleanup contract
+
+On graceful shutdown (SIGTERM / SIGINT / explicit stop RPC):
+1. Stop accepting new IPC connections.
+2. Drain in-flight RPC handlers (with bounded timeout: 5s).
+3. `syncIfDirty()` flush on all 4 control-plane logs (final durability).
+4. Snapshot if any log exceeded threshold during session (best-effort, not blocking shutdown).
+5. `fs.rm(cnkd.lock.d, { recursive: true, force: true })` — release singleton lock.
+6. `fs.rm(cnkd.json, { force: true })` — release daemon registry.
+7. `fs.rm(cnkd.sock, { force: true })` — release UDS socket.
+8. `fs.rm(cnkd.lock.d.next, { recursive: true, force: true })` — any heal residue.
+9. Process exit 0.
+
+Idempotent: re-entering shutdown handler short-circuits to noop.
+
+### `~/.cnk/` hot-reload behavior
+
+UNDEFINED. If user moves `~/.cnk/` to another disk while daemon is running (e.g., `mv ~/.cnk /Volumes/external/`), daemon retains open file descriptors to the old inodes — writes succeed but go nowhere visible to readers. **No detection / no auto-recovery.** Operator must `cnk daemon stop` then restart. Documented as known limitation; not in scope for this rewrite.
+
+### chokidar fs.watch macOS coalescing failure mode
+
+macOS FSEvents (Bun + Node both use this for `fs.watch`) coalesces multi-events within ~1-2s window into single event. `useSubagents` hook relies on watch-per-jsonl-file. Failure mode: 10 rapid events emit 1-3 watch callbacks. **Mitigation**: hook polls file size on watch callback rather than trusting count; tested in §11.3 macOS-coalesce smoke.
