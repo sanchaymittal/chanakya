@@ -142,3 +142,39 @@ describe('tailEvents large-line resilience', () => {
     expect(evs[evs.length - 1]?.type).toBe('tool_result')
   })
 })
+
+describe('firstEventTs', () => {
+  const idA = '00000000-0000-4000-8000-000000000001'
+
+  it('returns the ts of the first JSONL line', () => {
+    const ts1 = '2026-05-13T10:00:00.000Z'
+    const ts2 = '2026-05-13T10:00:30.000Z'
+    appendFileSync(
+      join(tmp, 'subagents', `${idA}.jsonl`),
+      JSON.stringify({ ts: ts1, event: { type: 'subagent_started', agent: 'x', cwd: '/y' } }) + '\n' +
+      JSON.stringify({ ts: ts2, event: { type: 'done' } }) + '\n',
+    )
+    const { firstEventTs } = require('../../src/render/phase.js')
+    expect(firstEventTs(idA)).toBe(ts1)
+  })
+
+  it('returns null when file is empty', () => {
+    appendFileSync(join(tmp, 'subagents', `${idA}.jsonl`), '')
+    const { firstEventTs } = require('../../src/render/phase.js')
+    expect(firstEventTs(idA)).toBeNull()
+  })
+
+  it('returns null when first line is malformed JSON', () => {
+    appendFileSync(
+      join(tmp, 'subagents', `${idA}.jsonl`),
+      'not-json\n{"ts":"2026-05-13T10:00:00.000Z","event":{}}\n',
+    )
+    const { firstEventTs } = require('../../src/render/phase.js')
+    expect(firstEventTs(idA)).toBeNull()
+  })
+
+  it('returns null when file does not exist', () => {
+    const { firstEventTs } = require('../../src/render/phase.js')
+    expect(firstEventTs('00000000-0000-4000-8000-000000000099')).toBeNull()
+  })
+})
