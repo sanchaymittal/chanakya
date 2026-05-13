@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Composer } from './Composer.js'
-import { LiveTail } from './LiveTail.js'
+import { ChatView } from './ChatView.js'
 import { Statusline } from './Statusline.js'
 import { AgentPicker } from './AgentPicker.js'
 import { useSubagents } from '../hooks/useSubagents.js'
@@ -133,7 +133,9 @@ export function App({ daemon }: AppProps): React.ReactNode {
 
   return (
     <box flexDirection="column" justifyContent="flex-end" width={width} height={height}>
-      <LiveTail events={tail} subagentId={selected?.subagentId ?? null} />
+      {mode === 'chat' ? (
+        <ChatView events={tail} subagentId={selected?.subagentId ?? null} />
+      ) : null}
       <Statusline
         rows={rows}
         selected={selected}
