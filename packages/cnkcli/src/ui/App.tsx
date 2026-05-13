@@ -139,6 +139,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
         selected={selected}
         daemonOk={true}
         activeAgent={activeAgent}
+        mode={mode}
       />
       <Composer
         activeAgent={activeAgent}
