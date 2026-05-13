@@ -105,17 +105,42 @@ Bottom-anchored three-zone layout (no persistent sidebar):
 
 ## Keybinds
 
+cnkcli has three focus states: **Composer** (default), **Panel**, **Modal**. Esc cycles between them.
+
+### Composer focused (default)
+
 | Key | Action |
 |---|---|
+| (typing) | Append to prompt |
+| Enter | Submit |
+| Alt+Enter | Newline in prompt |
+| ↑ / ↓ | Cycle prompt history |
+| Esc | Shift focus to ACTIVE/HISTORY panel (if rows exist) |
 | Alt-1 / Alt-2 | Switch mode (Chat / Cockpit) |
-| Tab | Open AgentPicker modal |
-| Esc | Close AgentPicker / help modal |
-| Ctrl-N / Ctrl-P | Next / previous subagent (Cockpit only) |
-| Enter | Submit composer (dispatch or run slash command) |
-| Alt+Enter | Newline in composer |
-| ↑ / ↓ | Cycle composer history |
-| j / k | Navigate in AgentPicker |
-| q | Close `/help` modal |
+| Tab | Open AgentPicker |
+| Ctrl-C | Quit |
+
+### Panel focused (Esc from Composer)
+
+| Key | Action |
+|---|---|
+| ← / → | Toggle ACTIVE ↔ HISTORY |
+| ↑ / ↓ | Navigate row in focused panel |
+| Enter | Open DetailModal for selected row |
+| Esc | Return focus to Composer |
+
+### Modal focused (Enter on row)
+
+| Key | Action |
+|---|---|
+| ↑ / ↓ or j / k | Scroll JSONL events |
+| g | Jump to top |
+| G | Jump to bottom |
+| Esc | Close modal, return to Panel |
+
+## Color
+
+Theme follows Tokyo Night palette. Set `NO_COLOR=1` env var to disable.
 
 ## Architecture
 

@@ -5,15 +5,19 @@ import React from 'react'
 import { App } from '../../src/ui/App.js'
 import type { DaemonClient } from '../../src/daemon/client.js'
 
+// Mutable state for per-test control of hook return values
+let __mockRows: unknown[] = []
+let __mockHistory: unknown[] = []
+
 // Mock filesystem-touching hooks and state helpers so tests are hermetic
 vi.mock('../../src/hooks/useSubagents.js', () => ({
-  useSubagents: () => [],
+  useSubagents: () => __mockRows,
 }))
 vi.mock('../../src/hooks/useTail.js', () => ({
   useTail: () => [],
 }))
 vi.mock('../../src/hooks/useHistory.js', () => ({
-  useHistory: () => [],
+  useHistory: () => __mockHistory,
 }))
 vi.mock('../../src/state/active-agent.js', () => ({
   readActiveAgent: () => null,
@@ -39,6 +43,8 @@ function fakeDaemon(): DaemonClient {
 describe('App composition (opentui)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    __mockRows = []
+    __mockHistory = []
   })
 
   it('Composer pinned to last row + Statusline second-to-last (bottom-anchored)', async () => {
@@ -201,5 +207,49 @@ describe('App composition (opentui)', () => {
     })
     await renderOnce()
     expect(captureCharFrame()).toContain('[chat]')
+  })
+
+  it('Esc from Composer with rows → Panel focus (cursor disappears)', async () => {
+    __mockRows = [{
+      subagentId: '00000000-0000-4000-8000-000000000001',
+      pid: 1,
+      adapter: 'claude-code',
+      startedAt: Date.now(),
+      phase: 'thinking',
+      wallSec: 0,
+      ageSec: 0,
+    }] as never
+    __mockHistory = []
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 30 },
+    )
+    await renderOnce()
+    // Composer focused: █ cursor visible
+    expect(captureCharFrame()).toContain('█')
+    await act(async () => {
+      await mockInput.pressEscape()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+    // Composer cursor gone (disabled) — focus shifted to panel
+    expect(captureCharFrame()).not.toContain('█')
+  })
+
+  it('Esc from Composer with no rows → noop (still composer, cursor remains)', async () => {
+    __mockRows = []
+    __mockHistory = []
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 30 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).toContain('█')
+    await act(async () => {
+      await mockInput.pressEscape()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('█')  // still composer
   })
 })

@@ -18,7 +18,7 @@ export type AgentEvent =
   | { type: 'usage' }
   | { type: 'done'; summary?: string }
   | { type: 'error'; message?: string }
-  | { type: 'subagent_started'; agent: string; cwd: string }
+  | { type: 'subagent_started'; agent: string; cwd: string; intent?: string }
 
 export interface RenderRow {
   adapter: string
@@ -41,4 +41,5 @@ export interface HistoryRow {
   startedAt: number         // file mtime/ctime in ms (AgentEvent has no .ts field)
   lastEventTs: string | null  // from lastEventTs(), reads JSONL wrapper.ts
   wallSec: number           // (last - started) / 1000 if last else 0
+  intent?: string
 }

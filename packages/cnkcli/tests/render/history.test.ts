@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { _clearIntentCache } from '../../src/render/intent.js'
 
 describe('listHistorySubagents', () => {
   let tmpHome: string
@@ -92,5 +93,79 @@ describe('listHistorySubagents', () => {
     const rows = listHistorySubagents()
     expect(rows.length).toBe(1)
     expect(rows[0].subagentId).toBe(idA)
+  })
+
+  describe('fixes + intent', () => {
+    beforeEach(() => {
+      vi.resetModules()
+      vi.doUnmock('../../src/render/pids.js')
+      _clearIntentCache()
+    })
+
+    it('filters out currently-running subagents via listLiveSubagents cross-ref', async () => {
+      const idActive = '00000000-0000-4000-8000-000000000001'
+      const idFinished = '00000000-0000-4000-8000-000000000002'
+
+      seed(idActive, [
+        { type: 'subagent_started', agent: 'claude-code', cwd: '/x' },
+        { type: 'thought', text: 'still thinking' },
+      ], 1_000_000)
+      seed(idFinished, [
+        { type: 'subagent_started', agent: 'codex', cwd: '/y' },
+        { type: 'done' },
+      ], 2_000_000)
+
+      vi.doMock('../../src/render/pids.js', () => ({
+        listLiveSubagents: () => [{ subagentId: idActive, pid: 9999, adapter: 'claude-code', startedAt: 0 }],
+        defaultIsAlive: () => true,
+      }))
+      const { listHistorySubagents } = await import('../../src/render/history.js')
+      const rows = listHistorySubagents()
+      expect(rows.map((r) => r.subagentId)).toEqual([idFinished])
+    })
+
+    it('wallSec from firstEventTs (not file mtime)', async () => {
+      const idWall = '00000000-0000-4000-8000-000000000003'
+      const startTs = '2026-05-13T10:00:00.000Z'
+      const endTs = '2026-05-13T10:00:42.000Z'
+      const path = join(jsonlDir, `${idWall}.jsonl`)
+      writeFileSync(
+        path,
+        JSON.stringify({ ts: startTs, event: { type: 'subagent_started', agent: 'claude-code', cwd: '/x' } }) + '\n' +
+        JSON.stringify({ ts: endTs, event: { type: 'done' } }) + '\n',
+      )
+      utimesSync(path, 2_000_000, 2_000_000)
+      const { listHistorySubagents } = await import('../../src/render/history.js')
+      const rows = listHistorySubagents()
+      const row = rows.find((r) => r.subagentId === idWall)
+      expect(row).toBeDefined()
+      expect(row!.wallSec).toBe(42)
+    })
+
+    it('attaches intent from subagent_started event', async () => {
+      const idIntent = '00000000-0000-4000-8000-000000000004'
+      seed(idIntent, [
+        { type: 'subagent_started', agent: 'claude-code', cwd: '/x', intent: 'review pr 422' },
+        { type: 'done' },
+      ], 1_000_000)
+      const { listHistorySubagents } = await import('../../src/render/history.js')
+      const rows = listHistorySubagents()
+      const row = rows.find((r) => r.subagentId === idIntent)
+      expect(row).toBeDefined()
+      expect(row!.intent).toBe('review pr 422')
+    })
+
+    it('intent undefined when subagent_started has no intent', async () => {
+      const idNoIntent = '00000000-0000-4000-8000-000000000005'
+      seed(idNoIntent, [
+        { type: 'subagent_started', agent: 'claude-code', cwd: '/x' },
+        { type: 'done' },
+      ], 1_000_000)
+      const { listHistorySubagents } = await import('../../src/render/history.js')
+      const rows = listHistorySubagents()
+      const row = rows.find((r) => r.subagentId === idNoIntent)
+      expect(row).toBeDefined()
+      expect(row!.intent).toBeUndefined()
+    })
   })
 })

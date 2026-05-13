@@ -131,3 +131,34 @@ describe('subagent-store audit fixes', () => {
     expect(pastEnd.nextCursor).toBe(200)
   })
 })
+
+describe('subagent_started event intent field (regression guard)', () => {
+  it('round-trips intent through appendEvent and readEventsAfter', () => {
+    appendEvent(VALID_SUBAGENT_ID, {
+      type: 'subagent_started',
+      agent: 'claude-code',
+      cwd: '/tmp',
+      intent: 'review pr 422',
+    })
+
+    const { events } = readEventsAfter(VALID_SUBAGENT_ID, 0, 10)
+    expect(events).toHaveLength(1)
+    const stored = events[0]!.event
+    if (stored.type !== 'subagent_started') throw new Error('expected subagent_started')
+    expect(stored.intent).toBe('review pr 422')
+  })
+
+  it('round-trips undefined intent (backward-compat: existing JSONLs without intent field)', () => {
+    appendEvent(VALID_SUBAGENT_ID, {
+      type: 'subagent_started',
+      agent: 'claude-code',
+      cwd: '/tmp',
+    })
+
+    const { events } = readEventsAfter(VALID_SUBAGENT_ID, 0, 10)
+    expect(events).toHaveLength(1)
+    const stored = events[0]!.event
+    if (stored.type !== 'subagent_started') throw new Error('expected subagent_started')
+    expect(stored.intent).toBeUndefined()
+  })
+})

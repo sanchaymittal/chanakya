@@ -3,6 +3,29 @@
 All notable changes to this project will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — 2026-05-13 (Focus + DetailModal + Intent + Theme)
+
+### Added
+- **Focus state machine**: Composer ↔ Panel ↔ Modal. Esc cycles. Composer dimmed (no cursor, theme.dim color) when focus shifted.
+- **Intent column** in ACTIVE + HISTORY panels. Sourced from cnk daemon's `subagent_started.intent` (added this PR). Width-conditional (drops at <100 cols).
+- **DetailModal**: full-screen bordered JSONL drill-down, opens on Enter, scrolls via ↑↓/j/k/g/G, closes with Esc.
+- **HintLine**: focus-aware keybind hints above Statusline.
+- **Theme**: Tokyo Night color palette + `NO_COLOR` env honored.
+- **Phase coloring**: done=green, error=red, cancelled=yellow, running/thinking=cyan throughout.
+
+### Fixed
+- **`history.ts` dead `running` skip** — replaced with cross-reference to `listLiveSubagents`. Currently-running subagents no longer leak into HISTORY panel as `unknown`.
+- **`wallSec ≈ 0`** — `startedAt` now derived from first JSONL line's `ts` wrapper, not file mtime. History rows show actual run duration.
+
+### Changed
+- **cnk daemon (cross-package)**: `subagent_started` event now carries optional `intent` field. Backward-compatible — old JSONLs continue to parse with `intent === undefined`.
+- Statusline segments now color-coded.
+- ActiveHistoryPanel focused panel header rendered in accent color.
+
+### Notes
+- ScrollbackEmitter viewport grows to ~30 rows worst case (HintLine + Composer + Statusline + Panel + LiveTail). On terminals <35 rows, scrollback emission no-ops; everything else renders correctly.
+- Cockpit mode untouched (focus state machine for Cockpit deferred to future spec).
+
 ## [Unreleased] — 2026-05-13 (Chat panels)
 
 ### Added

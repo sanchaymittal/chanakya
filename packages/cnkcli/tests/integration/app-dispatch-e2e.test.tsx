@@ -197,4 +197,64 @@ describe('App e2e via opentui test renderer', () => {
     expect(historyHeaderIdx).toBeGreaterThanOrEqual(0)
     expect(markerIdx).toBeGreaterThan(historyHeaderIdx)
   })
+
+  it('full focus flow: Composer → Esc → Panel → Enter → Modal → Esc → Panel → Esc → Composer', { timeout: 15000 }, async () => {
+    __mockRows = [{
+      subagentId: '00000000-0000-4000-8000-000000000001',
+      pid: 1,
+      adapter: 'claude-code',
+      startedAt: Date.now(),
+      phase: 'thinking',
+      wallSec: 0,
+      ageSec: 0,
+      intent: 'review pr',
+    }] as never
+    __mockHistory = []
+    __mockActiveAgent = 'claude-code'
+
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 30 },
+    )
+    await renderOnce()
+
+    // 1. Composer focused — cursor visible
+    expect(captureCharFrame()).toContain('█')
+
+    // 2. Esc → Panel
+    await act(async () => {
+      await mockInput.pressEscape()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+    const f1 = captureCharFrame()
+    expect(f1).toContain('Esc back')          // panel hint
+    expect(f1).not.toContain('█')              // composer disabled
+
+    // 3. Enter → Modal (effectiveSelectedId defaults to combined[0] = the injected row)
+    await act(async () => {
+      await mockInput.pressKeys(['\r'])
+    })
+    await renderOnce()
+    const f2 = captureCharFrame()
+    expect(f2).toContain('Esc close')          // modal hint
+    // Modal replaces panel — ACTIVE ( header no longer visible
+    expect(f2).not.toContain('ACTIVE (')
+
+    // 4. Esc → back to Panel
+    await act(async () => {
+      await mockInput.pressEscape()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('Esc back')  // panel hint again
+
+    // 5. Esc → back to Composer
+    await act(async () => {
+      await mockInput.pressEscape()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('█')  // cursor back
+  })
 })

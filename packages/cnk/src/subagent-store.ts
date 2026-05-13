@@ -24,7 +24,7 @@ import type { AgentEvent } from './adapter.js'
 
 export type StoredPayload =
   | AgentEvent
-  | { type: 'subagent_started'; agent: string; model?: string; cwd: string }
+  | { type: 'subagent_started'; agent: string; model?: string; cwd: string; intent?: string }
 
 export interface StoredEvent {
   id: number

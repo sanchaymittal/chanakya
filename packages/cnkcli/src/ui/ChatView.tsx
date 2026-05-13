@@ -2,10 +2,13 @@ import React, { useEffect, useRef } from 'react'
 import { useTerminalDimensions } from '@opentui/react'
 import { LiveTail, MAX_TAIL_ROWS } from './LiveTail.js'
 import { ActiveHistoryPanel } from './ActiveHistoryPanel.js'
+import { DetailModal } from './DetailModal.js'
+import { HintLine } from './HintLine.js'
 import { classifyEvent } from '../render/streaming.js'
 import { createScrollbackEmitter, detectMultiplexer, type ScrollbackEmitter } from '../render/scrollback.js'
 import type { AgentEvent, HistoryRow } from '../render/types.js'
 import type { SubRow } from '../hooks/useSubagents.js'
+import type { Focus, PanelFocus } from './HintLine.js'
 
 export interface ChatViewProps {
   events: AgentEvent[]
@@ -15,6 +18,11 @@ export interface ChatViewProps {
   selectedId: string | null
   /** @internal test-only: inject a pre-built emitter instead of creating one */
   _emitter?: ScrollbackEmitter
+  /** Focus state — consumed in T14 to render DetailModal and HintLine */
+  focus?: Focus
+  panelFocus?: PanelFocus
+  modalSubagentId?: string | null
+  modalScroll?: number
 }
 
 const MAX_PANEL_ROWS = 14  // ActiveHistoryPanel worst case: 2 headers + 5+5 visible + 2 empty-state
@@ -69,6 +77,10 @@ export function ChatView({
   active,
   history,
   selectedId,
+  focus = 'composer',
+  panelFocus = 'active',
+  modalSubagentId = null,
+  modalScroll = 0,
   _emitter: injectedEmitter,
 }: ChatViewProps): React.ReactNode {
   const { height } = useTerminalDimensions()
@@ -120,10 +132,24 @@ export function ChatView({
   committedCount.current = events.length
 
   const inlineEvents = events.filter((e) => classifyEvent(e) === 'tail')
+  const isModal = focus === 'modal' && modalSubagentId !== null && modalSubagentId !== undefined
+
   return (
     <box flexDirection="column">
-      <LiveTail events={inlineEvents} subagentId={subagentId} />
-      <ActiveHistoryPanel active={active} history={history} selectedId={selectedId} />
+      {isModal ? (
+        <DetailModal subagentId={modalSubagentId!} scrollOffset={modalScroll ?? 0} />
+      ) : (
+        <>
+          <LiveTail events={inlineEvents} subagentId={subagentId} />
+          <ActiveHistoryPanel
+            active={active}
+            history={history}
+            selectedId={selectedId}
+            panelFocus={focus === 'panel' ? (panelFocus ?? 'active') : null}
+          />
+        </>
+      )}
+      <HintLine focus={focus ?? 'composer'} panelFocus={panelFocus ?? 'active'} />
     </box>
   )
 }

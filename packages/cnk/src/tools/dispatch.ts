@@ -182,6 +182,7 @@ export function dispatch(
         agent: input.agent,
         model: input.model,
         cwd: input.cwd ?? process.cwd(),
+        intent: input.intent,
       })
     }
   } catch (err) {

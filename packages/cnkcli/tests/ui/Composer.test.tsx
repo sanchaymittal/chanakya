@@ -218,4 +218,35 @@ describe('Composer (opentui)', () => {
     const frame = captureCharFrame()
     expect(frame).toContain('hi█') // cursor follows the text
   })
+
+  it('drops █ cursor when disabled', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <Composer
+        activeAgent="claude-code"
+        history={[]}
+        onSubmit={() => {}}
+        disabled={true}
+      />,
+      { width: 120, height: 3 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('claude-code')
+    expect(frame).toContain('>')
+    expect(frame).not.toContain('█')
+  })
+
+  it('keeps █ cursor when enabled', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <Composer
+        activeAgent="claude-code"
+        history={[]}
+        onSubmit={() => {}}
+        disabled={false}
+      />,
+      { width: 120, height: 3 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).toContain('█')
+  })
 })
