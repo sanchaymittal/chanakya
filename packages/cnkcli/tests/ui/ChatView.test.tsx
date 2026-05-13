@@ -1,7 +1,10 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { testRender } from '@opentui/react/test-utils'
 import { act } from 'react'
 import React, { useState } from 'react'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, utimesSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { ChatView } from '../../src/ui/ChatView.js'
 import type { AgentEvent } from '../../src/render/types.js'
 
@@ -127,5 +130,85 @@ describe('ChatView', () => {
     const panelLine = lines.findIndex((l) => l.includes('no subagents'))
     expect(thoughtLine).toBeGreaterThanOrEqual(0)
     expect(panelLine).toBeGreaterThan(thoughtLine)
+  })
+
+  describe('focus=modal renders DetailModal', () => {
+    let tmpHome: string
+    let originalCnkHome: string | undefined
+    const idA = '00000000-0000-4000-8000-000000000001'
+
+    beforeEach(() => {
+      vi.resetModules()
+      tmpHome = mkdtempSync(join(tmpdir(), 'cnkcli-cv-modal-'))
+      originalCnkHome = process.env.CNK_HOME
+      process.env.CNK_HOME = tmpHome
+      mkdirSync(join(tmpHome, 'subagents'), { recursive: true })
+    })
+
+    afterEach(() => {
+      rmSync(tmpHome, { recursive: true, force: true })
+      if (originalCnkHome !== undefined) process.env.CNK_HOME = originalCnkHome
+      else delete process.env.CNK_HOME
+    })
+
+    function seed(events: object[]): void {
+      const path = join(tmpHome, 'subagents', `${idA}.jsonl`)
+      const lines = events.map((e, i) =>
+        JSON.stringify({ ts: new Date(1_000_000_000 + i * 1000).toISOString(), event: e }),
+      ).join('\n')
+      writeFileSync(path, lines + '\n')
+      utimesSync(path, 1_000_000, 1_000_000)
+    }
+
+    it('renders DetailModal when focus=modal and modalSubagentId set', async () => {
+      seed([
+        { type: 'subagent_started', agent: 'claude-code', cwd: '/x', intent: 'review pr' },
+        { type: 'tool_call', name: 'ls', callId: 'c1' },
+      ])
+      const { ChatView: ChatViewDyn } = await import('../../src/ui/ChatView.js')
+      const { captureCharFrame, renderOnce } = await testRender(
+        <ChatViewDyn
+          events={[]}
+          subagentId={null}
+          active={[]}
+          history={[]}
+          selectedId={idA}
+          focus="modal"
+          panelFocus="active"
+          modalSubagentId={idA}
+          modalScroll={0}
+        />,
+        { width: 120, height: 24 },
+      )
+      await renderOnce()
+      const frame = captureCharFrame()
+      // ActiveHistoryPanel should NOT render
+      expect(frame).not.toContain('ACTIVE (')
+      expect(frame).not.toContain('HISTORY (')
+      // Modal hint line should be visible (rendered by HintLine)
+      expect(frame).toContain('Esc close')
+    })
+  })
+
+  it('renders LiveTail + ActiveHistoryPanel when focus=panel', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <ChatView
+        events={[]}
+        subagentId={null}
+        active={[]}
+        history={[]}
+        selectedId={null}
+        focus="panel"
+        panelFocus="active"
+        modalSubagentId={null}
+        modalScroll={0}
+      />,
+      { width: 120, height: 24 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    // Panel renders (empty state), modal doesn't
+    expect(frame).toContain('no subagents')
+    expect(frame).toContain('Esc back')  // HintLine panel hint
   })
 })

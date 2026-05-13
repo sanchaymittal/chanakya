@@ -2,6 +2,8 @@ import React, { useEffect, useRef } from 'react'
 import { useTerminalDimensions } from '@opentui/react'
 import { LiveTail, MAX_TAIL_ROWS } from './LiveTail.js'
 import { ActiveHistoryPanel } from './ActiveHistoryPanel.js'
+import { DetailModal } from './DetailModal.js'
+import { HintLine } from './HintLine.js'
 import { classifyEvent } from '../render/streaming.js'
 import { createScrollbackEmitter, detectMultiplexer, type ScrollbackEmitter } from '../render/scrollback.js'
 import type { AgentEvent, HistoryRow } from '../render/types.js'
@@ -75,6 +77,10 @@ export function ChatView({
   active,
   history,
   selectedId,
+  focus = 'composer',
+  panelFocus = 'active',
+  modalSubagentId = null,
+  modalScroll = 0,
   _emitter: injectedEmitter,
 }: ChatViewProps): React.ReactNode {
   const { height } = useTerminalDimensions()
@@ -126,10 +132,24 @@ export function ChatView({
   committedCount.current = events.length
 
   const inlineEvents = events.filter((e) => classifyEvent(e) === 'tail')
+  const isModal = focus === 'modal' && modalSubagentId !== null && modalSubagentId !== undefined
+
   return (
     <box flexDirection="column">
-      <LiveTail events={inlineEvents} subagentId={subagentId} />
-      <ActiveHistoryPanel active={active} history={history} selectedId={selectedId} />
+      {isModal ? (
+        <DetailModal subagentId={modalSubagentId!} scrollOffset={modalScroll ?? 0} />
+      ) : (
+        <>
+          <LiveTail events={inlineEvents} subagentId={subagentId} />
+          <ActiveHistoryPanel
+            active={active}
+            history={history}
+            selectedId={selectedId}
+            panelFocus={focus === 'panel' ? (panelFocus ?? 'active') : null}
+          />
+        </>
+      )}
+      <HintLine focus={focus ?? 'composer'} panelFocus={panelFocus ?? 'active'} />
     </box>
   )
 }
