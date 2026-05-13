@@ -3,6 +3,23 @@
 All notable changes to this project will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — 2026-05-13 (Chat panels)
+
+### Added
+- **Chat-mode ACTIVE + HISTORY panels** below LiveTail.
+  - ACTIVE shows running subagents (same source as Cockpit table, condensed).
+  - HISTORY shows last 20 finished JSONL files on disk (done/error/cancelled/unknown).
+  - Ctrl-N / Ctrl-P navigates across both panels; selected row drives LiveTail drill-down.
+  - Selection tracked by subagentId (stable across row churn — if a row transitions active→history, selection follows).
+- **`listHistorySubagents()`** pure module (read disk, sort by mtime, derive phase from events).
+- **`useHistory()`** hook (mirrors useSubagents pattern at 5s tick).
+- **Statusline `· N history` segment** when history is non-empty and terminal width ≥ 80 cols.
+
+### Notes
+- ScrollbackEmitter viewport bumped to 26 rows (was 12). On terminals < 30 rows, scrollback region shrinks; cnkcli still works fully.
+- Cockpit mode unchanged — ACTIVE+HISTORY is Chat-mode only.
+- Out of scope (separate spec): color/theming, banner, message identification, slash autocomplete, markdown rendering, streaming agent reply.
+
 ## Unreleased
 
 ### Added

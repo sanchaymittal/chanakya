@@ -69,4 +69,36 @@ describe('Statusline (opentui)', () => {
     await renderOnce()
     expect(captureCharFrame()).toContain('[cockpit]')
   })
+
+  it('renders · N history when historyCount > 0 and width permits', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <Statusline
+        rows={[]}
+        selected={null}
+        daemonOk={true}
+        activeAgent="claude-code"
+        mode="chat"
+        historyCount={7}
+      />,
+      { width: 120, height: 3 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).toContain('7 history')
+  })
+
+  it('drops · N history segment on narrow terminals', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <Statusline
+        rows={[]}
+        selected={null}
+        daemonOk={true}
+        activeAgent="claude-code"
+        mode="chat"
+        historyCount={7}
+      />,
+      { width: 60, height: 3 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).not.toContain('7 history')
+  })
 })

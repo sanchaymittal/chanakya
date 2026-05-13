@@ -1,4 +1,5 @@
 import React from 'react'
+import { useTerminalDimensions } from '@opentui/react'
 import type { SubRow } from '../hooks/useSubagents.js'
 import type { Mode } from '../state/mode.js'
 import { humanizeSeconds } from '../render/time.js'
@@ -11,6 +12,7 @@ export interface StatuslineProps {
   daemonOk: boolean
   activeAgent: string | null
   mode: Mode
+  historyCount?: number
 }
 
 export function Statusline({
@@ -19,12 +21,23 @@ export function Statusline({
   daemonOk,
   activeAgent,
   mode,
+  historyCount = 0,
 }: StatuslineProps): React.ReactNode {
+  const { width } = useTerminalDimensions()
   const totalWall = rows.reduce((sum, r) => sum + r.wallSec, 0)
   const daemonGlyph = daemonOk ? 'daemon✓' : 'daemon✗'
   const activeLabel = activeAgent ?? '(none)'
 
-  const aggregate = `cnk · ${rows.length} active · Σ ${humanizeSeconds(totalWall)} wall · ${daemonGlyph} · [${mode}] · active=${activeLabel}`
+  const parts: string[] = []
+  parts.push(`cnk · ${rows.length} active`)
+  if (historyCount > 0 && width >= 80) {
+    parts.push(`${historyCount} history`)
+  }
+  parts.push(`Σ ${humanizeSeconds(totalWall)} wall`)
+  parts.push(daemonGlyph)
+  parts.push(`[${mode}]`)
+  parts.push(`active=${activeLabel}`)
+  const aggregate = parts.join(' · ')
 
   return (
     <box flexDirection="column">

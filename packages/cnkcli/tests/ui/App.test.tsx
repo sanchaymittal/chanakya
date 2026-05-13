@@ -12,6 +12,9 @@ vi.mock('../../src/hooks/useSubagents.js', () => ({
 vi.mock('../../src/hooks/useTail.js', () => ({
   useTail: () => [],
 }))
+vi.mock('../../src/hooks/useHistory.js', () => ({
+  useHistory: () => [],
+}))
 vi.mock('../../src/state/active-agent.js', () => ({
   readActiveAgent: () => null,
   writeActiveAgent: vi.fn(),

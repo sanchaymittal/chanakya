@@ -1,18 +1,24 @@
 import React, { useEffect, useRef } from 'react'
 import { useTerminalDimensions } from '@opentui/react'
 import { LiveTail, MAX_TAIL_ROWS } from './LiveTail.js'
+import { ActiveHistoryPanel } from './ActiveHistoryPanel.js'
 import { classifyEvent } from '../render/streaming.js'
 import { createScrollbackEmitter, detectMultiplexer, type ScrollbackEmitter } from '../render/scrollback.js'
-import type { AgentEvent } from '../render/types.js'
+import type { AgentEvent, HistoryRow } from '../render/types.js'
+import type { SubRow } from '../hooks/useSubagents.js'
 
 export interface ChatViewProps {
   events: AgentEvent[]
   subagentId: string | null
+  active: SubRow[]
+  history: HistoryRow[]
+  selectedId: string | null
   /** @internal test-only: inject a pre-built emitter instead of creating one */
   _emitter?: ScrollbackEmitter
 }
 
-const VIEWPORT_HEIGHT = MAX_TAIL_ROWS + 2 // LiveTail max (10) + Statusline (1) + Composer (1) = 12
+const MAX_PANEL_ROWS = 14  // ActiveHistoryPanel worst case: 2 headers + 5+5 visible + 2 empty-state
+const VIEWPORT_HEIGHT = MAX_TAIL_ROWS + MAX_PANEL_ROWS + 2  // LiveTail + panel + Statusline + Composer
 
 function isTestEnv(): boolean {
   // Avoid ANSI escape emission during vitest runs; tests assert on the
@@ -57,7 +63,14 @@ function summarizeForScrollback(e: AgentEvent): string {
   }
 }
 
-export function ChatView({ events, subagentId, _emitter: injectedEmitter }: ChatViewProps): React.ReactNode {
+export function ChatView({
+  events,
+  subagentId,
+  active,
+  history,
+  selectedId,
+  _emitter: injectedEmitter,
+}: ChatViewProps): React.ReactNode {
   const { height } = useTerminalDimensions()
   const emitter = useRef<ScrollbackEmitter | null>(injectedEmitter ?? null)
   const committedCount = useRef<number>(0)
@@ -107,5 +120,10 @@ export function ChatView({ events, subagentId, _emitter: injectedEmitter }: Chat
   committedCount.current = events.length
 
   const inlineEvents = events.filter((e) => classifyEvent(e) === 'tail')
-  return <LiveTail events={inlineEvents} subagentId={subagentId} />
+  return (
+    <box flexDirection="column">
+      <LiveTail events={inlineEvents} subagentId={subagentId} />
+      <ActiveHistoryPanel active={active} history={history} selectedId={selectedId} />
+    </box>
+  )
 }
