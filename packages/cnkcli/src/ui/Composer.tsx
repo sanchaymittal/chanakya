@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { useKeyboard } from '@opentui/react'
+import { theme } from './theme.js'
 
 export interface ComposerProps {
   activeAgent: string | null
@@ -82,10 +83,12 @@ export function Composer({
   })
 
   const agentLabel = activeAgent ?? '(none)'
+  const cursor = disabled ? '' : '█'
+  const textColor = disabled ? theme.dim : theme.fg
   return (
     <box flexDirection="column">
-      <text>
-        [{agentLabel}]{' '}{'>'} {buf}█
+      <text color={textColor}>
+        [{agentLabel}]{' '}{'>'} {buf}{cursor}
       </text>
     </box>
   )

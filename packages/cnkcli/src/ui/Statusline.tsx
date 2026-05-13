@@ -3,6 +3,7 @@ import { useTerminalDimensions } from '@opentui/react'
 import type { SubRow } from '../hooks/useSubagents.js'
 import type { Mode } from '../state/mode.js'
 import { humanizeSeconds } from '../render/time.js'
+import { theme } from './theme.js'
 
 const PHASE_GLYPH = { init: '⏳', tool: '⚙', thinking: '💭' } as const
 
@@ -28,20 +29,18 @@ export function Statusline({
   const daemonGlyph = daemonOk ? 'daemon✓' : 'daemon✗'
   const activeLabel = activeAgent ?? '(none)'
 
-  const parts: string[] = []
-  parts.push(`cnk · ${rows.length} active`)
-  if (historyCount > 0 && width >= 80) {
-    parts.push(`${historyCount} history`)
-  }
-  parts.push(`Σ ${humanizeSeconds(totalWall)} wall`)
-  parts.push(daemonGlyph)
-  parts.push(`[${mode}]`)
-  parts.push(`active=${activeLabel}`)
-  const aggregate = parts.join(' · ')
-
   return (
     <box flexDirection="column">
-      <text>{aggregate}</text>
+      <box flexDirection="row" width={width}>
+        <text color={theme.fg}>{`cnk · ${rows.length} active`}</text>
+        {historyCount > 0 && width >= 80 ? (
+          <text color={theme.dim}>{` · ${historyCount} history`}</text>
+        ) : null}
+        <text color={theme.dim}>{` · Σ ${humanizeSeconds(totalWall)} wall`}</text>
+        <text color={daemonOk ? theme.ok : theme.err}>{` · ${daemonGlyph}`}</text>
+        <text color={theme.accent}>{` · [${mode}]`}</text>
+        <text color={theme.fg}>{` · active=${activeLabel}`}</text>
+      </box>
       {selected ? (
         <text>
           {selected.subagentId.slice(0, 4)} · {selected.adapter} ·{' '}
