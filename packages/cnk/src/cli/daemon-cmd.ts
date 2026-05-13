@@ -15,7 +15,9 @@ export async function runDaemonCli(argv: string[]): Promise<number> {
     const handle = await startDaemon({ socketPath: sockPath() })
     await reAttachSubagents({ sealCrashed: async (id) => fs.appendFileSync(logPath(), `seal ${id}\n`) })
     // Important #6.6 — graceful shutdown: drain in-flight RPCs before close,
-    // SIGKILL escalation if drain exceeds 30s.
+    // SIGKILL escalation if drain exceeds 30s. Also unlinks cnkd.json so
+    // client spawn.ts doesn't trust a stale registry on next launch.
+    const { unlinkCnkdJson } = await import('../daemon/cnkd-json.js')
     const shutdown = (): void => {
       void (async (): Promise<void> => {
         await drainAndExit({
@@ -24,6 +26,7 @@ export async function runDaemonCli(argv: string[]): Promise<number> {
           onTimeout: () => fs.appendFileSync(logPath(), `drain timeout after ${DRAIN_TIMEOUT_MS}ms; forcing close\n`),
         })
         await handle.close()
+        unlinkCnkdJson()
         process.exit(0)
       })()
     }

@@ -2,7 +2,7 @@ import lockfile from 'proper-lockfile'
 import fs from 'node:fs'
 import net from 'node:net'
 import { lockPath, sockPath, ensureStateDir } from './paths.js'
-import { readCnkdJson, isVersionMatch } from '../daemon/cnkd-json.js'
+import { readCnkdJson, isVersionMatch, unlinkCnkdJson } from '../daemon/cnkd-json.js'
 
 export interface EnsureOptions {
   spawnFn: () => Promise<void>
@@ -59,10 +59,28 @@ export async function ensureDaemonRunning(opts: EnsureOptions): Promise<void> {
           while (Date.now() - start < 30_000 && isAlive(rec.pid)) await new Promise((r) => setTimeout(r, 50))
           if (isAlive(rec.pid)) try { process.kill(rec.pid, 'SIGKILL') } catch { /* ignore */ }
         }
+        // HEAL STALE REGISTRY (per 2026-05-14 incident): when cnkd.json points
+        // at a dead pid OR sock is unconnectable, the persisted state is lying
+        // about a running daemon. Unlink both so the new daemon's listen()
+        // doesn't hit EADDRINUSE on the stale sock and the new writeCnkdJson()
+        // overwrites cleanly. Idempotent — both unlinks tolerate ENOENT.
+        if (rec && !isAlive(rec.pid)) {
+          unlinkCnkdJson()
+          try { fs.unlinkSync(sockPath()) } catch { /* already gone */ }
+        }
         await opts.spawnFn()
         if (!opts.isSocketConnectable) {
-          const ready = await waitForReady(opts.readyTimeoutMs ?? 5000, opts.expectedVersion, isAlive)
-          if (!ready) throw new Error('cnk daemon failed to become ready within timeout')
+          // 10s timeout: 5s was tight when daemon cold-starts under busy macOS
+          // (Bun spawn + Node startup + DB open). 10s gives headroom without
+          // making real-failure cases drag.
+          const ready = await waitForReady(opts.readyTimeoutMs ?? 10_000, opts.expectedVersion, isAlive)
+          if (!ready) {
+            const lastRec = readCnkdJson()
+            const diag = lastRec
+              ? `pid=${lastRec.pid} alive=${isAlive(lastRec.pid)} sock=${fs.existsSync(sockPath())}`
+              : 'no cnkd.json after spawn'
+            throw new Error(`cnk daemon failed to become ready within timeout (${diag})`)
+          }
         }
       } finally { await release() }
     } finally { inflight = null }
