@@ -20,6 +20,10 @@ vi.mock('../../src/state/history.js', () => ({
   readHistory: () => [],
   appendHistory: vi.fn(),
 }))
+vi.mock('../../src/state/mode.js', () => ({
+  readMode: () => 'chat',
+  writeMode: vi.fn(),
+}))
 
 function fakeDaemon(): DaemonClient {
   return {
@@ -143,5 +147,27 @@ describe('App composition (opentui)', () => {
     // /quit calls daemon.close() asynchronously — allow microtask flush
     await new Promise((r) => setTimeout(r, 20))
     expect(daemon.close).toHaveBeenCalled()
+  })
+
+  it('Ctrl-2 switches to cockpit, Ctrl-1 returns to chat', async () => {
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 24 },
+    )
+    await renderOnce()
+    // Default mode = chat — statusline shows [chat]
+    expect(captureCharFrame()).toContain('[chat]')
+
+    await act(async () => {
+      await mockInput.pressKey('2', { ctrl: true })
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('[cockpit]')
+
+    await act(async () => {
+      await mockInput.pressKey('1', { ctrl: true })
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('[chat]')
   })
 })

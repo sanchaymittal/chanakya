@@ -11,6 +11,7 @@ import { useSubagents } from '../hooks/useSubagents.js'
 import { useTail } from '../hooks/useTail.js'
 import { readActiveAgent, writeActiveAgent } from '../state/active-agent.js'
 import { readHistory, appendHistory } from '../state/history.js'
+import { readMode, writeMode, type Mode } from '../state/mode.js'
 import { parseSlash } from '../slash/parser.js'
 import { runHandler, type HandlerContext } from '../slash/handlers.js'
 import type { AdapterName } from '../daemon/adapters.js'
@@ -42,9 +43,15 @@ export function App({ daemon }: AppProps): React.ReactNode {
   const [history, setHistory] = useState<string[]>(readHistory)
   const [log, setLog] = useState<string[]>([])
   const [modal, setModal] = useState<Modal>(null)
+  const [mode, setMode] = useState<Mode>(readMode)
 
   const selected = rows[selectedIdx] ?? null
   const tail = useTail(selected?.subagentId ?? null)
+
+  const switchMode = (m: Mode): void => {
+    setMode(m)
+    writeMode(m)
+  }
 
   // useKeyboard is broadcast in @opentui/react (same EventEmitter pattern as
   // Ink useInput): every active handler fires on every keypress. Composer also
@@ -61,6 +68,15 @@ export function App({ daemon }: AppProps): React.ReactNode {
       return
     }
     if (modal === 'agent-picker') return // AgentPicker handles its own input
+    // Ctrl-1 / Ctrl-2 → mode switch (before Tab so they fire first).
+    if (key.ctrl && key.sequence === '1') {
+      switchMode('chat')
+      return
+    }
+    if (key.ctrl && key.sequence === '2') {
+      switchMode('cockpit')
+      return
+    }
     if (key.name === 'tab') {
       setModal('agent-picker')
       return
