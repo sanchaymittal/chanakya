@@ -75,12 +75,14 @@ are independent npm workspaces; pick whichever suits your terminal.
   bottom of the CC chrome (e.g. `⏺ 3 cnk · claude-code 12s ⚙ · codex 8s 💭`).
   Read-only; no daemon RPC. CC-only in v1 — Codex, Gemini, OpenCode have
   no shipped command-backed statusline primitive yet.
-- **`packages/cnkcli/`** — interactive Ink TUI; `k9s`-for-cnk. Persistent
-  shell with sidebar of active subagents (cross-session aggregator),
-  tail pane for the selected subagent, 2-row statusline, and a prompt
-  with slash commands (`/codingagent`, `/dispatch`, `/cancel`, `/help`,
-  `/quit`). Read+write client of the daemon; auto-spawns it on launch.
-  Provider-agnostic — works regardless of which harness you started in.
+- **`packages/cnkcli/`** — interactive OpenTUI TUI; `k9s`-for-cnk. Persistent
+  shell with bottom-anchored composer, bounded inline LiveTail of the
+  selected subagent's events, 2-row statusline, modal AgentPicker (Tab
+  to open), and slash commands (`/codingagent`, `/dispatch`, `/cancel`,
+  `/help`, `/quit`). Read+write client of the daemon; auto-spawns it on
+  launch. Provider-agnostic — works regardless of which harness you
+  started in. **Requires Bun ≥1.3.0** (`@opentui/core` ships native Zig
+  bindings via FFI; install with `curl -fsSL https://bun.sh/install | bash`).
   See [`packages/cnkcli/README.md`](./packages/cnkcli/README.md).
 
 Install either via `npm link` from the package directory after
@@ -122,7 +124,7 @@ packages/
   cnk/             — current product: daemon + CLI + MCP shim + adapters
   notify/          — kind=exec subscriber transport helper (cnk-notify CLI)
   cnk-statusline/  — single-line CC statusline integration (read-only)
-  cnkcli/          — interactive Ink TUI (k9s-for-cnk)
+  cnkcli/          — interactive OpenTUI TUI (k9s-for-cnk, Bun runtime)
 docs/              — cnk-related specs + design docs (under docs/superpowers/)
 skills/            — utility skills (caveman/, cavecrew/, compress/)
 ```

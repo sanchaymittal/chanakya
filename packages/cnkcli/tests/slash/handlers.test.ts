@@ -55,4 +55,19 @@ describe('runHandler', () => {
     await runHandler({ name: 'wat', args: [] }, c)
     expect(c.log).toHaveBeenCalledWith(expect.stringMatching(/unknown.*wat/i))
   })
+
+  it('/cancel. calls ctx.cancelSelected when present', async () => {
+    const cancelSelected = vi.fn().mockResolvedValue(undefined)
+    const c = ctx({ cancelSelected })
+    await runHandler({ name: 'cancel', args: ['.'] }, c)
+    expect(cancelSelected).toHaveBeenCalled()
+    expect(c.cancel).not.toHaveBeenCalled()
+  })
+
+  it('/cancel. logs "no selection to cancel" when cancelSelected absent', async () => {
+    const c = ctx()
+    await runHandler({ name: 'cancel', args: ['.'] }, c)
+    expect(c.log).toHaveBeenCalledWith(expect.stringContaining('no selection'))
+    expect(c.cancel).not.toHaveBeenCalled()
+  })
 })

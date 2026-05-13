@@ -1,26 +1,30 @@
 import React, { useState } from 'react'
-import { Box, Text, useApp, useInput } from 'ink'
+import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { Sidebar } from './Sidebar.js'
-import { TailPane } from './TailPane.js'
+import { Composer } from './Composer.js'
+import { ChatView } from './ChatView.js'
+import { CockpitView } from './CockpitView.js'
 import { Statusline } from './Statusline.js'
-import { Prompt } from './Prompt.js'
+import { AgentPicker } from './AgentPicker.js'
 import { useSubagents } from '../hooks/useSubagents.js'
 import { useTail } from '../hooks/useTail.js'
 import { readActiveAgent, writeActiveAgent } from '../state/active-agent.js'
 import { readHistory, appendHistory } from '../state/history.js'
+import { readMode, writeMode, type Mode } from '../state/mode.js'
 import { parseSlash } from '../slash/parser.js'
 import { runHandler, type HandlerContext } from '../slash/handlers.js'
 import type { AdapterName } from '../daemon/adapters.js'
 import type { DaemonClient, NotifyTarget } from '../daemon/client.js'
 
-/** Daemon's trust boundary rejects dispatch w/o `notify[]` (zero-token-burn
- * architecture). cnkcli watches JSONL directly via fs.watch so doesn't need
- * the notify file's contents — this default exists purely to satisfy the
- * RPC contract. Path is unique per dispatch (UUID) and lives in $TMPDIR; OS
- * cleans it up. PR #411 follow-up fix. */
+/**
+ * Daemon's trust boundary rejects dispatch w/o notify[] (zero-token-burn).
+ * cnkcli watches JSONL directly via fs.watch so doesn't need the notify
+ * file's contents — this default exists purely to satisfy the RPC
+ * contract. Path is unique per dispatch (UUID) and lives in $TMPDIR; OS
+ * cleans it up.
+ */
 function defaultNotify(): NotifyTarget[] {
   return [{ kind: 'file', path: path.join(tmpdir(), `cnkcli-notify-${randomUUID()}.json`) }]
 }
@@ -29,39 +33,62 @@ export interface AppProps {
   daemon: DaemonClient
 }
 
-export function App({ daemon }: AppProps): React.ReactElement {
-  const { exit } = useApp()
+type Modal = null | 'agent-picker' | 'help'
+
+export function App({ daemon }: AppProps): React.ReactNode {
+  const renderer = useRenderer()
+  const { width, height } = useTerminalDimensions()
   const rows = useSubagents()
   const [selectedIdx, setSelectedIdx] = useState(0)
   const [activeAgent, setActiveAgent] = useState<AdapterName | null>(readActiveAgent)
   const [history, setHistory] = useState<string[]>(readHistory)
   const [log, setLog] = useState<string[]>([])
-  const [helpOpen, setHelpOpen] = useState(false)
-  // Focus state gates dual useInput handlers (App vs Prompt). Default to text-entry
-  // so j/k/↑/↓/Ctrl-X don't fight with typing. Tab toggles. Fixes PR #411 B1.
-  const [focus, setFocus] = useState<'prompt' | 'sidebar'>('prompt')
+  const [modal, setModal] = useState<Modal>(null)
+  const [mode, setMode] = useState<Mode>(readMode)
 
   const selected = rows[selectedIdx] ?? null
   const tail = useTail(selected?.subagentId ?? null)
 
-  useInput((input, key) => {
-    if (helpOpen) {
-      if (key.escape || input === 'q') setHelpOpen(false)
+  const switchMode = (m: Mode): void => {
+    setMode(m)
+    writeMode(m)
+  }
+
+  // useKeyboard is broadcast in @opentui/react (same EventEmitter pattern as
+  // Ink useInput): every active handler fires on every keypress. Composer also
+  // registers useKeyboard and consumes ↑/↓ for history cycling. To avoid
+  // double-dispatch we DO NOT handle ↑/↓ here — sidebar selection uses
+  // Ctrl-N / Ctrl-P (codex precedent) which Composer ignores. PR #420
+  // review caught this regression; see feedback_useKeyboard_broadcast in
+  // memory + PR #411 for the Ink-era version of the same fix.
+  useKeyboard((key) => {
+    if (modal === 'help') {
+      if (key.name === 'escape' || key.sequence === 'q') {
+        setModal(null)
+      }
       return
     }
-    if (key.tab) {
-      setFocus(focus === 'prompt' ? 'sidebar' : 'prompt')
+    if (modal === 'agent-picker') return // AgentPicker handles its own input
+    // Alt-1 / Alt-2 → mode switch (before Tab so they fire first).
+    if (key.meta && key.name === '1') {
+      switchMode('chat')
       return
     }
-    if (focus !== 'sidebar') return
-    if (key.upArrow && rows.length > 0) setSelectedIdx(Math.max(0, selectedIdx - 1))
-    if (key.downArrow && rows.length > 0) setSelectedIdx(Math.min(rows.length - 1, selectedIdx + 1))
-    if (input === 'j' && rows.length > 0) setSelectedIdx(Math.min(rows.length - 1, selectedIdx + 1))
-    if (input === 'k' && rows.length > 0) setSelectedIdx(Math.max(0, selectedIdx - 1))
-    if (key.ctrl && input === 'x' && selected) {
-      void daemon.cancel(selected.subagentId).catch((e) =>
-        setLog((prev) => [...prev.slice(-19), `cancel error: ${(e as Error).message}`]),
-      )
+    if (key.meta && key.name === '2') {
+      switchMode('cockpit')
+      return
+    }
+    if (key.name === 'tab') {
+      setModal('agent-picker')
+      return
+    }
+    // Ctrl-N / Ctrl-P → next / prev subagent (no overlap with Composer keys).
+    if (key.ctrl && key.sequence === 'n' && rows.length > 0) {
+      setSelectedIdx((i) => Math.min(rows.length - 1, i + 1))
+      return
+    }
+    if (key.ctrl && key.sequence === 'p' && rows.length > 0) {
+      setSelectedIdx((i) => Math.max(0, i - 1))
     }
   })
 
@@ -73,9 +100,22 @@ export function App({ daemon }: AppProps): React.ReactElement {
     dispatch: async (agent, intent) =>
       daemon.dispatch({ agent, intent, cwd: process.cwd(), notify: defaultNotify() }),
     cancel: async (id) => daemon.cancel(id),
-    quit: () => exit(),
-    showHelp: () => setHelpOpen(true),
+    quit: () => {
+      void daemon.close().finally(() => renderer.destroy?.())
+    },
+    showHelp: () => setModal('help'),
     log: (msg) => setLog((prev) => [...prev.slice(-19), msg]),
+    cancelSelected: async () => {
+      if (selected) {
+        const r = await daemon.cancel(selected.subagentId)
+        setLog((prev) => [
+          ...prev.slice(-19),
+          r.ok ? `cancelled ${selected.subagentId}` : `cancel failed: ${selected.subagentId}`,
+        ])
+      } else {
+        setLog((prev) => [...prev.slice(-19), 'no selection to cancel'])
+      }
+    },
   }
 
   const onSubmit = async (text: string): Promise<void> => {
@@ -87,7 +127,7 @@ export function App({ daemon }: AppProps): React.ReactElement {
       return
     }
     if (!activeAgent) {
-      ctx.log('no active agent. /codingagent <name> first.')
+      ctx.log('no active agent. Tab to pick one.')
       return
     }
     try {
@@ -103,56 +143,60 @@ export function App({ daemon }: AppProps): React.ReactElement {
     }
   }
 
-  if (helpOpen) {
-    const helpLines = [
-      'cnkcli — keybinds',
-      '  Tab            switch focus prompt ↔ sidebar',
-      '  j/k or ↑/↓     navigate sidebar (sidebar focus)',
-      '  Ctrl-X         cancel selected subagent (sidebar focus)',
-      '  Enter          submit prompt',
-      '  Alt+Enter / Ctrl-J  newline',
-      '  ↑/↓ in prompt  cycle history (prompt focus)',
-      '  Ctrl-C         clear prompt; on empty, quit',
-      '  q              quit (when prompt empty)',
-      '',
-      'slash commands: /codingagent /dispatch /cancel /help /quit',
-      '',
-      'press q or Esc to close',
-    ]
-    return (
-      <Box flexDirection="column" borderStyle="round">
-        {helpLines.map((l, i) => (
-          <Text key={i}>{l}</Text>
-        ))}
-      </Box>
-    )
-  }
-
   return (
-    <Box flexDirection="column">
-      <Box flexDirection="row" flexGrow={1}>
-        <Sidebar rows={rows} selectedId={selected?.subagentId ?? null} />
-        <TailPane events={tail} subagentId={selected?.subagentId ?? null} />
-      </Box>
-      <Statusline rows={rows} selected={selected} daemonOk={true} activeAgent={activeAgent} />
-      {focus === 'sidebar' ? (
-        <Text dimColor>[sidebar focused — Tab to type]</Text>
+    <box flexDirection="column" justifyContent="flex-end" width={width} height={height}>
+      {mode === 'chat' ? (
+        <ChatView events={tail} subagentId={selected?.subagentId ?? null} />
+      ) : (
+        <CockpitView rows={rows} selectedIdx={selectedIdx} events={tail} />
+      )}
+      {log.length > 0 ? (
+        <box flexDirection="column">
+          {log.slice(-3).map((l, i) => (
+            <text key={i}>{l}</text>
+          ))}
+        </box>
       ) : null}
-      <Prompt
+      <Statusline
+        rows={rows}
+        selected={selected}
+        daemonOk={true}
+        activeAgent={activeAgent}
+        mode={mode}
+      />
+      <Composer
         activeAgent={activeAgent}
         onSubmit={onSubmit}
         history={history}
-        disabled={focus !== 'prompt'}
+        disabled={modal !== null}
       />
-      {log.length > 0 ? (
-        <Box flexDirection="column">
-          {log.slice(-3).map((l, i) => (
-            <Text key={i} dimColor>
-              {l}
-            </Text>
-          ))}
-        </Box>
+      {modal === 'agent-picker' ? (
+        <AgentPicker
+          selected={activeAgent}
+          onSelect={(name) => {
+            ctx.setActiveAgent(name)
+            setModal(null)
+          }}
+          onCancel={() => setModal(null)}
+        />
       ) : null}
-    </Box>
+      {modal === 'help' ? (
+        <box flexDirection="column" padding={1}>
+          <text>cnkcli — keybinds</text>
+          <text>  Tab            open AgentPicker</text>
+          <text>  Esc            close AgentPicker (or this modal)</text>
+          <text>  Alt-1 / Alt-2  switch mode (chat / cockpit)</text>
+          <text>  Ctrl-N / Ctrl-P  next / prev active subagent</text>
+          <text>  Enter          submit composer</text>
+          <text>  Alt+Enter      newline in composer</text>
+          <text>  ↑/↓ in prompt  cycle history</text>
+          <text>  j/k            navigate in AgentPicker</text>
+          <text> </text>
+          <text>slash commands: /codingagent  /dispatch  /cancel  /help  /quit</text>
+          <text> </text>
+          <text>press q or Esc to close</text>
+        </box>
+      ) : null}
+    </box>
   )
 }

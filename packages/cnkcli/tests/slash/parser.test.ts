@@ -31,4 +31,16 @@ describe('parseSlash', () => {
       args: ['codex', 'unfinished intent'],
     })
   })
+
+  it('parses "/cancel." as cancel with selected-row sentinel', () => {
+    expect(parseSlash('/cancel.')).toEqual({ name: 'cancel', args: ['.'] })
+  })
+
+  it('parses "/cancel. " (trailing space) as cancel with sentinel', () => {
+    expect(parseSlash('/cancel. ')).toEqual({ name: 'cancel', args: ['.'] })
+  })
+
+  it('existing "/cancel <uuid>" is unaffected by dot-sugar logic', () => {
+    expect(parseSlash('/cancel sub-abc-123')).toEqual({ name: 'cancel', args: ['sub-abc-123'] })
+  })
 })

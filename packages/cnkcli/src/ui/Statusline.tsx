@@ -1,7 +1,6 @@
 import React from 'react'
-import { Box, Text } from 'ink'
 import type { SubRow } from '../hooks/useSubagents.js'
-import type { AdapterName } from '../daemon/adapters.js'
+import type { Mode } from '../state/mode.js'
 import { humanizeSeconds } from '../render/time.js'
 
 const PHASE_GLYPH = { init: '⏳', tool: '⚙', thinking: '💭' } as const
@@ -10,26 +9,32 @@ export interface StatuslineProps {
   rows: SubRow[]
   selected: SubRow | null
   daemonOk: boolean
-  activeAgent: AdapterName | null
+  activeAgent: string | null
+  mode: Mode
 }
 
-export function Statusline({ rows, selected, daemonOk, activeAgent }: StatuslineProps): React.ReactElement {
-  if (!daemonOk) {
-    return (
-      <Box>
-        <Text color="red">daemon DOWN — reconnecting…</Text>
-      </Box>
-    )
-  }
-  const totalWall = rows.reduce((acc, r) => acc + r.wallSec, 0)
-  const aggregate = `cnk · ${rows.length} active · Σ ${humanizeSeconds(totalWall)} wall · daemon✓ · active=${activeAgent ?? '(none)'}`
-  const detail = selected
-    ? `${selected.subagentId.slice(0, 4)} · ${selected.adapter} · ${PHASE_GLYPH[selected.phase]} · ${humanizeSeconds(selected.wallSec)}`
-    : ''
+export function Statusline({
+  rows,
+  selected,
+  daemonOk,
+  activeAgent,
+  mode,
+}: StatuslineProps): React.ReactNode {
+  const totalWall = rows.reduce((sum, r) => sum + r.wallSec, 0)
+  const daemonGlyph = daemonOk ? 'daemon✓' : 'daemon✗'
+  const activeLabel = activeAgent ?? '(none)'
+
+  const aggregate = `cnk · ${rows.length} active · Σ ${humanizeSeconds(totalWall)} wall · ${daemonGlyph} · [${mode}] · active=${activeLabel}`
+
   return (
-    <Box flexDirection="column">
-      <Text>{aggregate}</Text>
-      {detail ? <Text dimColor>{detail}</Text> : null}
-    </Box>
+    <box flexDirection="column">
+      <text>{aggregate}</text>
+      {selected ? (
+        <text>
+          {selected.subagentId.slice(0, 4)} · {selected.adapter} ·{' '}
+          {PHASE_GLYPH[selected.phase]} · {humanizeSeconds(selected.wallSec)}
+        </text>
+      ) : null}
+    </box>
   )
 }

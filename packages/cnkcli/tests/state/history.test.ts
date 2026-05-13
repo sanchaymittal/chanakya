@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { readHistory, appendHistory, HISTORY_CAP } from '../../src/state/history.js'
@@ -27,7 +27,14 @@ describe('prompt history', () => {
   })
 
   it(`caps at ${500}`, () => {
-    for (let i = 0; i < 600; i++) appendHistory(`line-${i}`)
+    // Pre-populate 599 entries directly to avoid 600 sequential I/O calls
+    // (each appendHistory reads+writes the file, making 600 calls very slow under
+    // parallel test-file execution). Write lines 0..598 in one shot, then call
+    // appendHistory('line-599') to exercise the cap-trim path.
+    const histPath = path.join(dir, 'cnkcli-history')
+    const lines599 = Array.from({ length: 599 }, (_, i) => `line-${i}`).join('\n') + '\n'
+    writeFileSync(histPath, lines599)
+    appendHistory('line-599')
     const all = readHistory()
     expect(all.length).toBe(HISTORY_CAP)
     expect(all[0]).toBe('line-100')

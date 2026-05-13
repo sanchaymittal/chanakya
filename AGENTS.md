@@ -13,13 +13,16 @@ repository. It supersedes the deleted `CLAUDE.md` and `GEMINI.md`.
 - `packages/cnk-statusline/` — `cnk-statusline` Node bin for Claude Code
   statusline integration. Read-only consumer of `~/.cnk/cnk.db` +
   `~/.cnk/subagents/<id>.jsonl`. No source coupling to `cnk`.
-- `packages/cnkcli/` — `cnkcli` Ink-based interactive TUI; k9s-for-cnk.
-  Persistent shell with sidebar of active subagents (cross-session
-  aggregator), tail pane, 2-row statusline, prompt with slash commands
-  (`/codingagent`, `/dispatch`, `/cancel`, `/help`, `/quit`). Read+write
-  client of the cnk daemon (UDS-RPC `dispatch` / `cancel`) plus
-  `fs.watch` on `~/.cnk/subagents/<id>.jsonl`. Auto-spawns daemon on
-  launch. Zero LLM tokens charged for the TUI itself.
+- `packages/cnkcli/` — `cnkcli` OpenTUI interactive TUI; k9s-for-cnk.
+  Bottom-anchored composer, bounded inline LiveTail of the selected
+  subagent's events, 2-row statusline, modal AgentPicker (Tab to open),
+  slash commands (`/codingagent`, `/dispatch`, `/cancel`, `/help`,
+  `/quit`). Read+write client of the cnk daemon (UDS-RPC `dispatch` /
+  `cancel`) plus `fs.watch` on `~/.cnk/subagents/<id>.jsonl`. Auto-spawns
+  daemon on launch. Zero LLM tokens charged for the TUI itself.
+  **Runtime: Bun ≥1.3.0** — `@opentui/core` ships native Zig bindings via
+  FFI which Node `--experimental-ffi` does not support in Node 24. cnk
+  daemon, cnk-notify, cnk-statusline stay on Node ≥20.
 
 All packages are `private: true` with `version: 0.0.0`. Nothing is
 published to npm. Versions are placeholders until a future release decision.
@@ -37,10 +40,14 @@ published to npm. Versions are placeholders until a future release decision.
   switch arm. Should compose existing daemon RPCs; cnkcli adds no new
   daemon capability (parity with the CLI/MCP shim).
 - New cnkcli UI component → `packages/cnkcli/src/ui/<Component>.tsx`
-  (Ink). If the component registers `useInput`, gate it via the
-  parent's `focus` state + a `disabled` prop early-return — App and
-  Prompt already do this; unconditional handlers cause keystroke
-  double-dispatch (Ink fires every active callback per keypress).
+  (OpenTUI + React; lowercase JSX `<box>` / `<text>`). If the component
+  registers `useKeyboard`, gate it via a `disabled` prop early-return OR
+  ensure its keybindings don't overlap with sibling components — App
+  and Composer both register `useKeyboard` and `useKeyboard` is broadcast
+  in `@opentui/react` (every active handler fires per keypress, same as
+  Ink's `useInput`). Pattern in App.tsx: ↑/↓ owned by Composer for
+  history cycle; sidebar subagent nav uses Ctrl-N / Ctrl-P (no overlap).
+  See PR #411 (Ink-era) + PR #420 review for the bug class and fix.
 - New transport for `cnk sub create --kind <kind>` → extend
   `packages/cnk/src/mcp-tools/subscribe.ts` validator + add a delivery path
 - Cross-cutting helper used by multiple packages → propose a new package
