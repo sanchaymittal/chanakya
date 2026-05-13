@@ -184,6 +184,54 @@ Modal overlays the entire box area BETWEEN top of terminal and Statusline. Statu
 
 `Esc` returns focus to Panel. Modal subagentId cleared.
 
+## 6a. Keybind hint footer
+
+Below the focused panel (and above Statusline), render a thin hint line tailored to current focus state:
+
+```
+focus='composer': (no hint — composer hint is the prompt itself + █ cursor)
+
+focus='panel' on ACTIVE:
+  ↑↓ nav · ←→ panel · Enter detail · Esc back to composer
+
+focus='panel' on HISTORY:
+  ↑↓ nav · ←→ panel · Enter detail · Esc back to composer
+
+focus='modal':
+  ↑↓ / j k scroll · g/G top/bottom · Esc close
+```
+
+Component: `src/ui/HintLine.tsx`. Receives `focus` + `panelFocus` props, renders single `<text color={theme.dim}>` line. Always one row tall. Position: directly above Statusline (so user sees it whenever non-composer focus is active).
+
+When `focus === 'composer'`, hint line collapses to empty (`return null`) — keeps composer area clean.
+
+## 6b. Window-opened visual for DetailModal
+
+Modal renders with explicit border to convey "window opened" affordance:
+
+```
+┌── subagent uuid-abc · claude-code ─────────────────────────┐
+│ intent: review pr 422                                       │
+│ cwd: ~/proj                                                 │
+│ started: 2026-05-13 14:23 (12s ago)                         │
+├─────────────────────────────────────────────────────────────┤
+│ subagent_started agent=claude-code cwd=~/proj               │
+│ tool_call ls (c1)                                           │
+│ tool_result (c1)                                            │
+│ thought: scanning README...                                 │
+│ message: "Found 3 files matching the pattern..."            │
+│ done: ok                                                    │
+│                                                             │
+│                                                             │
+└── ↑↓/jk scroll · g/G top/bottom · Esc close ────────────────┘
+```
+
+opentui-react `<box>` supports `border` style via `borderStyle="single"` (verified in earlier PR work — used in PR #411 era + present in opentui ANSI library). The border itself provides the "window opened" cue.
+
+Composer + Statusline remain visible BELOW the modal (modal occupies the rows above Statusline). User retains visual context of where they came from.
+
+**Inside the bottom border**, embed the Esc hint inline (codex-precedent: hint baked into border).
+
 ## 6. Color + formatting
 
 opentui-react `<text color={...}>` accepts color tokens. Use a small palette:
@@ -276,7 +324,8 @@ Now wallSec reflects actual run duration.
 
 | Path | Role |
 |---|---|
-| `src/ui/DetailModal.tsx` | Full-screen JSONL drill-down. Scrollable. j/k/g/G + Esc keys. |
+| `src/ui/DetailModal.tsx` | Full-screen JSONL drill-down w/ border (single-line box) + inline Esc hint. Scrollable. j/k/g/G + Esc keys. |
+| `src/ui/HintLine.tsx` | Single-row hint above Statusline. Renders focus-aware keybind hints. Returns null when focus='composer'. |
 | `src/render/intent.ts` | `readIntent` + cached `getIntent`. Reads first JSONL line. |
 | `src/ui/theme.ts` | Color tokens. NO_COLOR fallback. |
 | `src/render/phase.ts` adds `firstEventTs` | Reads first JSONL line wrapper ts. |
