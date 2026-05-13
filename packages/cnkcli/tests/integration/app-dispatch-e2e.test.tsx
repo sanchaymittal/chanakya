@@ -5,13 +5,14 @@ import React from 'react'
 import { App } from '../../src/ui/App.js'
 import type { DaemonClient } from '../../src/daemon/client.js'
 import type { SubRow } from '../../src/hooks/useSubagents.js'
-import type { AgentEvent } from '../../src/render/types.js'
+import type { AgentEvent, HistoryRow } from '../../src/render/types.js'
 
 // Module-level mock state — mutated between tests so Bug 2 repro can inject
 // populated rows + events without breaking the first (empty-state) test.
 let __mockRows: SubRow[] = []
 let __mockEvents: AgentEvent[] = []
 let __mockActiveAgent: string | null = null
+let __mockHistory: HistoryRow[] = []
 
 // Isolate from real ~/.cnk filesystem
 vi.mock('../../src/hooks/useSubagents.js', () => ({
@@ -19,6 +20,9 @@ vi.mock('../../src/hooks/useSubagents.js', () => ({
 }))
 vi.mock('../../src/hooks/useTail.js', () => ({
   useTail: () => __mockEvents,
+}))
+vi.mock('../../src/hooks/useHistory.js', () => ({
+  useHistory: () => __mockHistory,
 }))
 vi.mock('../../src/state/active-agent.js', () => ({
   readActiveAgent: () => __mockActiveAgent,
@@ -34,6 +38,7 @@ beforeEach(() => {
   __mockRows = []
   __mockEvents = []
   __mockActiveAgent = null
+  __mockHistory = []
 })
 
 function fakeDaemon(): DaemonClient {
@@ -130,5 +135,66 @@ describe('App e2e via opentui test renderer', () => {
     // No other content appears BELOW the Composer row (Bug 2: content pushed below bottom).
     const linesAfterComposer = lines.slice(composerLine + 1).filter((l) => l.trim().length > 0)
     expect(linesAfterComposer).toHaveLength(0)
+  })
+
+  it('selectedId persists when selected subagent moves active→history', { timeout: 15000 }, async () => {
+    const idA = '00000000-0000-4000-8000-aaaaaaaaaaaa'
+    // Initial state: one active subagent.
+    __mockRows = [{
+      subagentId: idA,
+      pid: 1234,
+      adapter: 'claude-code',
+      startedAt: Date.now() - 5000,
+      phase: 'thinking',
+      wallSec: 5,
+      ageSec: 1,
+    }] as never
+    __mockHistory = []
+    __mockActiveAgent = 'claude-code'
+
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 30 },
+    )
+    await renderOnce()
+
+    // Select the active row via Ctrl-N.
+    await act(async () => {
+      await mockInput.pressKey('n', { ctrl: true })
+    })
+    await renderOnce()
+    const frame1 = captureCharFrame()
+    expect(frame1).toContain('▸')  // selection marker visible
+
+    // Simulate subagent finishing: move from active to history.
+    __mockRows = []
+    __mockHistory = [{
+      subagentId: idA,
+      adapter: 'claude-code',
+      phase: 'done',
+      startedAt: Date.now() - 30_000,
+      lastEventTs: new Date(Date.now() - 1000).toISOString(),
+      wallSec: 29,
+    }] as never
+
+    // Force re-render so React picks up the new mocked values.
+    // Tab opens AgentPicker (modal state change), Esc closes it.
+    await act(async () => {
+      mockInput.pressTab()
+    })
+    await renderOnce()
+    await act(async () => {
+      await mockInput.pressEscape()
+      await new Promise((r) => setTimeout(r, 30))  // opentui Esc parser delay
+    })
+    await renderOnce()
+
+    // Selected id should still be idA, now marked in the history section.
+    const frame2 = captureCharFrame()
+    const lines = frame2.split('\n')
+    const historyHeaderIdx = lines.findIndex((l) => l.includes('HISTORY'))
+    const markerIdx = lines.findIndex((l) => l.includes('▸'))
+    expect(historyHeaderIdx).toBeGreaterThanOrEqual(0)
+    expect(markerIdx).toBeGreaterThan(historyHeaderIdx)
   })
 })
