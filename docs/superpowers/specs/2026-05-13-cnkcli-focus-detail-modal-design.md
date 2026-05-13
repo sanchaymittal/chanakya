@@ -99,28 +99,45 @@ useKeyboard((key) => {
 
 ## 4. Intent column
 
-### 4.1 Where intent lives in JSONL
+### 4.0 Daemon protocol change (cross-package — verified prerequisite)
 
-Per `packages/cnk/src/`, the daemon writes a `request` or first-line entry containing the user's intent. Need to verify exact shape.
+Verified 2026-05-13: cnk daemon emits `subagent_started` event in `packages/cnk/src/tools/dispatch.ts:180-185` BUT does NOT include `intent`. Sample real-world JSONL first line:
 
-```bash
-head -5 ~/.cnk/subagents/<uuid>.jsonl
+```json
+{"id":1,"ts":"2026-05-13T09:23:33.291Z","event":{"type":"subagent_started","agent":"claude-code","cwd":"/Users/sanchaymittal/github/chanakya"}}
 ```
 
-Expected first line (per JSONL contract): `{ "ts": "...", "event": { "type": "subagent_started", "agent": "claude-code", "cwd": "/path" } }` followed by a second line with intent OR intent embedded somewhere.
+Intent lives only in dispatch RPC input + adapter spawn args — never persisted. cnk.db `subagent_pids` schema (`packages/cnk/src/event-protocol/sqlite.ts:13-18`) has columns {subagent_id, pid, adapter, started_at} — no intent.
 
-**Spec implementation note:** during Task 1 of plan, verify the exact field. Likely options:
-- `intent` field on `subagent_started` event
-- `request` event with `intent`
-- separate `{event: {type: 'request', intent: '...'}}` line
+**Resolution (option a, picked by spec author after advisor flag):** add optional `intent` field to `subagent_started` event in cnk daemon. Two file changes:
 
-Add helper:
+1. `packages/cnk/src/subagent-store.ts:27` — extend type:
+   ```ts
+   | { type: 'subagent_started'; agent: string; model?: string; cwd: string; intent?: string }
+   ```
+
+2. `packages/cnk/src/tools/dispatch.ts:180-185` — include intent in emitted event:
+   ```ts
+   appendEvent(subagentId, {
+     type: 'subagent_started',
+     agent: input.agent,
+     model: input.model,
+     cwd: input.cwd ?? process.cwd(),
+     intent: input.intent,  // NEW
+   })
+   ```
+
+`intent` is optional on the type → backward-compatible. Existing JSONLs (without intent) continue to parse fine; new subagents persist intent on dispatch.
+
+cnkcli side then reads `event.intent` from first JSONL line. No history backfill — old subagents will show `'?'` in the intent column until they roll out of HISTORY's last-20 window.
+
+### 4.1 cnkcli read path
 
 ```ts
 // src/render/intent.ts (new)
 export function readIntent(subagentId: string): string | null {
-  // Read first 4KB of JSONL, parse lines, find intent field on
-  // subagent_started or request event. Return null if not found.
+  // Read first 4KB of JSONL, parse line 1, extract event.intent.
+  // Returns null if file missing, malformed, or intent absent.
 }
 ```
 
@@ -334,12 +351,15 @@ Now wallSec reflects actual run duration.
 
 | Path | Change |
 |---|---|
-| `src/ui/App.tsx` | Focus state machine (`focus`, `panelFocus`), arrow-key routing, modal trigger/close, pass `focus`+`panelFocus` to ChatView, pass `disabled={focus !== 'composer'}` to Composer |
-| `src/ui/ChatView.tsx` | Receive `focus`+`panelFocus` props, hide ActiveHistoryPanel when modal open (render `DetailModal` instead) |
-| `src/ui/ActiveHistoryPanel.tsx` | Take `focus: 'active' | 'history' | null` prop, render focused panel with border/highlight, add intent column, apply color tokens |
+| `packages/cnk/src/subagent-store.ts` | Extend `subagent_started` event type with optional `intent?: string` field |
+| `packages/cnk/src/tools/dispatch.ts` | Pass `input.intent` into emitted `subagent_started` event |
+| `src/ui/App.tsx` | Focus state machine (`focus`, `panelFocus`, `modalSubagentId`), Esc precedence rules, arrow-key routing, pass `focus`+`panelFocus` to ChatView, pass `disabled={focus !== 'composer'}` + dim color to Composer |
+| `src/ui/Composer.tsx` | When `disabled`, drop trailing `█` cursor + apply `theme.dim` color to whole line |
+| `src/ui/ChatView.tsx` | Receive `focus`+`panelFocus`+`modalSubagentId` props, render `DetailModal` instead of LiveTail when modal open, render `HintLine` always |
+| `src/ui/ActiveHistoryPanel.tsx` | Take `focus: 'active' | 'history' | null` prop, render focused panel with border/highlight, add intent column (width-conditional), apply color tokens |
 | `src/ui/Statusline.tsx` | Apply theme colors (accent for `[chat]`, dim for separators) |
-| `src/render/history.ts` | Fix `running` skip via `listLiveSubagents` cross-reference + fix `startedAt` via `firstEventTs` |
-| `src/render/types.ts` | Add `intent?: string` to `HistoryRow` |
+| `src/render/history.ts` | Fix `running` skip via `listLiveSubagents` cross-reference + fix `startedAt` via `firstEventTs` + read intent via `getIntent` |
+| `src/render/types.ts` | Add `intent?: string` to `HistoryRow` + add `intent?: string` to `subagent_started` event type |
 | `src/hooks/useSubagents.ts` | Adapt `loadSubagents` to attach `intent` via `getIntent` |
 
 ### Carry over
@@ -381,19 +401,24 @@ Target: ≥160 tests (PR #422 had 147/148 baseline; ~15 new tests).
 | Piece | LOC |
 |---|---|
 | `DetailModal.tsx` | ~120 |
+| `HintLine.tsx` | ~30 |
 | `intent.ts` | ~60 |
 | `theme.ts` | ~30 |
-| `firstEventTs` in `phase.ts` | ~25 |
-| `App.tsx` focus state + routing | ~80 |
-| `ChatView.tsx` modal swap + props | ~30 |
-| `ActiveHistoryPanel.tsx` intent + colors + focus border | ~60 |
+| `firstEventTs` + `readHeadLines` in `phase.ts` | ~30 |
+| cnk daemon `dispatch.ts` + `subagent-store.ts` intent field | ~10 |
+| `App.tsx` focus state + Esc precedence + routing | ~100 |
+| `Composer.tsx` disabled visual (no cursor + dim) | ~10 |
+| `ChatView.tsx` modal swap + HintLine + props | ~40 |
+| `ActiveHistoryPanel.tsx` intent + colors + focus border | ~70 |
 | `Statusline.tsx` theme apply | ~15 |
-| `history.ts` running-filter + wallSec fix | ~25 |
+| `history.ts` running-filter + wallSec fix + intent attach | ~30 |
 | `useSubagents.ts` intent attach | ~15 |
-| `types.ts` HistoryRow.intent | ~3 |
-| Tests | ~400 |
-| Docs (README + CHANGELOG) | ~60 |
-| **Total** | **~923** |
+| `types.ts` HistoryRow.intent + subagent_started.intent | ~5 |
+| Tests | ~430 |
+| Docs (README + CHANGELOG) | ~70 |
+| **Total** | **~1065** |
+
+**VIEWPORT_HEIGHT recompute:** MAX_TAIL_ROWS(10) + MAX_PANEL_ROWS(14) + HINT(1) + LOG(0-3) + STATUSLINE(1) + COMPOSER(1) = ~30 worst case. On 30-row terminals, ScrollbackEmitter scroll region clamps to [1, 2] minimum (per existing `setRegion` math) — scrollback insertion effectively disabled. Document in §12. Users on <35-row terminals lose scrollback emission but everything else renders.
 
 Single PR. No phased split.
 
@@ -404,6 +429,8 @@ Single PR. No phased split.
 - **NO_COLOR set** — all color tokens collapse to no-op; layout preserved
 - **Modal opened on subagent whose JSONL gets deleted** — `tailEvents` returns `[]`; modal shows header only + empty body
 - **Composer focused while panel has 0 rows** — Esc still works (Esc from Composer is a no-op when `combined.length === 0`; user gets no visible feedback but no crash)
+- **Intent cache invalidation on file deletion** — entry stays in module-level Map. Acceptable since `listHistorySubagents` won't include deleted files anyway, so stale entry is unreachable. Cache grows bounded by ~last-20 + active count; no leak risk.
+- **VIEWPORT_HEIGHT exceeds terminal height** — `ScrollbackEmitter.setRegion` clamps `bottom = Math.max(top + 1, terminalHeight - viewportHeight)` to minimum 2 (per Task 6 of PR #421 plan). Scrollback insertion no-ops; inline render fills the terminal. cnkcli usable but loses native-scrollback feature.
 
 ## 13. Out of scope (defer to future spec)
 
@@ -426,11 +453,40 @@ Single PR. No phased split.
 - **DetailModal scrolls via j/k/g/G.** Codex / vim precedent. Up/Down arrows also work (user-friendly fallback).
 - **PR #422 review fixes folded.** Not a separate PR — `running` skip + wallSec are small adjacent edits in the same file that this PR modifies anyway. Keeps git history coherent.
 
-## 15. Open questions for advisor
+## 15. Resolved decisions (advisor feedback applied)
 
-1. **Should this stack on PR #422 OR replace it?** Currently stacked off `fe818b2`. If user merges #422 first, this rebases onto main cleanly. If reviewer wants this all in one PR, can squash #422's commits into this branch and close #422.
-2. **Focus state on initial launch.** Spec says `'composer'` default. Should we instead start with `'panel'` focus when active subagents exist? (Codex-precedent: composer focused by default; switching to active list is opt-in.)
-3. **Tab key.** Currently opens AgentPicker modal. Should it also serve as panelFocus toggle when `focus === 'panel'` (Tab between active/history)? Spec uses Left/Right for that; Tab keeps current behavior. Verify acceptable.
+1. **Stacked PR strategy (BLOCKER#2 resolved):** STACK on PR #422 (off `fe818b2`). Include §7 review fixes IN THIS PR — PR description will explicitly tag them as "addresses PR #422 review comments inline." When user merges #422, this PR's commits become net new on main. When user reviews this PR, the running-skip + wallSec fixes are visible as commits 7a/7b near the top — same diff context as the new features.
+
+2. **Esc precedence rules (IMPORTANT resolved):** Explicit ordering in useKeyboard top of callback:
+
+   ```ts
+   if (key.name === 'escape') {
+     // 1. Help modal → close
+     if (modal === 'help') { setModal(null); return }
+     // 2. AgentPicker modal → close
+     if (modal === 'agent-picker') { setModal(null); return }
+     // 3. DetailModal → return to panel
+     if (focus === 'modal') { setFocus('panel'); setModalSubagentId(null); return }
+     // 4. Panel → return to composer
+     if (focus === 'panel') { setFocus('composer'); return }
+     // 5. Composer → no-op (don't clear buffer; user can backspace if needed)
+     return
+   }
+   ```
+
+   30ms opentui parser delay per Esc keystroke is acceptable — single Esc per state transition is the expected user pace. Rapid Esc-mashing collapses to one transition; reasonable for nested-modal-only edge cases.
+
+3. **Tab key (IMPORTANT resolved):** unconditionally opens AgentPicker, regardless of focus state. Left/Right is the panel toggle. Tab semantics stay stable.
+
+4. **Composer disabled visual (IMPORTANT resolved):** when `focus !== 'composer'`, Composer renders without trailing `█` cursor + with `theme.dim` color (not the default `theme.fg`). Conveys "input not accepting now." HintLine simultaneously communicates where keys ARE going.
+
+5. **Focus on initial launch:** `'composer'`. User starts typing immediately; opt-in to panel via Esc. Matches codex precedent.
+
+## 16. Scope reality check (advisor)
+
+This is the **third bundled cnkcli feature in 24 hours** (PR #421 modes, PR #422 panels, this PR focus+detail+intent+theme). Each is reasonable in isolation; cumulative pattern is feature accretion without dogfooding.
+
+**Recommendation:** after this PR lands, schedule an interactive dogfooding session. Run cnkcli for an hour-or-two of real fan-out work. Capture friction points. Defer further additions until dogfooding surfaces concrete pain.
 
 ## 16. References
 
