@@ -3,6 +3,27 @@
 All notable changes to this project will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — 2026-05-14
+
+### Added (cnkcli — Claude Code-style visual clone)
+- BannerHeader: top-of-app banner with mascot + name + version + bun + adapters + cwd
+- ToolCallGroup: `●` tool_call + indented `└` tool_result rendering, with Skill special-case
+- ThinkingTicker: per-subagent thinking indicator with cnkcli-original verb rotation
+- TaskList: static 4-phase progress tracker (init / tool / message / done)
+- AgentChip: `@agent-name` chip above composer
+- Statusline 2-row format matching claude-code footer
+- HintLine extended: `x` cancel + `ctrl+x ctrl+k` cancel-all
+- ActiveHistoryPanel: `●/○` markers + tokens column
+- Markdown: `# header` + `N. numbered` MdNode types
+
+### Changed
+- LiveTail: tool_call + tool_result now collated via ToolCallGroup (no longer flat text)
+- Token accumulator: full-JSONL read via new `readAllUsageEvents` (avoids 32KB tail-window undercount)
+
+### Spec / Plan
+- docs/superpowers/specs/2026-05-14-cnkcli-claude-code-visual-clone-design.md
+- docs/superpowers/plans/2026-05-14-cnkcli-claude-code-visual-clone.md
+
 ## Unreleased
 
 ### Added
