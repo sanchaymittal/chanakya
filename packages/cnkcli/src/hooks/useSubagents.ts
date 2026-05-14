@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { watch, statSync } from 'node:fs'
 import { listLiveSubagents, defaultIsAlive } from '../render/pids.js'
-import { tailEvents, classifyPhase, lastEventTs } from '../render/phase.js'
+import { tailEvents, classifyPhase, lastEventTs, readAllUsageEvents } from '../render/phase.js'
 import { jsonlDir, jsonlPath } from '../render/paths.js'
 import { getIntent } from '../render/intent.js'
 import type { Phase, SubagentPid } from '../render/types.js'
@@ -11,6 +11,9 @@ export interface SubRow extends SubagentPid {
   wallSec: number
   ageSec: number
   intent?: string
+  tokensIn: number
+  tokensOut: number
+  tokensCached: number
 }
 
 export function loadSubagents(
@@ -29,12 +32,21 @@ export function loadSubagents(
     } catch {
       intent = undefined
     }
+    let tokensIn = 0, tokensOut = 0, tokensCached = 0
+    for (const u of readAllUsageEvents(r.subagentId)) {
+      tokensIn += u.inputTokens ?? 0
+      tokensOut += u.outputTokens ?? 0
+      tokensCached += u.cachedTokens ?? 0
+    }
     return {
       ...r,
       phase: classifyPhase(events),
       wallSec: Math.max(0, Math.floor((now() - r.startedAt) / 1000)),
       ageSec: Math.max(0, Math.floor(ageMs / 1000)),
       intent,
+      tokensIn,
+      tokensOut,
+      tokensCached,
     }
   })
 }
