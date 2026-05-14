@@ -1,87 +1,64 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { closeDb } from '../../../src/event-protocol/sqlite.js'
-import { insertSub, loadAll, deleteSub, updateLastSeen, quarantine } from '../../../src/event-protocol/sub-store.js'
-import type { Sub } from '../../../src/event-protocol/types.js'
+import { describe, test, expect, beforeEach, afterEach } from 'vitest'
+import { makeCnkHome } from '../../helpers/jsonl-fixture'
+import { SubStore } from '../../../src/event-protocol/sub-store-jsonl'
 
-let cnkHome: string
+describe('SubStore', () => {
+  let fix: Awaited<ReturnType<typeof makeCnkHome>>
+  let store: SubStore
+  beforeEach(async () => { fix = await makeCnkHome(); store = new SubStore(); await store.boot() })
+  afterEach(async () => { await store.close(); await fix.cleanup() })
 
-function makeSub(overrides: Partial<Sub> = {}): Sub {
-  return {
-    subId: 'sub_test1',
-    filter: "subject = 'x'",
-    filterAST: { kind: 'eq', left: { kind: 'attr', path: ['subject'] }, right: { kind: 'lit', value: 'x' } },
-    target: { kind: 'file', path: '/tmp/x.ndjson' },
-    mode: 'structured',
-    signed: false,
-    oneShot: false,
-    signingKey: Buffer.from('a'.repeat(48)),
-    signingKeyPrev: null,
-    signingKeyPrevValidUntil: null,
-    expiresAt: null,
-    lastSeenAt: '2026-05-08T00:00:00.000Z',
-    lastSeqByObject: new Map(),
-    failureCount: 0,
-    status: 'active',
-    consumerLabel: null,
-    createdAt: '2026-05-08T00:00:00.000Z',
-    ...overrides,
-  }
-}
-
-beforeEach(() => {
-  cnkHome = mkdtempSync(join(tmpdir(), 'cnk-substore-'))
-  process.env.CNK_HOME = cnkHome
-})
-
-afterEach(() => {
-  closeDb()
-  rmSync(cnkHome, { recursive: true, force: true })
-  delete process.env.CNK_HOME
-})
-
-describe('sub-store', () => {
-  it('insertSub + loadAll round-trips a sub', () => {
-    insertSub(makeSub({ subId: 'sub_a' }))
-    const loaded = loadAll()
-    expect(loaded.length).toBe(1)
-    expect(loaded[0]!.subId).toBe('sub_a')
-    expect(loaded[0]!.filter).toBe("subject = 'x'")
-    expect(loaded[0]!.target).toEqual({ kind: 'file', path: '/tmp/x.ndjson' })
-    expect(loaded[0]!.signingKey.length).toBe(48)
+  test('create + read', async () => {
+    const key = Buffer.alloc(64).fill(1)
+    await store.create({ sub_id: 'sub1', filter: 's.x', target_json: { type: 'udp', host: '127.0.0.1', port: 5555 }, mode: 'structured', signed: true, one_shot: false, signing_key: key, consumer_label: 'a', expires_at: null })
+    const got = store.get('sub1')
+    expect(got?.filter).toBe('s.x')
+    expect(Buffer.compare(got!.signing_key!, key)).toBe(0)
   })
 
-  it('rejects binary mode + signed:true', () => {
-    expect(() => insertSub(makeSub({ subId: 'sub_b', mode: 'binary', signed: true }))).toThrow()
+  test('tombstone-vs-reuse forbidden (§4.1 invariant)', async () => {
+    const key = Buffer.alloc(64).fill(2)
+    await store.create({ sub_id: 'sub2', filter: 's.x', target_json: {}, mode: 'structured', signed: true, one_shot: false, signing_key: key })
+    await store.delete('sub2')
+    expect(store.get('sub2')).toBeUndefined()
+    await expect(store.create({ sub_id: 'sub2', filter: 's.y', target_json: {}, mode: 'structured', signed: true, one_shot: false, signing_key: key })).rejects.toThrow(/tombstone/)
   })
 
-  it('deleteSub removes the row and zeroes the signing key', () => {
-    insertSub(makeSub({ subId: 'sub_c' }))
-    deleteSub('sub_c')
-    expect(loadAll().length).toBe(0)
+  test('rotate_key preserves prev', async () => {
+    const k1 = Buffer.alloc(64).fill(3)
+    const k2 = Buffer.alloc(64).fill(4)
+    await store.create({ sub_id: 'r1', filter: 's', target_json: {}, mode: 'structured', signed: true, one_shot: false, signing_key: k1 })
+    await store.rotateKey('r1', k2, '2026-06-01T00:00:00Z')
+    const got = store.get('r1')
+    expect(Buffer.compare(got!.signing_key!, k2)).toBe(0)
+    expect(Buffer.compare(got!.signing_key_prev!, k1)).toBe(0)
   })
 
-  it('updateLastSeen updates lastSeenAt + failureCount', () => {
-    insertSub(makeSub({ subId: 'sub_d' }))
-    updateLastSeen('sub_d', '2026-05-09T00:00:00.000Z', 0)
-    const loaded = loadAll()
-    expect(loaded[0]!.lastSeenAt).toBe('2026-05-09T00:00:00.000Z')
-    expect(loaded[0]!.failureCount).toBe(0)
+  test('quarantine flips status', async () => {
+    const key = Buffer.alloc(64).fill(5)
+    await store.create({ sub_id: 'q1', filter: 's', target_json: {}, mode: 'structured', signed: true, one_shot: false, signing_key: key })
+    await store.quarantine('q1', 5)
+    expect(store.get('q1')?.status).toBe('quarantined')
   })
 
-  it('quarantine flips status', () => {
-    insertSub(makeSub({ subId: 'sub_e' }))
-    quarantine('sub_e')
-    const loaded = loadAll()
-    expect(loaded[0]!.status).toBe('quarantined')
+  test('boot replay restores state from log', async () => {
+    const key = Buffer.alloc(64).fill(6)
+    await store.create({ sub_id: 'b1', filter: 's', target_json: {}, mode: 'structured', signed: true, one_shot: false, signing_key: key })
+    await store.close()
+    const fresh = new SubStore()
+    await fresh.boot()
+    expect(fresh.get('b1')?.filter).toBe('s')
+    await fresh.close()
   })
 
-  it('loadAll re-parses filter into AST', () => {
-    insertSub(makeSub({ subId: 'sub_f', filter: "subject = 'rehydrated'" }))
-    closeDb()
-    const loaded = loadAll()
-    expect(loaded[0]!.filterAST.kind).toBe('eq')
+  test('boot replay restores tombstone-set (cannot reuse post-restart)', async () => {
+    const key = Buffer.alloc(64).fill(7)
+    await store.create({ sub_id: 't1', filter: 's', target_json: {}, mode: 'structured', signed: true, one_shot: false, signing_key: key })
+    await store.delete('t1')
+    await store.close()
+    const fresh = new SubStore()
+    await fresh.boot()
+    await expect(fresh.create({ sub_id: 't1', filter: 's2', target_json: {}, mode: 'structured', signed: true, one_shot: false, signing_key: key })).rejects.toThrow(/tombstone/)
+    await fresh.close()
   })
 })
