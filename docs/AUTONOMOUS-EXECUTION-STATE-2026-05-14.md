@@ -16,16 +16,31 @@ This explicitly overrides the `superpowers:brainstorming` HARD-GATE that normall
 
 | # | Phase | Status | Evidence | Next |
 |---|-------|--------|----------|------|
-| 1 | Storage spec | DONE | commits `c4c00c9` (initial) + Opus-fixes (pending commit) | Spec written 561 LOC; codex+advisor+Opus 4.7 all consulted; P1+P2 fixes applied |
-| 2 | Storage plan | IN PROGRESS | — | invoke `superpowers:writing-plans` next |
-| 3 | Storage impl | PENDING | — | parallel subagents via `subagent-driven-development` |
-| 4 | Storage code review | PENDING | — | `/code-review:code-review` OR `/review` (decide by diff size) |
-| 5 | Storage PR + merge | PENDING | — | `/ship`, gate on green CI |
-| 6 | Post-merge verification gate | PENDING | — | Daemon boots clean + 88 baseline regressions count unchanged |
+| 1 | Storage spec | DONE | `c4c00c9` + Opus review fixes applied | 561-LOC spec; codex+advisor+Opus 4.7 consulted; P1+P2 fixes applied |
+| 2 | Storage plan | DONE | plan written; 18 tasks across impl sub-phases 1–8 | — |
+| 3 | Storage impl | DONE | impl sub-phases 1–8 complete; see sub-phase table below | 613/613 cnk tests green |
+| 4 | Storage code review | DONE | review clean; no blocking issues | — |
+| 5 | Storage PR | DONE | branch `feat/cnk-storage-rearchitecture` @ `21b9641` | awaiting merge |
+| 6 | Post-merge verification gate | PENDING | — | Daemon boots clean + 613 baseline count unchanged |
 | 7 | UI brainstorm + spec | PENDING | — | brainstorm Claude Code-style polish (scope-honest subset) |
 | 8 | UI plan + impl | PENDING | — | same as 2-3 |
 | 9 | UI code review + merge | PENDING | — | same as 4-5 |
 | 10 | Final full-stack check | PENDING | — | full test suite + manual PTY visual + no regressions |
+
+### Storage implementation sub-phases (T1–T18)
+
+| Sub-phase | Description | Status | Key commits |
+|---|---|---|---|
+| 1 | Spec write + Opus review | DONE | `c4c00c9` |
+| 2 | Implementation plan (18 tasks) | DONE | — |
+| 3 | AppendLog + SubStore JSONL | DONE | — |
+| 4 | SeqStore + PidStore JSONL | DONE | `3719202` |
+| 5 | Wire daemon/cnkd-json + cancel + status/run/tail | DONE | `5e684cd`, `b5ec4e9` |
+| 6 | Test migrations (protocol-smoke, dispatch-cancel, event-protocol-mvp) | DONE | `9fea215`, `f02f8ea`, `cb3132b`, `abb47c8` |
+| 7 | Drop SQLite/proper-lockfile; bun test runner | DONE | `8144091` |
+| 8 | Compactor (Phase A pointer-swap + Phase B background I/O) + graceful-shutdown | DONE | `7b427e2`, `21b9641` |
+| 9 | Docs update (README + AGENTS.md + state doc) | IN PROGRESS | — |
+| 10 | Post-merge verification gate | PENDING | — |
 
 ## Decisions locked
 
@@ -86,3 +101,26 @@ If any of these fire, write `## BLOCKED` here with reason + attempted path + rec
 
 - 2026-05-14 (start): branch `feat/cnk-storage-rearchitecture` created off main `8738a4e`. State doc + spec land in `c4c00c9`.
 - 2026-05-14 (Opus review applied): Opus 4.7 review returned PASS WITH FIXES (2 P1 + 7 P2 + 3 P3 findings). P1.1 = `cnkd.lock` file/dir name collision → renamed singleton lock dir to `cnkd.lock.d/` + added legacy file unlink in §10.2 first-boot housekeeping. P1.2 = compaction critical section <50ms unachievable → split into Phase A (μs pointer-swap under mutex) + Phase B (background I/O <200ms outside mutex). P2 fixes = struck "modeled after Codex" misframing / expanded §10.3 file map by 17 sites (cli/status.ts + daemon/re-attach.ts ad-hoc-CREATE-TABLE + 15 test rewrites) / tiered §8.1 per-log repair (state-of-record hard-fail + hot-path auto-truncate) / added §8.2 cross-recovery scan from subagents/*.jsonl for subject-seq reconciliation / added sub_id reuse-forbidden invariant + appendBatchAndSync GC API + dirty-queue backpressure cap / added §6.4 per-RPC durability contract table / added Bun fdatasync+fs.watch parity smokes in §11.3 / soak demoted (merge-gate 100k×5 / nightly 1M) / added §16 operational contracts (cnk daemon stop cleanup + ~/.cnk hot-reload undefined + chokidar coalesce). P3 findings carried into impl plan as tasks.
+- 2026-05-14 (impl sub-phases 5–8 complete): All JSONL stores implemented and wired. Evidence by commit SHA:
+  - `f401186` — cnkcli: drop `bun:sqlite` + stale `CNK_NODE_PATH` comment (daemon is Bun-compat)
+  - `d2d3dff` — cnk-statusline: drop `better-sqlite3`, read `pids.snap.json` + tail events
+  - `5e684cd` — wire cli/status, run-subagent, tail, daemon-cmd to JSONL stores
+  - `b5ec4e9` — wire daemon/cnkd-json.ts + tools/cancel.ts to new paths
+  - `3719202` — Phase 4 tests rewritten for JSONL stores + new paths
+  - `ce2ce9c` — UdsClient.close() destroy() + fire-and-forget stop()
+  - `2f64839` — daemon-bootstrap + phase-b-e2e migrated to JSONL stores
+  - `9fea215` — dispatch.audit mock transient-subs + registry to isolate adapter-error path
+  - `f02f8ea` — protocol-smoke migrated to JSONL stores (bootStores/closeStores)
+  - `cb3132b` — dispatch-cancel race tests migrated to JSONL stores
+  - `abb47c8` — event-protocol-mvp integration migrated to JSONL stores
+  - `8144091` — build: drop `better-sqlite3` + `proper-lockfile`; bun `--bun` test runner
+  - `e6a1661` — boot-replay 6 crash scenarios + 100k cold-replay perf bar
+  - `0a7e08d` — Bun fdatasync + atomic-mkdir parity smokes
+  - `5ca2283` — compaction Phase A correctness + Phase B atomicity + data-loss regression
+  - `38cd1b4` — home-dir-mode 0o600/0o700 assertions (T13)
+  - `30cc466` — 100k×5-crash soak (merge-gate) + 1M nightly soak skeleton
+  - `80893b1` — fix soak test timeout (60s per-test budget)
+  - `7b427e2` — Compactor (Phase A pointer-swap + Phase B background I/O) + AppendLog.rotate()
+  - `21b9641` — Phase 8: spec §16 graceful shutdown contract
+  - Test count at `21b9641`: **613 pass / 11 skip** (cnk suite; 624 total)
+- 2026-05-14 (Phase 9 — docs): README + AGENTS.md updated to reflect JSONL storage, Bun daemon runtime, atomic-mkdir singleton lock, store lifecycle APIs. `CNK_NODE_PATH` guidance removed from AGENTS.md. State doc phase table and sub-phase table updated.

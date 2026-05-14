@@ -11,8 +11,8 @@ repository. It supersedes the deleted `CLAUDE.md` and `GEMINI.md`.
 - `packages/cnk/` — daemon + thin CLI + MCP shim + adapters
 - `packages/notify/` — `cnk-notify` CLI shim for `kind=exec` subscriber transport
 - `packages/cnk-statusline/` — `cnk-statusline` Node bin for Claude Code
-  statusline integration. Read-only consumer of `~/.cnk/cnk.db` +
-  `~/.cnk/subagents/<id>.jsonl`. No source coupling to `cnk`.
+  statusline integration. Read-only consumer of `~/.cnk/pids.snap.json` +
+  `~/.cnk/events/<subject>.jsonl`. No source coupling to `cnk`.
 - `packages/cnkcli/` — `cnkcli` OpenTUI interactive TUI; k9s-for-cnk.
   Bottom-anchored composer, bounded inline LiveTail of the selected
   subagent's events, 2-row statusline, modal AgentPicker (Tab to open),
@@ -21,8 +21,9 @@ repository. It supersedes the deleted `CLAUDE.md` and `GEMINI.md`.
   `cancel`) plus `fs.watch` on `~/.cnk/subagents/<id>.jsonl`. Auto-spawns
   daemon on launch. Zero LLM tokens charged for the TUI itself.
   **Runtime: Bun ≥1.3.0** — `@opentui/core` ships native Zig bindings via
-  FFI which Node `--experimental-ffi` does not support in Node 24. cnk
-  daemon, cnk-notify, cnk-statusline stay on Node ≥20.
+  FFI which Node `--experimental-ffi` does not support in Node 24.
+  **The cnk daemon also runs under Bun ≥1.3.** cnk-notify and cnk-statusline
+  stay on Node ≥20.
 
 All packages are `private: true` with `version: 0.0.0`. Nothing is
 published to npm. Versions are placeholders until a future release decision.
@@ -64,6 +65,91 @@ behavior parity is enforced.
   is for streaming, not terminal-event detection.
 - **Provider-native auth**: each adapter reads its provider's home dir
   (`~/.claude/`, `~/.codex/`, `~/.gemini/`, etc). cnk holds no API keys.
+
+## Storage — JSONL append-only logs
+
+The cnk daemon uses **no SQLite**. All persistent state is JSONL append-only
+logs with in-memory projections and threshold-driven snapshots. No
+`better-sqlite3` or `proper-lockfile` dependencies exist anywhere in the
+codebase.
+
+### Store lifecycle
+
+Call `bootStores()` before any store access; call `closeStores()` on shutdown.
+Both are exported from `packages/cnk/src/event-protocol/registry.ts`.
+
+```ts
+import { bootStores, closeStores } from '../event-protocol/registry.js'
+
+await bootStores()   // replays all 4 JSONL logs; initialises projections
+// ... daemon work ...
+await closeStores()  // flushes, releases file handles
+```
+
+### Store accessors
+
+All three store accessors throw if `bootStores()` has not run:
+
+| Accessor | Type | File |
+|---|---|---|
+| `getSubStore()` | `SubStore` | `~/.cnk/subs.jsonl` + `subs.snap.json` |
+| `getSeqStore()` | `SeqStore` | `~/.cnk/sub-seqs.jsonl` + `subject-seqs.jsonl` + snaps |
+| `getPidStore()` | `PidStore` | `~/.cnk/pids.jsonl` + `pids.snap.json` |
+
+Mutations go through store methods (e.g. `getSubStore().create(...)`) — never
+write to the JSONL files directly. The `Compactor` runs inline after mutations;
+it is threshold-driven (≥50k lines or ≥16 MiB) and handles its own Phase A
+(in-memory pointer-swap) + Phase B (background rename).
+
+### Singleton lock
+
+The daemon acquires a singleton lock before writing any control-plane file:
+
+```ts
+import { acquireSingletonLock } from '../daemon/singleton-lock.js'
+import { singletonLockDir } from '../client/paths.js'
+
+const { acquired, ownerPid } = await acquireSingletonLock(singletonLockDir())
+// singletonLockDir() → ~/.cnk/cnkd.lock.d/
+// acquires via atomic fs.mkdir; writes pid file inside; heals stale lock
+```
+
+### Graceful shutdown
+
+```ts
+import { gracefulShutdown } from '../daemon/graceful-shutdown.js'
+
+gracefulShutdown('SIGTERM')   // closes stores, releases lock, unlinks sock
+```
+
+### Event log
+
+CloudEvents (CEEnvelope) are appended to `~/.cnk/events/<subject>.jsonl`,
+one record per line (top-level fields — not nested). Access via
+`eventsPath(subagentId)` from `event-protocol/jsonl-events.ts`.
+
+### File layout summary
+
+```
+~/.cnk/                          # mode 0o700
+├── cnkd.json                    # daemon PID + port registry
+├── cnkd.sock                    # UDS socket
+├── cnkd.lock.d/                 # atomic-mkdir singleton lock (mode 0o700)
+│   └── pid                      # owning daemon PID (mode 0o600)
+├── subs.jsonl                   # subscription mutations   (mode 0o600)
+├── subs.snap.json
+├── pids.jsonl                   # pid registry mutations   (mode 0o600)
+├── pids.snap.json
+├── sub-seqs.jsonl               # sub sequence counters    (mode 0o600)
+├── sub-seqs.snap.json
+├── subject-seqs.jsonl           # subject seq counters     (mode 0o600)
+├── subject-seqs.snap.json
+└── events/
+    └── <subject>.jsonl          # per-subagent CE log      (mode 0o600)
+```
+
+All top-level files are `0o600`; `~/.cnk/` is `0o700`. Signing keys are
+base64-encoded in `subs.jsonl` records — there are no sidecar key files.
 
 ## Conventions
 
@@ -130,7 +216,9 @@ See `packages/cnk/README.md` for the full CLI/MCP surface.
   them at the trust boundary (see `packages/cnk/src/mcp-tools/dispatch.ts`
   for the pattern).
 - Don't claim work complete on the strength of a build pass alone — verify
-  against the documented baseline (cnk: 519 pass + 1 known race-28 flake +
-  16 skip [6 skipped test files = live + tier3 without build]; notify: 4
-  pass; cnk-statusline: 45 pass; cnkcli: 68 pass [67 unit + 1 integration
-  via real daemon]).
+  against the documented baseline (cnk: 613 pass + 11 skip [6 skipped test
+  files = live + tier3 without build]; notify: 4 pass; cnk-statusline: 45
+  pass; cnkcli: 179 pass [178 unit + 1 integration via real daemon]).
+- Don't use `CNK_NODE_PATH` — that workaround is retired. The daemon spawns
+  under Bun directly; `process.execPath` inside a Bun process correctly
+  resolves to the Bun binary.
