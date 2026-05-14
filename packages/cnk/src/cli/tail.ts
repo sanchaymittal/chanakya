@@ -1,13 +1,13 @@
 import chokidar from 'chokidar'
 import fs from 'node:fs'
 import path from 'node:path'
-import { jsonlDir } from '../client/paths.js'
+import { subagentsDir } from '../client/paths.js'
 import { TERMINAL_TYPES } from '../subagent-store.js'
 
 export type StopFn = () => void
 
 export function tailFile(subagentId: string, onEvent: (evt: unknown) => void): StopFn {
-  const file = path.join(jsonlDir(), `${subagentId}.jsonl`)
+  const file = path.join(subagentsDir(), `${subagentId}.jsonl`)
   let cursor = 0
   const flush = (): void => {
     if (!fs.existsSync(file)) return
