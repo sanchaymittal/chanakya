@@ -10,7 +10,8 @@ function home(): string {
   return process.env.CNK_HOME ?? join(homedir(), '.cnk')
 }
 
-function eventsDir(): string {
+/** Directory holding per-subagent event JSONL files (`~/.cnk/events/<uuid>.jsonl`). */
+export function eventsDir(): string {
   return join(home(), 'events')
 }
 

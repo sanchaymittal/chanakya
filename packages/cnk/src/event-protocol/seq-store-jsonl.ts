@@ -1,10 +1,10 @@
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { AppendLog, Snapshot } from './jsonl-store'
+import { eventsDir } from './jsonl-events.js'
 import {
   subSeqsLogPath, subSeqsSnapPath,
   subjectSeqsLogPath, subjectSeqsSnapPath,
-  homeCnk,
 } from '../client/paths'
 
 type SubjectSeqRec = { v: 1; op: 'set'; ts: string; subject: string; last_seq: number }
@@ -56,11 +56,11 @@ export class SeqStore {
     //   { specversion: '1.0', id, source, type, subject, time, sequence: STRING, ... }
     // Written by `appendCEEvent(env)` to `~/.cnk/events/<subject>.jsonl`.
     // `env.subject` is the SUBAGENT UUID (also the filename). `env.sequence` is a STRING.
-    const eventsDir = join(homeCnk(), 'events')
-    const files = await readdir(eventsDir).catch(() => [] as string[])
+    const dir = eventsDir()
+    const files = await readdir(dir).catch(() => [] as string[])
     for (const f of files) {
       if (!f.endsWith('.jsonl')) continue
-      const content = await readFile(join(eventsDir, f), 'utf8').catch(() => '')
+      const content = await readFile(join(dir, f), 'utf8').catch(() => '')
       for (const line of content.split('\n')) {
         if (!line.trim()) continue
         try {
@@ -83,6 +83,26 @@ export class SeqStore {
     await this.subjectLog.appendNoSync(rec) // hot path — batched fsync
     this.subjectSeqs.set(subject, next)
     return next
+  }
+
+  /**
+   * Rewind the subject-seq counter to `last_seq` after a failed event append
+   * (spec §7.4). Writes a `set` record so the new lower value is durable +
+   * survives crash recovery; mutates the in-memory projection synchronously
+   * for the caller's next `nextSubjectSeq` call.
+   *
+   * Note: this is "internal" use only — broker.ts invokes it when
+   * appendCEEvent throws. Callers must not use it to skip forward.
+   */
+  async _rewindSubjectSeq(subject: string, last_seq: number): Promise<void> {
+    const rec: SubjectSeqRec = { v: 1, op: 'set', ts: new Date().toISOString(), subject, last_seq }
+    await this.subjectLog.appendAndSync(rec)
+    this.subjectSeqs.set(subject, last_seq)
+  }
+
+  /** Test-only: read the current subject-seq without advancing it. */
+  getSubjectSeq(subject: string): number {
+    return this.subjectSeqs.get(subject) ?? 0
   }
 
   async setSubSeq(sub_id: string, subject: string, last_seq: number): Promise<void> {
