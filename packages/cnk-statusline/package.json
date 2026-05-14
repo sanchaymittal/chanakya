@@ -8,7 +8,7 @@
   "bin": { "cnk-statusline": "./dist/main.js" },
   "scripts": {
     "build": "tsc",
-    "test": "vitest run"
+    "test": "bun --bun run vitest run"
   },
   "dependencies": {},
   "devDependencies": {
