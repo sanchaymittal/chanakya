@@ -30,9 +30,9 @@ Cross-referenced to the 5 user-provided screenshots `Screenshot 2026-05-14 at 1.
 | 7 | User-message highlighted/bordered block                                 | ✓ shipped (PR #426) | LiveTail.tsx:96-101 `user_prompt` → `<box backgroundColor={theme.muted} padding={1}>`. Verified by reading. |
 | 8 | Tool call `●` bullet + name + `└` indented result                       | ⊕ add               | New `ToolCallGroup` collates `tool_call` + matching `tool_result` (by `callId`) into one indented row. Replaces flat text rendering at LiveTail.tsx:113-125. |
 | 9 | `Skill(name) Successfully loaded skill` pattern                         | ⊕ add               | New event subtype mapping: `tool_call.name === 'Skill'` → `Skill(args.skill_name)` render with `└ Successfully loaded skill` when matching `tool_result` arrives. |
-|10 | Thinking indicator `Tomfoolering… (Xs · ↓Yk tokens · thinking)`         | ⊕ add               | New `ThinkingTicker` for the SELECTED subagent: renders when `phase ∈ {thinking, tool, init}` and no terminal event yet. Verb word rotates from a small list. `Xs` = wallSec. `↓Yk` = accumulated `usage.inputTokens + outputTokens`. |
-|11 | Task list `□ ■ ✓` under thinking                                        | ⊕ add (lite)        | v1: static 4-phase tracker `init → tool → message → done`, current-phase shown as `■`, completed `✓`, future `□`. NOT a real "todo" list (would need daemon event support). |
-|12 | Background-agents tree `├ name: description` with arrow-key nav        | ✓ shipped (PR #422) | `ActiveHistoryPanel` already renders ACTIVE + HISTORY with selection highlight + ↑↓ nav (PR #422+#423). v2 = restyle to tree-glyph `├ ┬ └` when count ≤ 5. |
+|10 | Thinking indicator `<Verb>… (Xs · ↓Yk tokens · thinking)`               | ⊕ add               | New `ThinkingTicker` for the SELECTED subagent: renders when `phase ∈ {thinking, tool, init}` and no terminal event yet. Verb word rotates from a small list of cnkcli-original verbs (NOT "Tomfoolering"/"Bunning" — those are Anthropic brand, owned-substitution per §2). `Xs` = wallSec. `↓Yk` = accumulated `usage.inputTokens + outputTokens`. |
+|11 | Task list `□ ■ ✓` under thinking                                        | ⊜ substitute        | cnk daemon does NOT emit task-create/task-update events. v1: static 4-phase tracker `init → tool → message → done` from existing `phase` field; current = `■`, past = `✓`, future = `□`. Future PR could ingest claude-code's `tool_result.result_type=task_create` if/when exposed. |
+|12 | Background-agents tree `├ name: description` with arrow-key nav        | ✓ partial (PR #422) | `ActiveHistoryPanel` already renders ACTIVE + HISTORY w/ selection + ↑↓ nav (PR #422+#423). Extension here = restyle to tree-glyph `├ ┬ └` when count ≤ 5 + tokens column + `● / ○` markers. |
 |13 | Markdown render in assistant message (numbered lists, bold sections)    | ✓ shipped (PR #426) | LiveTail.tsx:53-89 + render/markdown.ts. **Numbered lists (`1. text`, `5. text`) NOT currently parsed** → ⊕ add: extend parseLines() to detect `/^\d+\. /` as a numbered-bullet node. |
 |14 | Per-event color coding                                                  | ✓ shipped (PR #426) | LiveTail event-switch + theme.ts. |
 |15 | Codeblock with border + bg                                              | ✓ shipped (PR #426) | LiveTail.tsx:33-38. |
@@ -44,7 +44,7 @@ Cross-referenced to the 5 user-provided screenshots `Screenshot 2026-05-14 at 1.
 |21 | `@agent-name` cyan chip floating above composer                         | ⊕ add               | New `AgentChip` rendered ABOVE composer line (not inside `[brackets]`). `<box borderColor={theme.accent} border={true}><text>@{agent}</text></box>`. Composer line drops the `[agentLabel]` prefix. |
 |22 | Composer prompt line `> █`                                              | ✓ shipped (PR #420) | Composer.tsx:91. |
 |23 | Session limit warning yellow line                                       | ✗ out-of-scope      | Anthropic-account-specific quota system. cnkcli has no equivalent. Drop. |
-|24 | `Tomfoolering…` / `Bunning…` thinking verb rotation                     | ⊕ add (lite)        | Small static list: `["Tomfoolering", "Bunning", "Pondering", "Chanakyaing", "Computing"]`. Rotated by `hash(subagentId) % list.length`. v1: NO animation, just rotated label. |
+|24 | `<Verb>…` thinking verb rotation                                        | ⊕ add (lite)        | Small static cnkcli-original list: `["Chanakyaing","Computing","Pondering","Reasoning","Cogitating"]`. Rotated by `hash(subagentId) % list.length`. v1: NO animation, just rotated label. "Tomfoolering"/"Bunning" excluded as Anthropic-brand whimsy (per §2). |
 |25 | Multi-line `5. Disk Usage & Scaling` rendered as bold header            | ⊕ add               | markdown.ts: extend parseLines() to detect `/^(\d+)\. (.+)$/` and `/^#+ (.+)$/` as bold-prefix nodes. |
 
 **Drop count**: 2 (rows 6 + 23) — both Anthropic-brand.
@@ -114,6 +114,7 @@ This spec OWNS the substitution / drop list (§1). Future me, future PR reviewer
 - ASCII mascot left-column (3-4 row glyph for Chanakya — substitute for anteater). Use a small literal string constant — NO image, NO render-time computation.
 - Color: name in `theme.fg`, version/bun in `theme.dim`, adapters in `theme.info`, cwd in `theme.accent`.
 - Mounted ONCE at App-top; no re-render except on terminal resize.
+- Version source: `import pkg from '../../package.json' with { type: 'json' }` at module-top (Bun bundles into dist statically). bunVersion source: `process.versions.bun ?? 'node'` (cnkcli runs on Bun; daemon may be Node).
 
 ### 4.2 `ToolCallGroup.tsx` (NEW, ~60 LOC)
 - Replaces LiveTail.tsx:113-125 `tool_call` + `tool_result` flat rendering.
@@ -125,7 +126,7 @@ This spec OWNS the substitution / drop list (§1). Future me, future PR reviewer
 ### 4.3 `ThinkingTicker.tsx` (NEW, ~50 LOC)
 - Renders when selected subagent has `phase ∈ {init, tool, thinking}` AND no terminal event in tail.
 - Format: `<Verb>… (<wallSec>s · ↓<inputTokens + outputTokens / 1000>k tokens · <phase>)`
-- Verb picked via `["Tomfoolering","Bunning","Pondering","Chanakyaing","Computing"][hash(subagentId) % 5]`. Stable per subagent across re-renders.
+- Verb picked via `["Chanakyaing","Computing","Pondering","Reasoning","Cogitating"][hash(subagentId) % 5]`. Stable per subagent across re-renders. cnkcli-original — NOT Anthropic-brand "Tomfoolering"/"Bunning".
 - Color: `theme.accent` for verb + ellipsis, `theme.dim` for elapsed/tokens parens.
 
 ### 4.4 `TaskList.tsx` (NEW, ~40 LOC, v1 LITE)
@@ -145,6 +146,7 @@ Target:
 - Row 1: `→ <cwd-collapsed> git:(<branch>) | bun <version> · <activeAgent or '∅'> | <selected.intent or '∅'> | <selected.adapter or '∅'> | daemon✓ · uptime <Ts>`
 - Row 2: `daemon ✓ · <N> active · <M> history · Σ <wall> · [<mode>]`
 - Read git branch via `git rev-parse --abbrev-ref HEAD` once at App-mount; persist in state. NOT polled per render. Fail soft → branch field shows `?`.
+- Uptime source: **cnkcli session uptime** — `Date.now() - process.uptime() * 1000` seeded once at App-mount, ticked via 1s setInterval. NOT daemon-process uptime (daemon persists across cnkcli sessions; would diverge and confuse).
 
 ### 4.7 `HintLine.tsx` (EXTEND, ~30 LOC after = +10 delta)
 Add keymap text for `x` (cancel selected) + `ctrl+x ctrl+k` (cancel all). Wire `x` key in App.tsx's `useKeyboard` focus='panel' branch to invoke `ctx.cancelSelected()`. Wire `ctrl+x ctrl+k` (2-key chord) — implement chord matcher: first key sets `pendingChord='ctrl-x'` with 1s timeout; second key `ctrl-k` while `pendingChord==='ctrl-x'` → cancel all live subagents. Timer cleared on unmount + on chord completion + on other-key press (chord-abort).
@@ -160,16 +162,17 @@ Add keymap text for `x` (cancel selected) + `ctrl+x ctrl+k` (cancel all). Wire `
 - Wire `ThinkingTicker` + `TaskList` rendering above tail when `subagentId !== null && phase !== 'done' && phase !== 'error'`.
 
 ### 4.10 `render/markdown.ts` (EXTEND, ~30 LOC delta)
-- Add `header` MdNode type: matches `/^#+ (.+)$/` → bold + theme.accent.
-- Add `numbered` MdNode type: matches `/^(\d+)\. (.+)$/` → bullet-style with number prefix.
+- Add `header` MdNode type: matches `/^(#+) (.+)$/` → bold + theme.accent. Level = `#` count.
+- Add `numbered` MdNode type: matches `/^(\s*)(\d+)\. (.+)$/` (accepts leading indent for nested) → bullet-style with number prefix.
 - Renderer in LiveTail.tsx adds cases for `header` and `numbered`.
 
 ### 4.11 `render/types.ts` (TYPE EXTEND, ~5 LOC delta)
 - Replace `{ type: 'usage' }` (currently fields-free in cnkcli) with `{ type: 'usage'; inputTokens?: number; outputTokens?: number; cachedTokens?: number }` to match what daemon already writes to JSONL.
 
-### 4.12 `hooks/useSubagents.ts` (EXTEND, ~20 LOC delta)
+### 4.12 `hooks/useSubagents.ts` + `render/phase.ts` (EXTEND, ~30 LOC delta)
 - Augment `SubRow` with `tokensIn: number; tokensOut: number; tokensCached: number`.
-- In `loadSubagents`, accumulate usage events from `tailEvents(subagentId)`.
+- Add NEW exported `readAllUsageEvents(subagentId): UsageEvent[]` in `render/phase.ts` — reads FULL JSONL (no 32KB window). Justification: per memory rule [[project_chanakya_cnkcli_chat_active_history_2026_05_13]], `tailEvents()` uses 32KB tail window which misses early events on long-running JSONLs >32KB. `usage` events typically <1KB each; full read is cheap. Filter by `e.type === 'usage'` so unrelated event types are not materialized.
+- In `loadSubagents`, accumulate via `readAllUsageEvents(subagentId)` not `tailEvents` — correct from day 1, no undercount.
 
 ## §5 — Data flow
 
@@ -259,7 +262,8 @@ P11.  ui/ActiveHistoryPanel.tsx — tokens column + tree-glyph + ●/○        
 P12.  ui/LiveTail.tsx          — wire ToolCallGroup + ThinkingTicker + TaskList +
                                   markdown extension renderer                        ~50 LOC delta + 1 test extend
 P13.  ui/App.tsx               — mount BannerHeader top, AgentChip above Composer,
-                                  cancel-selected key + chord                        ~30 LOC delta + 1 integration test
+                                  cancel-selected key + chord + update HELP MODAL
+                                  text to include new keymap entries                 ~30 LOC delta + 1 integration test
 P14.  ui/App.test.tsx          — PTY smoke (optional, manual run before PR)
 ```
 
@@ -296,8 +300,9 @@ Each phase = independent commit. If P12 (LiveTail wiring) breaks rendering, P1-P
 | `git rev-parse` slow on first mount                      | Cache result, run once. Fail soft → `?`.                                   |
 | Usage event field-name drift between adapters            | Verify in implementation. All 6 adapters (claude/codex/opencode/gemini/antigravity/mock) currently emit `inputTokens, outputTokens, cachedTokens` — confirmed by grep at spec-writing time. |
 | ToolCallGroup orphan tool_call (no matching result)      | Render `●` alone with `└ (no result yet)` placeholder; replaced when result arrives. |
-| Token accumulator double-counts on re-mount              | Sum-from-tailEvents is idempotent (re-reads JSONL on every refresh).       |
-| Markdown extension regex too greedy                      | Unit tests cover both positive and negative cases (`5.5 inches` should NOT become numbered bullet). |
+| Token accumulator undercounts on long JSONL >32KB        | **MITIGATED**: `readAllUsageEvents` reads full file (NOT 32KB tail window). Per memory rule on `tailEvents` truncation. Costs one full-file read per subagent per refresh — usage events are small, accumulator runs every 1s tick, JSONLs rarely exceed a few MB. Acceptable. |
+| Markdown extension regex too greedy                      | Unit tests cover both positive and negative cases (`5.5 inches` should NOT become numbered bullet; `\d+\. ` requires the space). |
+| Skill emit-shape drift if daemon adapter renames it      | Verified at spec-write time: `packages/cnk/src/adapters/claude.ts:260-261` emits `{type:'tool_call', name: String(b.name ?? '')}` w/ `b.name` from upstream tool_use block. Claude Code's `Skill` tool emits as `name='Skill'`. If renamed upstream, ToolCallGroup falls back to generic render — no crash. |
 
 ## §14 — Stop conditions for autonomous run
 
