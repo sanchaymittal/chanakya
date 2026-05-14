@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, mkdirSync, appendFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { tailEvents, classifyPhase, lastEventTs } from '../../src/render/phase.js'
+import { tailEvents, classifyPhase, lastEventTs, readAllUsageEvents } from '../../src/render/phase.js'
 import type { AgentEvent } from '../../src/render/types.js'
 
 let tmp: string
@@ -140,6 +140,64 @@ describe('tailEvents large-line resilience', () => {
     )
     const evs = tailEvents('a')
     expect(evs[evs.length - 1]?.type).toBe('tool_result')
+  })
+})
+
+describe('readAllUsageEvents', () => {
+  let tmpRU: string
+  let origCnkHome: string | undefined
+
+  beforeEach(() => {
+    tmpRU = mkdtempSync(join(tmpdir(), 'cnkcli-phase-usage-test-'))
+    origCnkHome = process.env.CNK_HOME
+    process.env.CNK_HOME = tmpRU
+    mkdirSync(join(tmpRU, 'subagents'), { recursive: true })
+  })
+
+  afterEach(() => {
+    if (origCnkHome === undefined) {
+      delete process.env.CNK_HOME
+    } else {
+      process.env.CNK_HOME = origCnkHome
+    }
+    rmSync(tmpRU, { recursive: true, force: true })
+  })
+
+  it('returns empty array when JSONL absent', () => {
+    expect(readAllUsageEvents('00000000-0000-4000-8000-000000000001')).toEqual([])
+  })
+
+  it('returns only usage events from the JSONL', () => {
+    const id = '00000000-0000-4000-8000-000000000002'
+    const path = join(tmpRU, 'subagents', `${id}.jsonl`)
+    const lines = [
+      JSON.stringify({ id: 1, ts: '2026-05-14T00:00:00Z', event: { type: 'agent_init_ok' } }),
+      JSON.stringify({ id: 2, ts: '2026-05-14T00:00:01Z', event: { type: 'usage', inputTokens: 100, outputTokens: 50 } }),
+      JSON.stringify({ id: 3, ts: '2026-05-14T00:00:02Z', event: { type: 'tool_call', name: 'Read', callId: 'a' } }),
+      JSON.stringify({ id: 4, ts: '2026-05-14T00:00:03Z', event: { type: 'usage', inputTokens: 200, outputTokens: 75, cachedTokens: 10 } }),
+      JSON.stringify({ id: 5, ts: '2026-05-14T00:00:04Z', event: { type: 'done', summary: 'ok' } }),
+    ].join('\n') + '\n'
+    appendFileSync(path, lines)
+    const usage = readAllUsageEvents(id)
+    expect(usage).toEqual([
+      { type: 'usage', inputTokens: 100, outputTokens: 50 },
+      { type: 'usage', inputTokens: 200, outputTokens: 75, cachedTokens: 10 },
+    ])
+  })
+
+  it('survives malformed JSONL lines (graceful skip)', () => {
+    const id = '00000000-0000-4000-8000-000000000003'
+    const path = join(tmpRU, 'subagents', `${id}.jsonl`)
+    appendFileSync(path, [
+      JSON.stringify({ id: 1, ts: '2026-05-14T00:00:00Z', event: { type: 'usage', inputTokens: 10, outputTokens: 5 } }),
+      'this is not json',
+      '',
+      JSON.stringify({ id: 2, ts: '2026-05-14T00:00:01Z', event: { type: 'usage', inputTokens: 20, outputTokens: 8 } }),
+    ].join('\n') + '\n')
+    const usage = readAllUsageEvents(id)
+    expect(usage).toHaveLength(2)
+    expect(usage[0].inputTokens).toBe(10)
+    expect(usage[1].inputTokens).toBe(20)
   })
 })
 

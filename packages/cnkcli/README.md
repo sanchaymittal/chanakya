@@ -138,6 +138,22 @@ cnkcli has three focus states: **Composer** (default), **Panel**, **Modal**. Esc
 | G | Jump to bottom |
 | Esc | Close modal, return to Panel |
 
+## UX — Claude Code-style visual
+
+The TUI renders banner, agent chip, thinking ticker, and tool-call
+bullets matching the Claude Code aesthetic while keeping cnkcli's
+own multi-agent dispatch model.
+
+- **Banner**: name + version + bun + adapters + cwd
+- **Subagent panel**: `● selected / ○ others` with token counts
+- **Tool calls**: `● tool_name` + indented `└ result`
+- **Thinking ticker**: `Pondering… (5s · ↓2.1k tokens · thinking)` per active subagent
+- **Task list**: 4-phase tracker (init / tool / message / done)
+- **Status line**: cwd, git branch, bun version, active agent, daemon health, uptime
+- **Theme**: Tokyo Night (NO_COLOR-aware)
+
+Keybinds (panel focus): ↑↓ nav · ←→ panel · Enter detail · `x` cancel · `ctrl+x ctrl+k` cancel-all · Esc back to composer.
+
 ## Color
 
 Theme follows Tokyo Night palette. Set `NO_COLOR=1` env var to disable.

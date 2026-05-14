@@ -164,7 +164,7 @@ describe('App e2e via opentui test renderer', () => {
     })
     await renderOnce()
     const frame1 = captureCharFrame()
-    expect(frame1).toContain('▸')  // selection marker visible
+    expect(frame1).toContain('●')  // selection marker visible
 
     // Simulate subagent finishing: move from active to history.
     __mockRows = []
@@ -193,7 +193,7 @@ describe('App e2e via opentui test renderer', () => {
     const frame2 = captureCharFrame()
     const lines = frame2.split('\n')
     const historyHeaderIdx = lines.findIndex((l) => l.includes('HISTORY'))
-    const markerIdx = lines.findIndex((l) => l.includes('▸'))
+    const markerIdx = lines.findIndex((l) => l.includes('●'))
     expect(historyHeaderIdx).toBeGreaterThanOrEqual(0)
     expect(markerIdx).toBeGreaterThan(historyHeaderIdx)
   })

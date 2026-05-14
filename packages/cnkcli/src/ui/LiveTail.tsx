@@ -2,6 +2,7 @@ import React from 'react'
 import type { AgentEvent } from '../render/types.js'
 import { parseMarkdown, type MdNode } from '../render/markdown.js'
 import { theme } from './theme.js'
+import { ToolCallGroup } from './ToolCallGroup.js'
 
 export const MAX_TAIL_ROWS = 10
 
@@ -38,6 +39,10 @@ function renderMdNode(node: MdNode, key: number): React.ReactNode {
       )
     case 'bullet':
       return <text key={key} fg={theme.fg}>{`  • ${node.content}`}</text>
+    case 'header':
+      return <text key={key} fg={theme.accent}><b>{node.content}</b></text>
+    case 'numbered':
+      return <text key={key} fg={theme.fg}>{`  ${node.number}. ${node.content}`}</text>
     default:
       return null
   }
@@ -68,10 +73,7 @@ function renderMessage(text: string, key: number): React.ReactNode {
 
   for (let j = 0; j < nodes.length; j++) {
     const node = nodes[j]
-    if (node.type === 'codeblock') {
-      flushInline()
-      rows.push(renderMdNode(node, j))
-    } else if (node.type === 'bullet') {
+    if (node.type === 'codeblock' || node.type === 'bullet' || node.type === 'header' || node.type === 'numbered') {
       flushInline()
       rows.push(renderMdNode(node, j))
     } else {
@@ -111,18 +113,8 @@ function renderEvent(e: AgentEvent, i: number): React.ReactNode {
       )
 
     case 'tool_call':
-      return (
-        <text key={i} fg={theme.info}>
-          {`tool_call ${e.name ?? '?'} (${e.callId})`}
-        </text>
-      )
-
     case 'tool_result':
-      return (
-        <text key={i} fg={theme.info}>
-          {`tool_result (${e.callId})`}
-        </text>
-      )
+      return null
 
     case 'subagent_started':
       return (
@@ -201,6 +193,7 @@ export function LiveTail({ events, subagentId }: LiveTailProps): React.ReactNode
   const tail = events.slice(-MAX_TAIL_ROWS)
   return (
     <box flexDirection="column">
+      <ToolCallGroup events={tail} />
       {tail.map((e, i) => renderEvent(e, i))}
     </box>
   )

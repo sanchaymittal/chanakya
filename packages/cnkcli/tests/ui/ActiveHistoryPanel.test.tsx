@@ -59,7 +59,7 @@ describe('ActiveHistoryPanel', () => {
     expect(frame).toContain('done')
   })
 
-  it('▸ marker tracks selectedId in active section', async () => {
+  it('● marker tracks selectedId in active section', async () => {
     const { captureCharFrame, renderOnce } = await testRender(
       <ActiveHistoryPanel
         active={[subRow({ subagentId: 'a' }), subRow({ subagentId: 'b', adapter: 'gemini' })]}
@@ -74,13 +74,13 @@ describe('ActiveHistoryPanel', () => {
     const lines = frame.split('\n')
     const geminiLine = lines.find((l) => l.includes('gemini'))
     expect(geminiLine).toBeDefined()
-    expect(geminiLine).toContain('▸')
+    expect(geminiLine).toContain('●')
     const claudeLine = lines.find((l) => l.includes('claude-code'))
     expect(claudeLine).toBeDefined()
-    expect(claudeLine).not.toContain('▸')
+    expect(claudeLine).not.toContain('●')
   })
 
-  it('▸ marker tracks selectedId in history section', async () => {
+  it('● marker tracks selectedId in history section', async () => {
     const { captureCharFrame, renderOnce } = await testRender(
       <ActiveHistoryPanel
         active={[]}
@@ -93,7 +93,7 @@ describe('ActiveHistoryPanel', () => {
     await renderOnce()
     const lines = captureCharFrame().split('\n')
     const geminiLine = lines.find((l) => l.includes('gemini'))
-    expect(geminiLine).toContain('▸')
+    expect(geminiLine).toContain('●')
   })
 
   it('history window scrolls to keep selected visible', async () => {
@@ -142,5 +142,41 @@ describe('ActiveHistoryPanel', () => {
     const claudeLine = frame.split('\n').find((l) => l.includes('claude-code'))
     expect(claudeLine).toBeDefined()
     expect(claudeLine).toContain('?')
+  })
+})
+
+describe('ActiveHistoryPanel — markers + tokens', () => {
+  it('selected row shows ● bullet, unselected ○', async () => {
+    const { renderOnce, captureCharFrame } = await testRender(
+      <ActiveHistoryPanel
+        active={[
+          { subagentId: 'a-1', adapter: 'claude', phase: 'tool', intent: 'foo', wallSec: 3, ageSec: 0, pid: 1, startedAt: 0, tokensIn: 500, tokensOut: 200, tokensCached: 0 },
+          { subagentId: 'a-2', adapter: 'codex',  phase: 'tool', intent: 'bar', wallSec: 5, ageSec: 0, pid: 2, startedAt: 0, tokensIn: 1000, tokensOut: 300, tokensCached: 0 },
+        ]}
+        history={[]}
+        selectedId="a-1"
+      />,
+      { width: 120, height: 16 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('●')
+    expect(frame).toContain('○')
+  })
+
+  it('renders tokens column for active row', async () => {
+    const { renderOnce, captureCharFrame } = await testRender(
+      <ActiveHistoryPanel
+        active={[
+          { subagentId: 'x-1', adapter: 'claude', phase: 'tool', intent: 'foo', wallSec: 3, ageSec: 0, pid: 1, startedAt: 0, tokensIn: 1500, tokensOut: 800, tokensCached: 0 },
+        ]}
+        history={[]}
+        selectedId="x-1"
+      />,
+      { width: 120, height: 16 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toMatch(/↓\s?2\.3k/)
   })
 })

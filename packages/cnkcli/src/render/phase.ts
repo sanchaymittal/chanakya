@@ -1,6 +1,6 @@
-import { openSync, readSync, closeSync, existsSync, statSync } from 'node:fs'
+import { openSync, readSync, closeSync, existsSync, statSync, readFileSync } from 'node:fs'
 import { jsonlPath } from './paths.js'
-import type { AgentEvent, Phase } from './types.js'
+import type { AgentEvent, Phase, UsageEvent } from './types.js'
 
 const DEFAULT_TAIL_BYTES = 32768
 
@@ -129,4 +129,46 @@ export function classifyPhase(events: AgentEvent[]): Phase {
   }
 
   return 'thinking'
+}
+
+/**
+ * Read ALL events from a subagent's JSONL and return only `usage`-type events.
+ *
+ * Unlike `tailEvents()` (32KB tail window), this reads the full file. Used by
+ * the token accumulator so totals are correct on long-running subagents whose
+ * early usage events fall outside the 32KB tail window.
+ *
+ * JSONL lines have the wrapper shape `{id, ts, event: AgentEvent}`. We parse
+ * `parsed.event` to extract usage events — same convention as `tailEvents`.
+ *
+ * Cost: O(file size). Acceptable because (a) usage events are small (<1KB),
+ * (b) JSONL rarely exceeds a few MB, (c) accumulator runs at most every 1s tick.
+ * Gracefully skips malformed JSON lines.
+ */
+export function readAllUsageEvents(subagentId: string): UsageEvent[] {
+  let raw: string
+  try {
+    raw = readFileSync(jsonlPath(subagentId), 'utf8')
+  } catch {
+    return []
+  }
+  const out: UsageEvent[] = []
+  for (const line of raw.split('\n')) {
+    if (line.length === 0) continue
+    try {
+      const parsed = JSON.parse(line) as { event?: { type?: string; inputTokens?: number; outputTokens?: number; cachedTokens?: number } }
+      const ev = parsed.event
+      if (ev?.type === 'usage') {
+        out.push({
+          type: 'usage',
+          ...(ev.inputTokens !== undefined ? { inputTokens: ev.inputTokens } : {}),
+          ...(ev.outputTokens !== undefined ? { outputTokens: ev.outputTokens } : {}),
+          ...(ev.cachedTokens !== undefined ? { cachedTokens: ev.cachedTokens } : {}),
+        })
+      }
+    } catch {
+      // Malformed JSONL line — skip silently.
+    }
+  }
+  return out
 }

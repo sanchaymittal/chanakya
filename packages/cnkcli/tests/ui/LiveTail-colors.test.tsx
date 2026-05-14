@@ -78,7 +78,9 @@ describe('LiveTail colors and markdown', () => {
     )
     await renderOnce()
     const frame = captureCharFrame()
-    expect(frame).toContain('tool_call ReadFile')
+    // tool_call now rendered via ToolCallGroup (● + tool name), not flat text
+    expect(frame).toContain('●')
+    expect(frame).toContain('ReadFile')
   })
 
   it('renders error event with message content', async () => {

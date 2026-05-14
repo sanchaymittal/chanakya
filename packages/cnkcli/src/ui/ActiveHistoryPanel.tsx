@@ -72,14 +72,16 @@ export function ActiveHistoryPanel({
       ) : (
         activeWindow.map((r) => {
           const isSel = r.subagentId === selectedId
-          const marker = isSel ? '▸' : ' '
+          const marker = isSel ? '●' : '○'
+          const totalTokens = (r.tokensIn + r.tokensOut) / 1000
           return (
             <box key={r.subagentId} flexDirection="row">
-              <text fg={isSel ? theme.accent : theme.fg}>{`${marker} `}</text>
+              <text fg={isSel ? theme.accent : theme.dim}>{`${marker} `}</text>
               <text fg={theme.fg}>{`${fmt(r.adapter, 14)}  `}</text>
               <text fg={phaseColor(r.phase)}>{fmt(r.phase, 10)}</text>
               {showIntent ? <text fg={theme.fg}>{`  ${fmt(r.intent ?? '?', 30)}`}</text> : null}
               <text fg={theme.dim}>{`  ${r.wallSec}s`}</text>
+              <text fg={theme.dim}>{`  ↓${totalTokens.toFixed(1)}k`}</text>
             </box>
           )
         })
@@ -90,12 +92,12 @@ export function ActiveHistoryPanel({
       ) : (
         histWindow.map((r) => {
           const isSel = r.subagentId === selectedId
-          const marker = isSel ? '▸' : ' '
+          const marker = isSel ? '●' : '○'
           const ageMs = Date.now() - (r.lastEventTs ? Date.parse(r.lastEventTs) : r.startedAt)
           const age = fmtAge(Math.max(0, Math.floor(ageMs / 1000)))
           return (
             <box key={r.subagentId} flexDirection="row">
-              <text fg={isSel ? theme.accent : theme.fg}>{`${marker} `}</text>
+              <text fg={isSel ? theme.accent : theme.dim}>{`${marker} `}</text>
               <text fg={theme.fg}>{`${fmt(r.adapter, 14)}  `}</text>
               <text fg={phaseColor(r.phase)}>{fmt(r.phase, 10)}</text>
               {showIntent ? <text fg={theme.fg}>{`  ${fmt(r.intent ?? '?', 30)}`}</text> : null}
