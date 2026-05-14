@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import { startGcTick, stopGcTick } from '../event-protocol/gc.js'
-import { getRegistry } from '../event-protocol/registry.js'
+import { bootStores, closeStores } from '../event-protocol/registry.js'
 import { SUPPORTED_ADAPTERS } from '../adapters/index.js'
 import { startRpcServer, type HandlerMap } from '../rpc/server.js'
 import { HANDLERS } from './handlers.js'
@@ -27,8 +27,8 @@ export interface DaemonHandle {
 }
 
 export async function startDaemon(opts: StartDaemonOptions = {}): Promise<DaemonHandle> {
-  const reg = getRegistry()
-  const gc = startGcTick()
+  await bootStores()
+  startGcTick()
   let stopRpc: (Awaited<ReturnType<typeof startRpcServer>>) | null = null
   let socketPath: string | undefined
 
@@ -52,7 +52,7 @@ export async function startDaemon(opts: StartDaemonOptions = {}): Promise<Daemon
     async close(): Promise<void> {
       if (stopRpc) await stopRpc()
       stopGcTick()
-      reg.shutdown?.()
+      await closeStores()
     },
   }
 }

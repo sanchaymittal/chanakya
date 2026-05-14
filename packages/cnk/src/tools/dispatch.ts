@@ -13,7 +13,7 @@ import {
 } from '../subagent-store.js'
 import { createTransientSubs } from '../event-protocol/transient-subs.js'
 import { buildTerminalEnvelope, type ParentContext, type TokenUsage } from '../event-protocol/envelope.js'
-import { nextSeq } from '../event-protocol/sequencer.js'
+import { getSeqStore } from '../event-protocol/registry.js'
 import { emit } from '../event-protocol/broker.js'
 import type { NotifyTarget } from '../event-protocol/types.js'
 
@@ -131,7 +131,7 @@ async function emitTerminalEnvelope(
     tokenUsage,
     wallMs: Date.now() - startedAt,
     parentContext: parentContext ?? {},
-    sequence: nextSeq(subagentId),
+    sequence: await getSeqStore().nextSubjectSeq(subagentId),
   })
   try {
     await emit(env)
@@ -190,9 +190,14 @@ export function dispatch(
     throw err
   }
 
-  if (!input._skipSetup && input.notify !== undefined && input.notify.length > 0) {
-    createTransientSubs(subagentId, input.notify)
-  }
+  // Setup transient subs BEFORE the detached pump starts so the first emit
+  // sees them in the projection. createTransientSubs is async (each row is
+  // an appendAndSync to subs.jsonl); we capture the promise and await it
+  // inside the pump before any event is yielded. If it fails, the pump
+  // synthesizes a terminal error event so the caller is not stranded.
+  const subsReady = !input._skipSetup && input.notify !== undefined && input.notify.length > 0
+    ? createTransientSubs(subagentId, input.notify)
+    : Promise.resolve()
 
   // Detached pump. Errors are surfaced as terminal `error` events in the JSONL.
   // C1 — capture the pump as a promise so `cnk run-subagent` (the out-of-
@@ -203,6 +208,9 @@ export function dispatch(
     const tokenUsage: TokenUsage = {
       inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreate5m: 0, cacheCreate1h: 0,
     }
+    // Block on transient-sub creation BEFORE pumping events so the first
+    // terminal emit fan-out sees the row in the projection.
+    await subsReady
     try {
       for await (const evt of adapter.start({
         intent: input.intent,

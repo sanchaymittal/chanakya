@@ -1,4 +1,4 @@
-import { getRegistry } from '../event-protocol/registry.js'
+import { getSubStore } from '../event-protocol/registry.js'
 import type { NotifyTarget } from '../event-protocol/types.js'
 
 export interface ListSubscriptionsInput {
@@ -13,7 +13,7 @@ export interface ListedSub {
   signed: boolean
   oneShot: boolean
   expiresAt: string | null
-  lastSeenAt: string
+  lastSeenAt: string | null
   failureCount: number
   status: 'active' | 'quarantined'
   consumerLabel: string | null
@@ -21,22 +21,21 @@ export interface ListedSub {
 }
 
 export function listSubscriptions(_input: ListSubscriptionsInput): ListedSub[] {
-  const reg = getRegistry()
   const out: ListedSub[] = []
-  for (const s of reg.all()) {
+  for (const s of getSubStore().all()) {
     out.push({
-      subId: s.subId,
+      subId: s.sub_id,
       filter: s.filter,
-      target: s.target,
+      target: s.target_json,
       mode: s.mode,
       signed: s.signed,
-      oneShot: s.oneShot,
-      expiresAt: s.expiresAt,
-      lastSeenAt: s.lastSeenAt,
-      failureCount: s.failureCount,
+      oneShot: s.one_shot,
+      expiresAt: s.expires_at ?? null,
+      lastSeenAt: s.last_seen_at ?? null,
+      failureCount: s.failure_count,
       status: s.status,
-      consumerLabel: s.consumerLabel,
-      createdAt: s.createdAt,
+      consumerLabel: s.consumer_label ?? null,
+      createdAt: s.created_at,
     })
   }
   return out
