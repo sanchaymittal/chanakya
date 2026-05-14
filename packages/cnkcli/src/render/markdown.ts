@@ -115,19 +115,13 @@ function parseLines(text: string): MdNode[] {
       continue
     }
 
-    // Bullet: line starting with - or * followed by space
+    // Bullet: line starting with - or * followed by space.
+    // Inline styles INSIDE bullets are emitted as raw text (v1 limitation).
+    // Renderer renders the content verbatim — **bold** in a bullet shows as literal "**bold**".
+    // If inline-in-bullet styling is needed later, extend MdNode with children[].
     const bulletMatch = /^(\s*[-*])\s+(.+)$/.exec(line)
     if (bulletMatch) {
-      const content = bulletMatch[2]
-      // Parse inline styles within bullet content
-      const inlineNodes = parseInline(content)
-      if (inlineNodes.length === 1 && inlineNodes[0].type === 'text') {
-        // Simple bullet with no inline styles
-        nodes.push({ type: 'bullet', content: content })
-      } else {
-        // Bullet with inline styles: emit bullet marker + inline nodes
-        nodes.push({ type: 'bullet', content: content })
-      }
+      nodes.push({ type: 'bullet', content: bulletMatch[2] })
       continue
     }
 

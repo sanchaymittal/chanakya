@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -74,8 +74,10 @@ export function App({ daemon }: AppProps): React.ReactNode {
 
   // Local user-prompt events — injected on Composer submit so the user's
   // message appears in LiveTail immediately before the daemon JSONL responds.
-  // Scoped globally (not per-subagent) for simplicity; appears first in tail.
+  // Cleared on effectiveSelectedId change so prompts don't leak across subagent
+  // contexts (each conversation owns its own prompt echoes).
   const [userPrompts, setUserPrompts] = useState<AgentEvent[]>([])
+  useEffect(() => { setUserPrompts([]) }, [effectiveSelectedId])
 
   const [activeAgent, setActiveAgent] = useState<AdapterName | null>(readActiveAgent)
   const [promptHistory, setPromptHistory] = useState<string[]>(readHistory)
