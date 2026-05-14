@@ -1,22 +1,19 @@
+// packages/cnk/src/client/paths.ts
 import { homedir } from 'node:os'
-import fs from 'node:fs'
-import path from 'node:path'
+import { join } from 'node:path'
 
-export function stateDir(): string {
-  return process.env.CNK_HOME ?? path.join(homedir(), '.cnk')
-}
-
-/** Idempotent: ensures stateDir() and jsonlDir() exist with mode 0700.
- * First-run users have no `~/.cnk/`; without this, writes to cnkd.json /
- * cnkd.lock / subagents/<id>.jsonl all ENOENT. Safe to call multiple times. */
-export function ensureStateDir(): void {
-  fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 })
-  fs.mkdirSync(jsonlDir(), { recursive: true, mode: 0o700 })
-}
-
-export function sockPath(): string { return path.join(stateDir(), 'cnkd.sock') }
-export function lockPath(): string { return path.join(stateDir(), 'cnkd.lock') }
-export function jsonPath(): string { return path.join(stateDir(), 'cnkd.json') }
-export function logPath(): string { return path.join(stateDir(), 'cnkd.log') }
-export function dbPath(): string { return path.join(stateDir(), 'cnk.db') }
-export function jsonlDir(): string { return path.join(stateDir(), 'subagents') }
+export const homeCnk = (): string => process.env.CNK_HOME ?? join(homedir(), '.cnk')
+export const singletonLockDir = (): string => join(homeCnk(), 'cnkd.lock.d')
+export const sockPath = (): string => join(homeCnk(), 'cnkd.sock')
+export const registryPath = (): string => join(homeCnk(), 'cnkd.json')
+export const subsLogPath = (): string => join(homeCnk(), 'subs.jsonl')
+export const subsSnapPath = (): string => join(homeCnk(), 'subs.snap.json')
+export const pidsLogPath = (): string => join(homeCnk(), 'pids.jsonl')
+export const pidsSnapPath = (): string => join(homeCnk(), 'pids.snap.json')
+export const subSeqsLogPath = (): string => join(homeCnk(), 'sub-seqs.jsonl')
+export const subSeqsSnapPath = (): string => join(homeCnk(), 'sub-seqs.snap.json')
+export const subjectSeqsLogPath = (): string => join(homeCnk(), 'subject-seqs.jsonl')
+export const subjectSeqsSnapPath = (): string => join(homeCnk(), 'subject-seqs.snap.json')
+// NOTE: event log path is owned by event-protocol/jsonl-events.ts as `eventsPath(subject)`.
+// `subject` is the subagent UUID per CEEnvelope.subject. Real path = ~/.cnk/events/<subject>.jsonl.
+// Do NOT duplicate the helper here; import from `./event-protocol/jsonl-events` if needed.

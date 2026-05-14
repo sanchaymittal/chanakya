@@ -1,19 +1,37 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { stateDir, sockPath, lockPath, jsonPath, logPath, dbPath, jsonlDir } from '../src/client/paths.js'
-import path from 'node:path'
+// packages/cnk/tests/client-paths.test.ts (REWRITE)
+import { describe, test, expect } from 'vitest'
+import {
+  homeCnk, singletonLockDir,
+  subsLogPath, subsSnapPath,
+  pidsLogPath, pidsSnapPath,
+  subSeqsLogPath, subSeqsSnapPath,
+  subjectSeqsLogPath, subjectSeqsSnapPath,
+  sockPath, registryPath,
+} from '../src/client/paths'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 
 describe('paths', () => {
-  let prev: string | undefined
-  beforeEach(() => { prev = process.env.CNK_HOME; process.env.CNK_HOME = '/tmp/cnk-test-home' })
-  afterEach(() => { if (prev) process.env.CNK_HOME = prev; else delete process.env.CNK_HOME })
+  const H = join(homedir(), '.cnk')
+  test.each([
+    ['homeCnk', homeCnk(), H],
+    ['singletonLockDir', singletonLockDir(), join(H, 'cnkd.lock.d')],
+    ['subsLogPath', subsLogPath(), join(H, 'subs.jsonl')],
+    ['subsSnapPath', subsSnapPath(), join(H, 'subs.snap.json')],
+    ['pidsLogPath', pidsLogPath(), join(H, 'pids.jsonl')],
+    ['pidsSnapPath', pidsSnapPath(), join(H, 'pids.snap.json')],
+    ['subSeqsLogPath', subSeqsLogPath(), join(H, 'sub-seqs.jsonl')],
+    ['subSeqsSnapPath', subSeqsSnapPath(), join(H, 'sub-seqs.snap.json')],
+    ['subjectSeqsLogPath', subjectSeqsLogPath(), join(H, 'subject-seqs.jsonl')],
+    ['subjectSeqsSnapPath', subjectSeqsSnapPath(), join(H, 'subject-seqs.snap.json')],
+    ['sockPath', sockPath(), join(H, 'cnkd.sock')],
+    ['registryPath', registryPath(), join(H, 'cnkd.json')],
+    // event log path owned by jsonl-events.ts `eventsPath`, NOT paths.ts (don't re-export)
+  ])('%s returns expected path', (_, got, want) => expect(got).toBe(want))
 
-  it('returns CNK_HOME-rooted paths', () => {
-    expect(stateDir()).toBe('/tmp/cnk-test-home')
-    expect(sockPath()).toBe(path.join('/tmp/cnk-test-home', 'cnkd.sock'))
-    expect(lockPath()).toBe(path.join('/tmp/cnk-test-home', 'cnkd.lock'))
-    expect(jsonPath()).toBe(path.join('/tmp/cnk-test-home', 'cnkd.json'))
-    expect(logPath()).toBe(path.join('/tmp/cnk-test-home', 'cnkd.log'))
-    expect(dbPath()).toBe(path.join('/tmp/cnk-test-home', 'cnk.db'))
-    expect(jsonlDir()).toBe(path.join('/tmp/cnk-test-home', 'subagents'))
+  test('dbPath + lockPath are removed exports', async () => {
+    const mod = await import('../src/client/paths')
+    expect((mod as any).dbPath).toBeUndefined()
+    expect((mod as any).lockPath).toBeUndefined()
   })
 })
