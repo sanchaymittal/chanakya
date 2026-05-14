@@ -1,8 +1,9 @@
-import lockfile from 'proper-lockfile'
+import { mkdir } from 'node:fs/promises'
 import fs from 'node:fs'
 import net from 'node:net'
-import { lockPath, sockPath, ensureStateDir } from './paths.js'
+import { homeCnk, singletonLockDir, sockPath } from './paths.js'
 import { readCnkdJson, isVersionMatch, unlinkCnkdJson } from '../daemon/cnkd-json.js'
+import { acquireSingletonLock, releaseSingletonLock, firstBootHousekeeping } from '../daemon/singleton-lock.js'
 
 export interface EnsureOptions {
   spawnFn: () => Promise<void>
@@ -38,19 +39,55 @@ async function waitForReady(timeoutMs: number, expectedVersion: string, isAlive:
 
 let inflight: Promise<void> | null = null
 
+/**
+ * Block until an existing daemon (owned by a sibling process that holds the
+ * singleton lock) becomes ready: cnkd.json present + pid alive + sock
+ * connectable. Polls every 50ms, throws after timeoutMs with diagnostics.
+ *
+ * P1 fix (PR #425): pre-fix code returned immediately on !acquired. The
+ * legacy proper-lockfile gave 2-3s retry; without it, the non-acquirer's
+ * next step (UDS connect) raced ahead of the spawning process and failed.
+ */
+async function waitForExistingDaemonReady(
+  timeoutMs: number,
+  expectedVersion: string,
+  isAlive: (pid: number) => boolean,
+  sockOk: () => Promise<boolean>,
+): Promise<void> {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    const rec = readCnkdJson()
+    if (rec && isAlive(rec.pid) && isVersionMatch(rec, expectedVersion) && (await sockOk())) return
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  const lastRec = readCnkdJson()
+  const diag = lastRec
+    ? `pid=${lastRec.pid} alive=${isAlive(lastRec.pid)} sock=${fs.existsSync(sockPath())}`
+    : 'no cnkd.json after wait'
+  throw new Error(`cnk daemon (owned by another process) failed to become ready within timeout (${diag})`)
+}
+
 export async function ensureDaemonRunning(opts: EnsureOptions): Promise<void> {
   if (inflight) return inflight
   inflight = (async () => {
     try {
-      // Important #7 — ensure ~/.cnk/ exists before any lockfile/cnkd.json writes.
-      ensureStateDir()
-      if (!fs.existsSync(lockPath())) fs.writeFileSync(lockPath(), '')
-      const release = await lockfile.lock(lockPath(), { retries: { retries: 20, factor: 1, minTimeout: 25, maxTimeout: 100 } })
+      // Ensure ~/.cnk/ exists before any lock/cnkd.json writes.
+      await mkdir(homeCnk(), { recursive: true })
+      // §10.2 first-boot housekeeping: removes legacy proper-lockfile file +
+      // stale SQLite DB files left by pre-JSONL versions.
+      await firstBootHousekeeping(homeCnk())
+      const isAlive = opts.isAlive ?? defaultIsAlive
+      const sockOk = opts.isSocketConnectable ?? probeSockConnectable
+      const readyTimeoutMs = opts.readyTimeoutMs ?? 10_000
+      const { acquired } = await acquireSingletonLock(singletonLockDir())
+      if (!acquired) {
+        // Another process is spawning the daemon. Wait for it to become
+        // ready instead of returning immediately (pre-fix bug: caller then
+        // raced ahead to UDS connect against a half-spawned daemon).
+        await waitForExistingDaemonReady(readyTimeoutMs, opts.expectedVersion, isAlive, sockOk)
+        return
+      }
       try {
-        const isAlive = opts.isAlive ?? defaultIsAlive
-        // Important #8 — connect-probe (not just existsSync) so a stale
-        // socket file from a crashed daemon triggers respawn.
-        const sockOk = opts.isSocketConnectable ?? probeSockConnectable
         const rec = readCnkdJson()
         if (rec && isAlive(rec.pid) && isVersionMatch(rec, opts.expectedVersion) && (await sockOk())) return
         if (rec && isAlive(rec.pid) && !isVersionMatch(rec, opts.expectedVersion)) {
@@ -73,7 +110,7 @@ export async function ensureDaemonRunning(opts: EnsureOptions): Promise<void> {
           // 10s timeout: 5s was tight when daemon cold-starts under busy macOS
           // (Bun spawn + Node startup + DB open). 10s gives headroom without
           // making real-failure cases drag.
-          const ready = await waitForReady(opts.readyTimeoutMs ?? 10_000, opts.expectedVersion, isAlive)
+          const ready = await waitForReady(readyTimeoutMs, opts.expectedVersion, isAlive)
           if (!ready) {
             const lastRec = readCnkdJson()
             const diag = lastRec
@@ -82,7 +119,7 @@ export async function ensureDaemonRunning(opts: EnsureOptions): Promise<void> {
             throw new Error(`cnk daemon failed to become ready within timeout (${diag})`)
           }
         }
-      } finally { await release() }
+      } finally { await releaseSingletonLock(singletonLockDir()) }
     } finally { inflight = null }
   })()
   return inflight

@@ -1,29 +1,27 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { closeDb } from '../../../src/event-protocol/sqlite.js'
-import { _resetRegistryForTests, getRegistry } from '../../../src/event-protocol/registry.js'
+import { bootStores, closeStores, getSubStore } from '../../../src/event-protocol/registry.js'
 import { subscribe } from '../../../src/mcp-tools/subscribe.js'
+import { unsubscribe } from '../../../src/mcp-tools/unsubscribe.js'
+import { listSubscriptions } from '../../../src/mcp-tools/list-subscriptions.js'
+import { subPing } from '../../../src/mcp-tools/sub-ping.js'
+import { rotateSigningKey } from '../../../src/mcp-tools/rotate-signing-key.js'
+import { makeCnkHome } from '../../helpers/jsonl-fixture.js'
 
-let cnkHome: string
+let fix: Awaited<ReturnType<typeof makeCnkHome>>
 
-beforeEach(() => {
-  cnkHome = mkdtempSync(join(tmpdir(), 'cnk-sub-tool-'))
-  process.env.CNK_HOME = cnkHome
-  _resetRegistryForTests()
+beforeEach(async () => {
+  fix = await makeCnkHome()
+  await bootStores()
 })
 
-afterEach(() => {
-  closeDb()
-  _resetRegistryForTests()
-  rmSync(cnkHome, { recursive: true, force: true })
-  delete process.env.CNK_HOME
+afterEach(async () => {
+  await closeStores()
+  await fix.cleanup()
 })
 
 describe('mcp__cnk__subscribe', () => {
-  it('returns subId, signingKey, createdAt; persists sub; returns key only once', () => {
-    const out = subscribe({
+  it('returns subId, signingKey, createdAt; persists sub; returns key only once', async () => {
+    const out = await subscribe({
       filter: "subject = 'abc' AND type = 'dev.cnk.subagent.terminal.v1'",
       target: { kind: 'file', path: '/tmp/x.ndjson' },
     })
@@ -31,69 +29,65 @@ describe('mcp__cnk__subscribe', () => {
     expect(out.signingKey).toMatch(/^[A-Za-z0-9+/=]+$/)
     expect(out.signingKey.length).toBeGreaterThan(40)
     expect(out.createdAt).toMatch(/^2\d{3}-/)
-    expect(getRegistry().size()).toBe(1)
+    expect(getSubStore().all().length).toBe(1)
   })
 
-  it('rejects mode:binary + signed:true', () => {
-    expect(() => subscribe({
+  it('rejects mode:binary + signed:true', async () => {
+    await expect(subscribe({
       filter: "subject = 'abc'",
       target: { kind: 'file', path: '/tmp/binary-signed.ndjson' },
       mode: 'binary',
       signed: true,
-    })).toThrow(/binary.*signed/i)
+    })).rejects.toThrow(/binary.*signed/i)
   })
 
-  it('rejects malformed filter', () => {
-    expect(() => subscribe({
+  it('rejects malformed filter', async () => {
+    await expect(subscribe({
       filter: 'a = ',
       target: { kind: 'file', path: '/tmp/y.ndjson' },
-    })).toThrow()
+    })).rejects.toThrow()
   })
 
-  it('rejects unknown target kind', () => {
-    expect(() => subscribe({
+  it('rejects unknown target kind', async () => {
+    await expect(subscribe({
       filter: "subject = 'a'",
       target: { kind: 'nope' as unknown as 'file', path: '/tmp/x' } as unknown as { kind: 'file'; path: string },
-    })).toThrow(/target/i)
+    })).rejects.toThrow(/target/i)
   })
 
-  it('rejects exec target with relative cmd containing ..', () => {
-    expect(() => subscribe({
+  it('rejects exec target with relative cmd containing ..', async () => {
+    await expect(subscribe({
       filter: "subject = 'a'",
       target: { kind: 'exec', cmd: '../etc/foo' },
-    })).toThrow(/exec/i)
+    })).rejects.toThrow(/exec/i)
   })
 })
 
-import { unsubscribe } from '../../../src/mcp-tools/unsubscribe.js'
-
 describe('mcp__cnk__unsubscribe', () => {
-  it('removes sub from registry + sqlite', () => {
-    const out = subscribe({
+  it('removes sub from store + projection', async () => {
+    const out = await subscribe({
       filter: "subject = 'abc'",
       target: { kind: 'file', path: '/tmp/u.ndjson' },
     })
-    const r = unsubscribe({ subId: out.subId })
+    const r = await unsubscribe({ subId: out.subId })
     expect(r).toEqual({ ok: true })
-    expect(getRegistry().size()).toBe(0)
+    expect(getSubStore().all().length).toBe(0)
   })
 
-  it('returns ok:false on unknown subId', () => {
-    const r = unsubscribe({ subId: 'sub_does_not_exist' })
+  it('returns ok:false on unknown subId', async () => {
+    const r = await unsubscribe({ subId: 'sub_does_not_exist' })
     expect(r).toEqual({ ok: false })
   })
 })
 
-import { listSubscriptions } from '../../../src/mcp-tools/list-subscriptions.js'
-
 describe('mcp__cnk__list_subscriptions', () => {
-  it('returns metadata for all active subs', () => {
-    subscribe({
+  it('returns metadata for all active subs', async () => {
+    await subscribe({
       filter: "subject = 'a'",
       target: { kind: 'file', path: '/tmp/a.ndjson' },
       consumerLabel: 'alpha',
     })
-    subscribe({
+    await subscribe({
       filter: "subject = 'b'",
       target: { kind: 'file', path: '/tmp/b.ndjson' },
       consumerLabel: 'beta',
@@ -105,34 +99,32 @@ describe('mcp__cnk__list_subscriptions', () => {
   })
 })
 
-import { subPing } from '../../../src/mcp-tools/sub-ping.js'
-import { rotateSigningKey } from '../../../src/mcp-tools/rotate-signing-key.js'
-
 describe('mcp__cnk__sub_ping', () => {
-  it('refreshes lastSeenAt without delivering', () => {
-    const out = subscribe({ filter: "subject = 'p'", target: { kind: 'file', path: '/tmp/p.ndjson' } })
-    const before = getRegistry().get(out.subId)!.lastSeenAt
-    const r = subPing({ subId: out.subId })
+  it('refreshes lastSeenAt without delivering', async () => {
+    const out = await subscribe({ filter: "subject = 'p'", target: { kind: 'file', path: '/tmp/p.ndjson' } })
+    // newly-created subs have no last_seen_at; first ping populates it.
+    const before = getSubStore().get(out.subId)!.last_seen_at ?? ''
+    const r = await subPing({ subId: out.subId })
     expect(r.ok).toBe(true)
     expect(r.lastSeenAt >= before).toBe(true)
   })
 
-  it('returns ok:false on unknown subId', () => {
-    expect(subPing({ subId: 'sub_no' }).ok).toBe(false)
+  it('returns ok:false on unknown subId', async () => {
+    expect((await subPing({ subId: 'sub_no' })).ok).toBe(false)
   })
 })
 
 describe('mcp__cnk__rotate_signing_key', () => {
-  it('returns new key + grace window; old key stored in prev field', () => {
-    const out = subscribe({ filter: "subject = 'k'", target: { kind: 'file', path: '/tmp/k.ndjson' } })
-    const r = rotateSigningKey({ subId: out.subId })
+  it('returns new key + grace window; old key stored in prev field', async () => {
+    const out = await subscribe({ filter: "subject = 'k'", target: { kind: 'file', path: '/tmp/k.ndjson' } })
+    const r = await rotateSigningKey({ subId: out.subId })
     expect(r.newSigningKey).not.toBe(out.signingKey)
     expect(Date.parse(r.oldKeyValidUntil)).toBeGreaterThan(Date.now())
-    const sub = getRegistry().get(out.subId)!
-    expect(sub.signingKeyPrev).not.toBeNull()
+    const sub = getSubStore().get(out.subId)!
+    expect(sub.signing_key_prev).toBeDefined()
   })
 
-  it('throws on unknown subId', () => {
-    expect(() => rotateSigningKey({ subId: 'sub_no' })).toThrow()
+  it('throws on unknown subId', async () => {
+    await expect(rotateSigningKey({ subId: 'sub_no' })).rejects.toThrow()
   })
 })

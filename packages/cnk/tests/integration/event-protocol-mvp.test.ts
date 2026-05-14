@@ -2,8 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync, chmodSync, readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { closeDb } from '../../src/event-protocol/sqlite.js'
-import { _resetRegistryForTests } from '../../src/event-protocol/registry.js'
+import { bootStores, closeStores, _resetStoresForTests } from '../../src/event-protocol/registry.js'
 import { dispatch, _resetTerminalEmittedForTests } from '../../src/tools/dispatch.js'
 import { _resetForTests as resetSubagentStore } from '../../src/subagent-store.js'
 
@@ -11,19 +10,20 @@ let cnkHome: string
 let work: string
 let inbox: string
 
-beforeEach(() => {
+beforeEach(async () => {
   cnkHome = mkdtempSync(join(tmpdir(), 'cnk-mvp-'))
   work = mkdtempSync(join(tmpdir(), 'cnk-mvp-out-'))
   inbox = mkdtempSync(join(tmpdir(), 'cnk-mvp-inbox-'))
   process.env.CNK_HOME = cnkHome
-  _resetRegistryForTests()
+  _resetStoresForTests()
   _resetTerminalEmittedForTests()
   resetSubagentStore()
+  await bootStores()
 })
 
-afterEach(() => {
-  closeDb()
-  _resetRegistryForTests()
+afterEach(async () => {
+  await closeStores()
+  _resetStoresForTests()
   _resetTerminalEmittedForTests()
   resetSubagentStore()
   rmSync(cnkHome, { recursive: true, force: true })

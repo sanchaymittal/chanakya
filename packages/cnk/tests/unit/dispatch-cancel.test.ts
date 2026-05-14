@@ -23,19 +23,22 @@ import {
 } from '../../src/tools/dispatch.js'
 import * as store from '../../src/subagent-store.js'
 import type { StoredEvent } from '../../src/subagent-store.js'
+import { bootStores, closeStores } from '../../src/event-protocol/registry.js'
 import { makeNotifyForTest } from '../helpers/notify.js'
 
 let tmpHome: string
 
-beforeEach(() => {
+beforeEach(async () => {
   tmpHome = mkdtempSync(join(tmpdir(), 'cnk-h3h7-'))
   process.env.CNK_HOME = tmpHome
   store._resetForTests()
   _resetTerminalEmittedForTests()
+  await bootStores()
 })
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks()
+  await closeStores()
   rmSync(tmpHome, { recursive: true, force: true })
   delete process.env.CNK_HOME
 })
@@ -346,13 +349,20 @@ describe('dispatch pump: terminal mark rolled back when appendEvent throws (race
 
     // NOW install the spy — only pump-time appendEvent calls are intercepted.
     // Strategy:
-    //   Call 1 = terminal 'done' write in pump → throw → rollback mark → re-throw to outer catch
-    //   Call 2 = synthetic 'error' write in outer catch → succeed (originalAppend)
-    const originalAppend = (store.appendEvent as typeof store.appendEvent)
-    let mockCallCount = 0
+    //   Call 1 (for THIS subagent) = terminal 'done' write in pump → throw → rollback mark → re-throw to outer catch
+    //   Call 2 (for THIS subagent) = synthetic 'error' write in outer catch → succeed (originalAppend)
+    // NOTE: scope by subagentId so stale pumps from earlier tests (which run
+    //   concurrently in JS microtask queue) don't consume the mock's first slot.
+    const originalAppend = store.appendEvent.bind(store)
+    let thisSubCallCount = 0
     vi.spyOn(store, 'appendEvent').mockImplementation((...args: Parameters<typeof store.appendEvent>) => {
-      mockCallCount++
-      if (mockCallCount === 1) {
+      const [id] = args
+      if (id !== subagentId) {
+        // Stale pump from a previous test — pass through to real implementation.
+        return originalAppend(...args)
+      }
+      thisSubCallCount++
+      if (thisSubCallCount === 1) {
         // Terminal 'done' write — simulate transient disk failure
         throw new Error('ENOSPC: transient disk full on done write')
       }
@@ -435,14 +445,15 @@ describe('dispatch pump: non-terminal appendEvent throw logs dropped event (race
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     // Install appendEvent mock BEFORE dispatch so pump picks it up.
-    // Call 1 = subagent_started (inside dispatch()) → succeed via real impl
-    // Call 2 = first pump event (non-terminal 'message') → throw → must log
-    // Call 3+ = subsequent events (done, etc.) → succeed via real impl
+    // Throw specifically when the event type is 'message' so stale pumps
+    // from earlier tests (running in the JS microtask queue) don't accidentally
+    // consume the "first throw" slot and confuse the call-count logic.
     const origAppend = store.appendEvent.bind(store)
-    let appendCallCount = 0
+    let messageThrown = false
     vi.spyOn(store, 'appendEvent').mockImplementation((...args: Parameters<typeof store.appendEvent>) => {
-      appendCallCount++
-      if (appendCallCount === 2) {
+      const event = args[1]
+      if (!messageThrown && event && (event as { type?: string }).type === 'message') {
+        messageThrown = true
         // This is the non-terminal 'message' event write — simulate failure
         throw new Error('ENOSPC: disk full on message write')
       }

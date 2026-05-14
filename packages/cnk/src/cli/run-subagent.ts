@@ -10,7 +10,7 @@
  */
 import { dispatch, type DispatchInput } from '../tools/dispatch.js'
 import { getAborter } from '../subagent-store.js'
-import { removeSubagent } from '../daemon/pid-store.js'
+import { PidStore } from '../daemon/pid-store-jsonl.js'
 
 export async function runSubagentCli(argv: string[]): Promise<number> {
   const idx = argv.indexOf('--json')
@@ -45,6 +45,14 @@ export async function runSubagentCli(argv: string[]): Promise<number> {
   await result._pumpPromise
   // Remove the pid-store row on clean exit so stale rows don't accumulate
   // and cannot cause SIGTERM to unrelated processes via PID reuse (T2-4).
-  if (input._subagentId) removeSubagent(input._subagentId)
+  // NOTE: no daemon `pid.remove` RPC exists, so we write PidStore directly.
+  // The daemon-only-writer invariant is relaxed here because this child was
+  // spawned BY the daemon (single-host trust) and only removes its own row.
+  if (input._subagentId) {
+    const pidStore = new PidStore()
+    await pidStore.boot()
+    await pidStore.remove(input._subagentId)
+    await pidStore.close()
+  }
   return 0
 }

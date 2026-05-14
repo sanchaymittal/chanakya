@@ -3,7 +3,7 @@ import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { startDaemon } from '../src/daemon/index.js'
-import { getRegistry } from '../src/event-protocol/registry.js'
+import { getSubStore } from '../src/event-protocol/registry.js'
 import { SUPPORTED_ADAPTERS } from '../src/adapters/index.js'
 
 describe('startDaemon', () => {
@@ -16,8 +16,11 @@ describe('startDaemon', () => {
 
   it('boots the event-protocol registry + GC tick', async () => {
     const handle = await startDaemon({ inProcess: true })
-    const reg = getRegistry()
-    expect(reg).toBeDefined()
+    // Phase 3 replaced getRegistry() with typed store getters.
+    // getSubStore() throws if bootStores() has not been called —
+    // so a successful call here proves the daemon booted the stores.
+    const subStore = getSubStore()
+    expect(subStore).toBeDefined()
     // gcTickHandle removed from DaemonHandle (was void-typed dead field; GC
     // is still started internally, just not exposed on the handle).
     expect(handle).not.toHaveProperty('gcTickHandle')

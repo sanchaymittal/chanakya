@@ -6,6 +6,8 @@ describe('dispatch audit fixes', () => {
     vi.resetModules()
     vi.doUnmock('../src/adapters/index.js')
     vi.doUnmock('../src/subagent-store.js')
+    vi.doUnmock('../src/event-protocol/transient-subs.js')
+    vi.doUnmock('../src/event-protocol/registry.js')
   })
 
   it('logs both errors and avoids an unhandled rejection when the terminal append fails', async () => {
@@ -42,6 +44,18 @@ describe('dispatch audit fixes', () => {
         start: async function*() {
           throw originalError
         },
+      })),
+    }))
+
+    // Mock transient-subs and registry so createTransientSubs resolves immediately
+    // without needing bootStores(). The test verifies the error-logging path when
+    // the adapter throws, not the sub-creation path.
+    vi.doMock('../src/event-protocol/transient-subs.js', () => ({
+      createTransientSubs: vi.fn().mockResolvedValue(undefined),
+    }))
+    vi.doMock('../src/event-protocol/registry.js', () => ({
+      getSeqStore: vi.fn(() => ({
+        nextSubjectSeq: vi.fn().mockResolvedValue(1),
       })),
     }))
 

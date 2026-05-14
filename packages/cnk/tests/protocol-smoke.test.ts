@@ -15,6 +15,7 @@ import { dispatch } from '../src/tools/dispatch.js'
 import { tail } from '../src/tools/tail.js'
 import { cancel } from '../src/tools/cancel.js'
 import { _resetForTests } from '../src/subagent-store.js'
+import { bootStores, closeStores } from '../src/event-protocol/registry.js'
 import { MockAdapter } from '../src/adapters/mock.js'
 import type { AgentEvent } from '../src/adapter.js'
 import { makeNotifyForTest } from './helpers/notify.js'
@@ -23,13 +24,15 @@ const UNKNOWN_SUBAGENT_ID = '00000000-0000-4000-8000-000000000000'
 
 let tmpHome: string
 
-beforeEach(() => {
+beforeEach(async () => {
   tmpHome = mkdtempSync(join(tmpdir(), 'cnk-test-'))
   process.env.CNK_HOME = tmpHome
   _resetForTests()
+  await bootStores()
 })
 
-afterEach(() => {
+afterEach(async () => {
+  await closeStores()
   rmSync(tmpHome, { recursive: true, force: true })
   delete process.env.CNK_HOME
 })

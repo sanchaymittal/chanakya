@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import { runDispatchCli } from './cli/dispatch.js'
 import { runRunCli } from './cli/run.js'
 import { runCancelCli } from './cli/cancel.js'

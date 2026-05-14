@@ -22,7 +22,10 @@ describe('UdsClient pending rejection', () => {
     // event fires on the client socket → drain pending.
     ;(client as unknown as { sock: { destroy(): void } }).sock.destroy()
     await expect(pending).rejects.toThrow(/closed|disconnect/i)
-    await stop()
+    // stop() calls server.close(), which waits for all connections to end.
+    // The server-side IIFE is stuck awaiting the never-resolving hang handler,
+    // so we fire-and-forget stop() — the test process will GC the server on exit.
+    stop().catch(() => {})
   })
 
   it('rejects in-flight calls when client.close() is called mid-flight', async () => {
@@ -35,7 +38,9 @@ describe('UdsClient pending rejection', () => {
     await new Promise((r) => setTimeout(r, 50))
     await client.close()
     await expect(pending).rejects.toThrow(/closed|disconnect/i)
-    await stop()
+    // Same reasoning: server-side hang handler never resolves so server.close()
+    // waits indefinitely. Fire-and-forget to avoid blocking the test.
+    stop().catch(() => {})
   })
 
   it('rejects new call after close', async () => {

@@ -8,8 +8,8 @@ parent.
 ## Architecture
 
 - **Daemon** — long-running supervisor. Owns the subagent process tree,
-  JSONL event log (`~/.cnk/subagents/<id>.jsonl`), SQLite state, and
-  notification dispatch.
+  JSONL event log (`~/.cnk/events/<subject>.jsonl`), 4-JSONL append-only
+  control-plane stores, and notification dispatch.
 - **CLI** — `cnk <subcommand>` opens a UDS connection to the daemon and
   speaks JSON-RPC. Auto-spawns the daemon on first call.
 - **MCP shim** — `cnk serve` exposes the same surface over stdio MCP for
@@ -17,12 +17,61 @@ parent.
   every call hits the same daemon.
 
 Sockets and state live under `~/.cnk/` (`cnkd.sock`, `cnkd.json`,
-`subagents/`, `runs.db`).
+`cnkd.lock.d/`, `subs.jsonl`, `pids.jsonl`, `sub-seqs.jsonl`,
+`subject-seqs.jsonl`, `events/`).
+
+### Storage layout
+
+```
+~/.cnk/
+├── cnkd.json                  # daemon PID + port registry
+├── cnkd.sock                  # UDS socket
+├── cnkd.lock.d/               # atomic-mkdir singleton lock
+│   └── pid                    # owning daemon PID
+├── subs.jsonl                 # subscription registry mutations
+├── subs.snap.json             # subs projection snapshot
+├── pids.jsonl                 # active-pid registry mutations
+├── pids.snap.json
+├── sub-seqs.jsonl             # per-subscription sequence counters
+├── sub-seqs.snap.json
+├── subject-seqs.jsonl         # per-subject sequence counters
+├── subject-seqs.snap.json
+└── events/
+    └── <subject>.jsonl        # per-subagent CloudEvents log (CEEnvelope per line)
+```
+
+All files are created with mode `0o600`; `~/.cnk/` itself is `0o700`.
+Signing keys are base64-encoded inside `subs.jsonl` records — no sidecar
+key files.
+
+### Concurrency and singleton lock
+
+The daemon acquires a singleton lock via `fs.mkdir(cnkd.lock.d/, {recursive:false})`
+before writing to any control-plane file. If the lockdir already exists, the
+daemon reads the `pid` file inside it, checks whether that process is alive
+(`kill(0, pid)`), and either yields or heals the stale lock and retries once.
+This is cross-runtime safe (Node ≥ 20 and Bun ≥ 1.3 both honour POSIX mkdir
+atomicity).
+
+### Upgrade / migration note
+
+First daemon boot after this change deletes `~/.cnk/cnk.db` (and WAL/SHM
+side-files if present) and reinitialises the control plane from empty JSONLs.
+Existing persistent subscriptions are lost — re-subscribe after the upgrade.
+
+## Runtime requirements
+
+- **Bun ≥ 1.3** — the daemon runs under Bun. `@opentui/core` native FFI and
+  Bun-native `fdatasync` / atomic `mkdir` are used throughout. No
+  `better-sqlite3` or `proper-lockfile` dependencies.
+- **Node ≥ 20** — only used for the `cnk` CLI entry-point wrapper and MCP
+  shim invoked via `node dist/cli.js serve`. The daemon process itself is
+  spawned under Bun.
 
 ## Install
 
 ```bash
-cd packages/cnk && npm install && npm run build && npm test && npm link
+cd packages/cnk && bun install && bun run build && bun --bun run vitest run && npm link
 ```
 
 ## Quickstart — CLI (recommended)

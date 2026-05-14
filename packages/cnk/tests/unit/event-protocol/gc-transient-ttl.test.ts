@@ -1,72 +1,64 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { closeDb } from '../../../src/event-protocol/sqlite.js'
-import { _resetRegistryForTests, getRegistry } from '../../../src/event-protocol/registry.js'
+import { bootStores, closeStores, getSubStore } from '../../../src/event-protocol/registry.js'
 import { subscribe } from '../../../src/mcp-tools/subscribe.js'
 import { gcTick, _setNowForTests } from '../../../src/event-protocol/gc.js'
+import { makeCnkHome } from '../../helpers/jsonl-fixture.js'
 
-let cnkHome: string
+let fix: Awaited<ReturnType<typeof makeCnkHome>>
 
-beforeEach(() => {
-  cnkHome = mkdtempSync(join(tmpdir(), 'cnk-gc-ttl-'))
-  process.env.CNK_HOME = cnkHome
-  _resetRegistryForTests()
+beforeEach(async () => {
+  fix = await makeCnkHome()
+  await bootStores()
 })
 
-afterEach(() => {
-  closeDb()
-  _resetRegistryForTests()
+afterEach(async () => {
+  await closeStores()
   _setNowForTests(null)
-  rmSync(cnkHome, { recursive: true, force: true })
-  delete process.env.CNK_HOME
+  await fix.cleanup()
 })
 
 describe('gcTick — transient sub 24h TTL (spec §7.5)', () => {
-  it('deletes transient sub whose createdAt is > 24h ago (expiresAt null, status active)', () => {
-    // Insert sub with consumerLabel='transient:abc', createdAt 25h ago, no expiresAt
-    const out = subscribe({
+  it('deletes transient sub whose created_at is > 24h ago (expires_at null, status active)', async () => {
+    const out = await subscribe({
       filter: "subject = 'x'",
       target: { kind: 'file', path: '/tmp/transient-ttl.ndjson' },
       consumerLabel: 'transient:abc',
     })
-    // Manually backdate createdAt in registry to 25h ago
-    const sub = getRegistry().get(out.subId)!
-    sub.createdAt = new Date(Date.now() - 25 * 3600 * 1000).toISOString()
-    // sub.expiresAt is null, sub.status is 'active', sub.failureCount is 0
-    expect(sub.expiresAt).toBeNull()
+    // Backdate created_at on the in-memory projection to 25h ago. The
+    // gcTick comparator reads this directly (no need to persist).
+    const sub = getSubStore().get(out.subId)!
+    sub.created_at = new Date(Date.now() - 25 * 3600 * 1000).toISOString()
+    expect(sub.expires_at ?? null).toBeNull()
     expect(sub.status).toBe('active')
 
-    gcTick()
+    await gcTick()
 
-    expect(getRegistry().size()).toBe(0)
+    expect(getSubStore().all().length).toBe(0)
   })
 
-  it('keeps transient sub whose createdAt is < 24h ago', () => {
-    const out = subscribe({
+  it('keeps transient sub whose created_at is < 24h ago', async () => {
+    const out = await subscribe({
       filter: "subject = 'y'",
       target: { kind: 'file', path: '/tmp/transient-fresh.ndjson' },
       consumerLabel: 'transient:xyz',
     })
-    // createdAt is just now — under TTL
-    expect(getRegistry().get(out.subId)?.expiresAt).toBeNull()
+    expect(getSubStore().get(out.subId)?.expires_at ?? null).toBeNull()
 
-    gcTick()
+    await gcTick()
 
-    expect(getRegistry().size()).toBe(1)
+    expect(getSubStore().all().length).toBe(1)
   })
 
-  it('does NOT delete non-transient active sub with no expiresAt', () => {
-    subscribe({
+  it('does NOT delete non-transient active sub with no expires_at', async () => {
+    await subscribe({
       filter: "subject = 'n'",
       target: { kind: 'file', path: '/tmp/normal.ndjson' },
-      // no consumerLabel → null → not transient
+      // no consumerLabel → undefined → not transient
     })
-    expect(getRegistry().size()).toBe(1)
+    expect(getSubStore().all().length).toBe(1)
 
-    gcTick()
+    await gcTick()
 
-    expect(getRegistry().size()).toBe(1)
+    expect(getSubStore().all().length).toBe(1)
   })
 })

@@ -1,83 +1,77 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { closeDb } from '../../../src/event-protocol/sqlite.js'
-import { _resetRegistryForTests } from '../../../src/event-protocol/registry.js'
+import { bootStores, closeStores } from '../../../src/event-protocol/registry.js'
 import { subscribe, validateTarget } from '../../../src/mcp-tools/subscribe.js'
+import { makeCnkHome } from '../../helpers/jsonl-fixture.js'
 
-let cnkHome: string
+let fix: Awaited<ReturnType<typeof makeCnkHome>>
 
-beforeEach(() => {
-  cnkHome = mkdtempSync(join(tmpdir(), 'cnk-sub-'))
-  process.env.CNK_HOME = cnkHome
-  _resetRegistryForTests()
+beforeEach(async () => {
+  fix = await makeCnkHome()
+  await bootStores()
 })
 
-afterEach(() => {
-  closeDb()
-  _resetRegistryForTests()
-  rmSync(cnkHome, { recursive: true, force: true })
-  delete process.env.CNK_HOME
+afterEach(async () => {
+  await closeStores()
+  await fix.cleanup()
 })
 
 describe('subscribe — MVP target kind narrowing (bug_022)', () => {
-  it('rejects target.kind=http (post-MVP)', () => {
-    expect(() =>
+  it('rejects target.kind=http (post-MVP)', async () => {
+    await expect(
       subscribe({
         filter: "subject = 'a'",
         target: { kind: 'http', url: 'http://localhost:9090/e' } as unknown as { kind: 'file'; path: string },
       })
-    ).toThrow(/invalid target\.kind/)
+    ).rejects.toThrow(/invalid target\.kind/)
   })
 
-  it('rejects target.kind=fifo (post-MVP)', () => {
-    expect(() =>
+  it('rejects target.kind=fifo (post-MVP)', async () => {
+    await expect(
       subscribe({
         filter: "subject = 'a'",
         target: { kind: 'fifo', path: '/tmp/myfifo' } as unknown as { kind: 'file'; path: string },
       })
-    ).toThrow(/invalid target\.kind/)
+    ).rejects.toThrow(/invalid target\.kind/)
   })
 
-  it('accepts target.kind=file', () => {
-    expect(() =>
+  it('accepts target.kind=file', async () => {
+    await expect(
       subscribe({
         filter: "subject = 'a'",
         target: { kind: 'file', path: '/tmp/ok.ndjson' },
       })
-    ).not.toThrow()
+    ).resolves.toBeDefined()
   })
 
-  it('accepts target.kind=exec', () => {
-    expect(() =>
+  it('accepts target.kind=exec', async () => {
+    await expect(
       subscribe({
         filter: "subject = 'a'",
         target: { kind: 'exec', cmd: 'notify-send' },
       })
-    ).not.toThrow()
+    ).resolves.toBeDefined()
   })
 })
 
 describe('subscribe — expiresAt RFC3339 validation (bug_005)', () => {
-  it('rejects expiresAt="tomorrow" (not RFC3339)', () => {
-    expect(() =>
+  it('rejects expiresAt="tomorrow" (not RFC3339)', async () => {
+    await expect(
       subscribe({
         filter: "subject = 'a'",
         target: { kind: 'file', path: '/tmp/ok.ndjson' },
         expiresAt: 'tomorrow',
       })
-    ).toThrow('expiresAt must be a valid RFC3339 timestamp')
+    ).rejects.toThrow('expiresAt must be a valid RFC3339 timestamp')
   })
 
-  it('accepts expiresAt="2026-01-01T00:00:00Z" (valid RFC3339)', () => {
-    expect(() =>
+  it('accepts expiresAt="2026-01-01T00:00:00Z" (valid RFC3339)', async () => {
+    await expect(
       subscribe({
         filter: "subject = 'a'",
         target: { kind: 'file', path: '/tmp/ok2.ndjson' },
         expiresAt: '2026-01-01T00:00:00Z',
       })
-    ).not.toThrow()
+    ).resolves.toBeDefined()
   })
 })
 

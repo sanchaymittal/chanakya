@@ -8,13 +8,10 @@
   "bin": { "cnk-statusline": "./dist/main.js" },
   "scripts": {
     "build": "tsc",
-    "test": "vitest run"
+    "test": "bun --bun run vitest run"
   },
-  "dependencies": {
-    "better-sqlite3": "^11.0.0"
-  },
+  "dependencies": {},
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.11",
     "@types/node": "^22.0.0",
     "typescript": "^5.6.0",
     "vitest": "^4.1.0"

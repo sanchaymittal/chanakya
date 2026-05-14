@@ -1,10 +1,9 @@
 import { ulid } from 'ulid'
 import { isAbsolute } from 'node:path'
 import { parse } from '../event-protocol/cesql/parser.js'
-import { insertSub } from '../event-protocol/sub-store.js'
-import { getRegistry } from '../event-protocol/registry.js'
+import { getSubStore } from '../event-protocol/registry.js'
 import { genSigningKey } from '../event-protocol/hmac.js'
-import type { NotifyTarget, Sub } from '../event-protocol/types.js'
+import type { NotifyTarget } from '../event-protocol/types.js'
 
 export interface SubscribeInput {
   filter: string
@@ -69,7 +68,7 @@ export function validateTarget(t: unknown): NotifyTarget {
   return t as NotifyTarget
 }
 
-export function subscribe(input: SubscribeInput): SubscribeOutput {
+export async function subscribe(input: SubscribeInput): Promise<SubscribeOutput> {
   const target = validateTarget(input.target)
   if (input.expiresAt !== undefined && !Number.isFinite(Date.parse(input.expiresAt))) {
     throw new Error('expiresAt must be a valid RFC3339 timestamp')
@@ -79,31 +78,21 @@ export function subscribe(input: SubscribeInput): SubscribeOutput {
   if (mode === 'binary' && signed) {
     throw new Error('mode=binary with signed=true is forbidden in v1 (spec §2.7)')
   }
-  const filterAST = parse(input.filter)  // throws on parse error
+  parse(input.filter)  // throws on parse error — AST is re-parsed lazily in matchSubs
   const subId = `sub_${ulid()}`
   const signingKey = genSigningKey()
   const createdAt = new Date().toISOString()
-  const sub: Sub = {
-    subId,
+  await getSubStore().create({
+    sub_id: subId,
     filter: input.filter,
-    filterAST,
-    target,
+    target_json: target,
     mode,
     signed,
-    oneShot: input.oneShot ?? false,
-    signingKey,
-    signingKeyPrev: null,
-    signingKeyPrevValidUntil: null,
-    expiresAt: input.expiresAt ?? null,
-    lastSeenAt: createdAt,
-    lastSeqByObject: new Map(),
-    failureCount: 0,
-    status: 'active',
-    consumerLabel: input.consumerLabel ?? null,
-    createdAt,
-  }
-  insertSub(sub)
-  getRegistry().add(sub)
+    one_shot: input.oneShot ?? false,
+    signing_key: signingKey,
+    expires_at: input.expiresAt ?? null,
+    consumer_label: input.consumerLabel,
+  })
   return {
     subId,
     signingKey: signingKey.toString('base64'),

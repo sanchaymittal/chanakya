@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { tailFile } from '../src/cli/tail.js'
-import { ensureStateDir, jsonlDir } from '../src/client/paths.js'
+import { subagentsDir } from '../src/client/paths.js'
 
 let home: string
 let prev: string | undefined
@@ -18,7 +18,7 @@ beforeEach(() => {
   home = path.join(tmpdir(), `cnk-tail-${Date.now()}-${Math.random().toString(36).slice(2)}`)
   prev = process.env.CNK_HOME
   process.env.CNK_HOME = home
-  ensureStateDir()
+  fs.mkdirSync(path.join(home, 'subagents'), { recursive: true })
 })
 afterEach(() => {
   fs.rmSync(home, { recursive: true, force: true })
@@ -29,7 +29,7 @@ afterEach(() => {
 describe('tail terminal-type detection', () => {
   it('emits legacy {id,ts,event:{type:done}} events', async () => {
     const id = '11111111-1111-4111-8111-111111111111'
-    const file = path.join(jsonlDir(), `${id}.jsonl`)
+    const file = path.join(subagentsDir(), `${id}.jsonl`)
     fs.writeFileSync(file, '')
     const seen: any[] = []
     const stop = tailFile(id, (e) => seen.push(e))
