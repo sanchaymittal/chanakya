@@ -1,47 +1,33 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { closeDb } from '../../../src/event-protocol/sqlite.js'
-import { nextSeq, _resetSequencerForTests } from '../../../src/event-protocol/sequencer.js'
+import { describe, test, expect, beforeEach, afterEach } from 'vitest'
+import { makeCnkHome } from '../../helpers/jsonl-fixture'
+import { SeqStore } from '../../../src/event-protocol/seq-store-jsonl'
 
-let cnkHome: string
+describe('SeqStore', () => {
+  let fix: Awaited<ReturnType<typeof makeCnkHome>>
+  let s: SeqStore
+  beforeEach(async () => { fix = await makeCnkHome(); s = new SeqStore(); await s.boot() })
+  afterEach(async () => { await s.close(); await fix.cleanup() })
 
-beforeEach(() => {
-  cnkHome = mkdtempSync(join(tmpdir(), 'cnk-seq-'))
-  process.env.CNK_HOME = cnkHome
-  _resetSequencerForTests()
-})
-
-afterEach(() => {
-  closeDb()
-  _resetSequencerForTests()
-  rmSync(cnkHome, { recursive: true, force: true })
-  delete process.env.CNK_HOME
-})
-
-describe('sequencer', () => {
-  it('starts at 1 for a new subject', () => {
-    expect(nextSeq('abc')).toBe(1)
+  test('subject-seq starts at 1', async () => { expect(await s.nextSubjectSeq('foo')).toBe(1) })
+  test('subject-seq monotonic increment', async () => {
+    expect(await s.nextSubjectSeq('foo')).toBe(1)
+    expect(await s.nextSubjectSeq('foo')).toBe(2)
+    expect(await s.nextSubjectSeq('foo')).toBe(3)
   })
-
-  it('strictly monotonic per-subject', () => {
-    expect(nextSeq('abc')).toBe(1)
-    expect(nextSeq('abc')).toBe(2)
-    expect(nextSeq('abc')).toBe(3)
+  test('per-subject independence', async () => {
+    await s.nextSubjectSeq('a'); await s.nextSubjectSeq('a')
+    expect(await s.nextSubjectSeq('b')).toBe(1)
   })
-
-  it('per-subject independent', () => {
-    expect(nextSeq('abc')).toBe(1)
-    expect(nextSeq('xyz')).toBe(1)
-    expect(nextSeq('abc')).toBe(2)
+  test('sub-seq UPSERT semantics', async () => {
+    await s.setSubSeq('sub1', 'subj.x', 5)
+    await s.setSubSeq('sub1', 'subj.x', 10)
+    expect(s.getSubSeq('sub1', 'subj.x')).toBe(10)
   })
-
-  it('rehydrates from sqlite after process restart', () => {
-    expect(nextSeq('abc')).toBe(1)
-    expect(nextSeq('abc')).toBe(2)
-    closeDb()
-    _resetSequencerForTests()
-    expect(nextSeq('abc')).toBe(3)
+  test('boot replay restores subject-seq', async () => {
+    await s.nextSubjectSeq('alpha'); await s.nextSubjectSeq('alpha'); await s.nextSubjectSeq('alpha')
+    await s.close()
+    const fresh = new SeqStore(); await fresh.boot()
+    expect(await fresh.nextSubjectSeq('alpha')).toBe(4)
+    await fresh.close()
   })
 })
