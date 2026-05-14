@@ -1,8 +1,11 @@
 // packages/cnk/src/event-protocol/jsonl-store.ts
-import { open, type FileHandle } from 'node:fs/promises'
+import { open, readFile, rename, unlink, writeFile, type FileHandle } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
-export type AppendLogOptions = { maxDirty?: number }
+export type AppendLogOptions = {
+  /** Max queued appendNoSync calls before back-pressure blocks further appends. */
+  maxDirty?: number
+}
 
 export class AppendLog {
   private fh: FileHandle | null = null
@@ -71,27 +74,29 @@ export class Snapshot<T = unknown> {
   constructor(public readonly path: string) {}
 
   async writeAtomic(data: SnapshotData<T>): Promise<void> {
-    const { writeFile, rename, unlink, open: openFile } = await import('node:fs/promises')
     const nextPath = this.path + '.next'
     await unlink(nextPath).catch(() => {})
     await writeFile(nextPath, JSON.stringify(data), { mode: 0o600 })
-    const fh = await openFile(nextPath, 'r')
+    const fh = await open(nextPath, 'r')
     await fh.datasync()
     await fh.close()
     await rename(nextPath, this.path)
-    const dirFh = await openFile(dirname(this.path), 'r').catch(() => null)
+    // best-effort: not all filesystems support parent-dir fsync (e.g., some networked FS).
+    // We swallow the error rather than fail the whole snapshot — durability of the file
+    // content was already guaranteed by `fh.datasync()` above + atomic rename.
+    const dirFh = await open(dirname(this.path), 'r').catch(() => null)
     await dirFh?.datasync().catch(() => {})
     await dirFh?.close().catch(() => {})
   }
 
   async load(): Promise<SnapshotData<T> | null> {
-    const { readFile } = await import('node:fs/promises')
+    // Any error (ENOENT, corrupt JSON, EACCES) → treat as no snapshot.
+    // Caller is expected to fall back to full log replay on null.
     try { return JSON.parse(await readFile(this.path, 'utf8')) as SnapshotData<T> }
     catch { return null }
   }
 
   async clearCrashResidue(): Promise<void> {
-    const { unlink } = await import('node:fs/promises')
     await unlink(this.path + '.next').catch(() => {})
   }
 }

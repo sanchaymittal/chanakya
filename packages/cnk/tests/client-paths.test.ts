@@ -34,4 +34,20 @@ describe('paths', () => {
     expect((mod as any).dbPath).toBeUndefined()
     expect((mod as any).lockPath).toBeUndefined()
   })
+
+  test('CNK_HOME env override propagates through all helpers', async () => {
+    const original = process.env.CNK_HOME
+    process.env.CNK_HOME = '/tmp/cnk-override-fixture'
+    try {
+      // re-import is not needed because the helpers read env lazily on each call
+      expect(homeCnk()).toBe('/tmp/cnk-override-fixture')
+      expect(singletonLockDir()).toBe('/tmp/cnk-override-fixture/cnkd.lock.d')
+      expect(subsLogPath()).toBe('/tmp/cnk-override-fixture/subs.jsonl')
+      expect(subjectSeqsSnapPath()).toBe('/tmp/cnk-override-fixture/subject-seqs.snap.json')
+      expect(sockPath()).toBe('/tmp/cnk-override-fixture/cnkd.sock')
+    } finally {
+      if (original === undefined) delete process.env.CNK_HOME
+      else process.env.CNK_HOME = original
+    }
+  })
 })

@@ -13,10 +13,10 @@ export async function acquireSingletonLock(lockDir: string, retried = false): Pr
     await mkdir(lockDir, { recursive: false, mode: 0o700 })
     await writeFile(join(lockDir, 'pid'), String(process.pid), { mode: 0o600 })
     return { acquired: true, ownerPid: process.pid }
-  } catch (err: any) {
-    if (err?.code !== 'EEXIST') throw err
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') throw err
     const pidStr = await readFile(join(lockDir, 'pid'), 'utf8').catch(() => '')
-    const existingPid = parseInt(pidStr.trim())
+    const existingPid = parseInt(pidStr.trim(), 10)
     if (existingPid && isAlive(existingPid)) return { acquired: false, ownerPid: existingPid }
     // stale — heal then retry once
     if (retried) return { acquired: false, ownerPid: existingPid || -1 }
