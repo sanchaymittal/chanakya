@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import Database from 'better-sqlite3'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,17 +17,22 @@ afterEach(() => {
   rmSync(tmp, { recursive: true, force: true })
 })
 
-function seedDb(rows: Array<{ id: string; pid: number; adapter: string; ts: number }>): void {
-  const db = new Database(join(tmp, 'cnk.db'))
-  db.exec(`CREATE TABLE subagent_pids (
-    subagent_id TEXT PRIMARY KEY,
-    pid INTEGER NOT NULL,
-    adapter TEXT NOT NULL,
-    started_at INTEGER NOT NULL
-  )`)
-  const stmt = db.prepare('INSERT INTO subagent_pids VALUES (?, ?, ?, ?)')
-  for (const r of rows) stmt.run(r.id, r.pid, r.adapter, r.ts)
-  db.close()
+/** Write pid records to pids.jsonl */
+function seedPids(rows: Array<{ id: string; pid: number; adapter: string; ts: string }>): void {
+  const lines = rows
+    .map((r) =>
+      JSON.stringify({
+        v: 1,
+        op: 'record',
+        ts: r.ts,
+        subagent_id: r.id,
+        pid: r.pid,
+        adapter: r.adapter,
+        started_at: r.ts,
+      }),
+    )
+    .join('\n')
+  writeFileSync(join(tmp, 'pids.jsonl'), lines + '\n')
 }
 
 function seedJsonl(id: string, cwd: string, extra: object[] = []): void {
@@ -48,7 +52,7 @@ function seedJsonl(id: string, cwd: string, extra: object[] = []): void {
 }
 
 describe('runStatusline', () => {
-  it('emits empty when no db', async () => {
+  it('emits empty when no pids.jsonl', async () => {
     const out = await runStatusline({
       stdinJson: { workspace: { current_dir: '/repo' } },
       isAlive: () => true,
@@ -61,16 +65,17 @@ describe('runStatusline', () => {
   const UUID_B = '22222222-2222-4222-8222-222222222222'
 
   it('filters by cwd', async () => {
-    seedDb([
-      { id: UUID_A, pid: 100, adapter: 'codex', ts: 1700000000000 - 12000 },
-      { id: UUID_B, pid: 200, adapter: 'gemini', ts: 1700000000000 - 8000 },
+    const nowMs = 1700000000000
+    seedPids([
+      { id: UUID_A, pid: 100, adapter: 'codex', ts: new Date(nowMs - 12000).toISOString() },
+      { id: UUID_B, pid: 200, adapter: 'gemini', ts: new Date(nowMs - 8000).toISOString() },
     ])
     seedJsonl(UUID_A, '/repo/x')
     seedJsonl(UUID_B, '/repo/y')
     const out = await runStatusline({
       stdinJson: { workspace: { current_dir: '/repo/x' } },
       isAlive: () => true,
-      now: () => 1700000000000,
+      now: () => nowMs,
     })
     expect(out).toContain('1 cnk')
     expect(out).toContain('codex')
@@ -78,23 +83,25 @@ describe('runStatusline', () => {
   })
 
   it('falls back to top-level cwd when workspace missing', async () => {
-    seedDb([{ id: UUID_A, pid: 100, adapter: 'codex', ts: 1700000000000 - 5000 }])
+    const nowMs = 1700000000000
+    seedPids([{ id: UUID_A, pid: 100, adapter: 'codex', ts: new Date(nowMs - 5000).toISOString() }])
     seedJsonl(UUID_A, '/repo/x')
     const out = await runStatusline({
       stdinJson: { cwd: '/repo/x' },
       isAlive: () => true,
-      now: () => 1700000000000,
+      now: () => nowMs,
     })
     expect(out).toContain('codex 5s')
   })
 
   it('filters dead pids', async () => {
-    seedDb([{ id: UUID_A, pid: 100, adapter: 'codex', ts: 1700000000000 - 5000 }])
+    const nowMs = 1700000000000
+    seedPids([{ id: UUID_A, pid: 100, adapter: 'codex', ts: new Date(nowMs - 5000).toISOString() }])
     seedJsonl(UUID_A, '/repo/x')
     const out = await runStatusline({
       stdinJson: { workspace: { current_dir: '/repo/x' } },
       isAlive: () => false,
-      now: () => 1700000000000,
+      now: () => nowMs,
     })
     expect(out).toBe('')
   })
