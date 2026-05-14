@@ -28,7 +28,8 @@ describe('CockpitView', () => {
     await renderOnce()
     const frame = captureCharFrame()
     expect(frame).toContain('claude-code')   // table row
-    expect(frame).toContain('tool_call')     // drill-down LiveTail
+    expect(frame).toContain('●')             // drill-down LiveTail via ToolCallGroup
+    expect(frame).toContain('ls')            // tool name visible
   })
 
   it('LiveTail shows empty state when no rows', async () => {

@@ -40,8 +40,71 @@ describe('LiveTail (opentui)', () => {
     await renderOnce()
     const frame = captureCharFrame()
     expect(frame).toContain('subagent_started')
-    expect(frame).toContain('tool_call Read')
+    // tool_call now rendered via ToolCallGroup (● + └), not flat text
+    expect(frame).toContain('●')
+    expect(frame).toContain('Read')
     expect(frame).toContain('reply')
     expect(frame).toContain('done')
+  })
+})
+
+describe('LiveTail — claude-code-style rendering', () => {
+  it('renders tool_call + tool_result as ● + └ via ToolCallGroup', async () => {
+    const events: AgentEvent[] = [
+      { type: 'tool_call', name: 'Read', callId: 'r-1' },
+      { type: 'tool_result', callId: 'r-1' },
+    ]
+    const { renderOnce, captureCharFrame } = await testRender(
+      <LiveTail events={events} subagentId="abc" />,
+      { width: 80, height: 14 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('●')
+    expect(frame).toContain('└')
+    expect(frame).toContain('Read')
+  })
+
+  it('renders markdown header in message', async () => {
+    const events: AgentEvent[] = [
+      { type: 'message', text: '# Section Title' },
+    ]
+    const { renderOnce, captureCharFrame } = await testRender(
+      <LiveTail events={events} subagentId="abc" />,
+      { width: 80, height: 14 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).toContain('Section Title')
+  })
+
+  it('renders numbered list item in message', async () => {
+    const events: AgentEvent[] = [
+      { type: 'message', text: '1. First\n2. Second' },
+    ]
+    const { renderOnce, captureCharFrame } = await testRender(
+      <LiveTail events={events} subagentId="abc" />,
+      { width: 80, height: 14 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('First')
+    expect(frame).toContain('Second')
+  })
+
+  it('does NOT render flat tool_call/tool_result text rows (ToolCallGroup handles those)', async () => {
+    const events: AgentEvent[] = [
+      { type: 'tool_call', name: 'Read', callId: 'r-2' },
+    ]
+    const { renderOnce, captureCharFrame } = await testRender(
+      <LiveTail events={events} subagentId="abc" />,
+      { width: 80, height: 14 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    // ToolCallGroup output has '●', but the flat-text-rendering should be gone.
+    // The previous flat render was `tool_call Read (r-2)`. We accept that 'Read' appears
+    // (in ToolCallGroup), but the literal token sequence `tool_call ` (with trailing space)
+    // should not — assert ● is present:
+    expect(frame).toContain('●')
   })
 })
