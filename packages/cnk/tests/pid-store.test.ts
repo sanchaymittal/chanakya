@@ -1,35 +1,26 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import fs from 'node:fs'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
-import { recordSubagent, listLiveSubagents, removeSubagent } from '../src/daemon/pid-store.js'
-import { closeDb } from '../src/event-protocol/sqlite.js'
+import { describe, test, expect, beforeEach, afterEach } from 'vitest'
+import { makeCnkHome } from './helpers/jsonl-fixture'
+import { PidStore } from '../src/daemon/pid-store-jsonl'
 
-let home: string
-let prev: string | undefined
-beforeEach(() => {
-  prev = process.env.CNK_HOME
-  home = path.join(tmpdir(), `cnk-pid-${Date.now()}-${Math.random().toString(36).slice(2)}`)
-  process.env.CNK_HOME = home
-  fs.mkdirSync(home, { recursive: true })
-})
-afterEach(() => {
-  closeDb()
-  fs.rmSync(home, { recursive: true, force: true })
-  if (prev) process.env.CNK_HOME = prev; else delete process.env.CNK_HOME
-})
+describe('PidStore', () => {
+  let fix: Awaited<ReturnType<typeof makeCnkHome>>
+  let p: PidStore
+  beforeEach(async () => { fix = await makeCnkHome(); p = new PidStore(); await p.boot() })
+  afterEach(async () => { await p.close(); await fix.cleanup() })
 
-describe('pid-store', () => {
-  it('records and lists', () => {
-    recordSubagent({ subagentId: 'A', pid: 99999, adapter: 'mock', startedAt: Date.now() })
-    const live = listLiveSubagents((p) => p === 99999)
-    expect(live).toHaveLength(1)
-    expect(live[0].subagentId).toBe('A')
+  test('record + list', async () => {
+    await p.record('sa1', 12345, 'claude-code')
+    expect(p.list()).toEqual([expect.objectContaining({ subagent_id: 'sa1', pid: 12345, adapter: 'claude-code' })])
   })
-
-  it('removeSubagent deletes by id', () => {
-    recordSubagent({ subagentId: 'A', pid: 1, adapter: 'mock', startedAt: 0 })
-    removeSubagent('A')
-    expect(listLiveSubagents(() => true)).toHaveLength(0)
+  test('remove drops entry', async () => {
+    await p.record('sa1', 12345, 'claude-code')
+    await p.remove('sa1')
+    expect(p.list()).toEqual([])
+  })
+  test('boot replay restores entries', async () => {
+    await p.record('sa2', 999, 'codex'); await p.close()
+    const fresh = new PidStore(); await fresh.boot()
+    expect(fresh.list()).toHaveLength(1)
+    await fresh.close()
   })
 })
