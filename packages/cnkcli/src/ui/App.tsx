@@ -19,6 +19,7 @@ import { runHandler, type HandlerContext } from '../slash/handlers.js'
 import type { AdapterName } from '../daemon/adapters.js'
 import type { DaemonClient, NotifyTarget } from '../daemon/client.js'
 import type { Focus, PanelFocus } from './HintLine.js'
+import type { AgentEvent } from '../render/types.js'
 
 /**
  * Daemon's trust boundary rejects dispatch w/o notify[] (zero-token-burn).
@@ -36,6 +37,10 @@ export interface AppProps {
 }
 
 type Modal = null | 'agent-picker' | 'help'
+
+// Keep at most this many user-prompt echoes in the local buffer. They appear
+// first in the tail so recent prompts are visible alongside daemon events.
+const MAX_USER_PROMPTS = 5
 
 export function App({ daemon }: AppProps): React.ReactNode {
   const renderer = useRenderer()
@@ -66,6 +71,11 @@ export function App({ daemon }: AppProps): React.ReactNode {
     ? rows.find((r) => r.subagentId === combined[effectiveIdx].subagentId) ?? null
     : null
   const tail = useTail(effectiveSelectedId)
+
+  // Local user-prompt events — injected on Composer submit so the user's
+  // message appears in LiveTail immediately before the daemon JSONL responds.
+  // Scoped globally (not per-subagent) for simplicity; appears first in tail.
+  const [userPrompts, setUserPrompts] = useState<AgentEvent[]>([])
 
   const [activeAgent, setActiveAgent] = useState<AdapterName | null>(readActiveAgent)
   const [promptHistory, setPromptHistory] = useState<string[]>(readHistory)
@@ -225,6 +235,9 @@ export function App({ daemon }: AppProps): React.ReactNode {
       ctx.log('no active agent. Tab to pick one.')
       return
     }
+    // Inject user_prompt event into local tail so LiveTail renders the user's
+    // message as a distinct block before the daemon JSONL arrives.
+    setUserPrompts((prev) => [...prev.slice(-MAX_USER_PROMPTS + 1), { type: 'user_prompt', text }])
     try {
       const id = await daemon.dispatch({
         agent: activeAgent,
@@ -242,7 +255,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
     <box flexDirection="column" justifyContent="flex-end" width={width} height={height}>
       {mode === 'chat' ? (
         <ChatView
-          events={tail}
+          events={[...userPrompts, ...tail]}
           subagentId={effectiveSelectedId}
           active={rows}
           history={history}
@@ -253,7 +266,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
           modalScroll={modalScroll}
         />
       ) : (
-        <CockpitView rows={rows} selectedIdx={effectiveIdx >= 0 && combined[effectiveIdx].kind === 'active' ? effectiveIdx : 0} events={tail} />
+        <CockpitView rows={rows} selectedIdx={effectiveIdx >= 0 && combined[effectiveIdx].kind === 'active' ? effectiveIdx : 0} events={[...userPrompts, ...tail]} />
       )}
       {log.length > 0 ? (
         <box flexDirection="column">
