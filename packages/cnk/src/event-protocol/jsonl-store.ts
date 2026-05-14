@@ -79,22 +79,42 @@ export class AppendLog {
    * appends open a fresh file at `path`.
    * Returns the old path so the caller can clean it up after the snapshot is durable.
    *
-   * Race safety: we capture and null out `this.fh` before any await, so concurrent
-   * appendAndSync calls that started after this capture get a fresh fh via ensureOpen.
+   * Race safety (two parts):
+   *
+   *  1. Capture+null `this.fh` BEFORE any await — concurrent callers that hit
+   *     `ensureOpen()` after this point see `this.fh === null` and re-open at
+   *     `this.path` (which is, post-rename, the fresh log).
+   *
+   *  2. Drain `this.dirty` against the CAPTURED handle (not via syncIfDirty(),
+   *     which would resume waiters too early). Wake the queued waiters ONLY
+   *     AFTER `rename(this.path, oldPath)` completes, so any waiter that
+   *     immediately calls `ensureOpen()` opens a fresh inode at `this.path`,
+   *     not the old inode that's about to be renamed + unlinked.
+   *
+   * If we instead resumed waiters before the rename, libuv could schedule a
+   * waiter's `open(this.path)` before our `rename()` syscall lands — that fh
+   * would refer to the same inode that becomes `.compacting`, and the waiter's
+   * writes would be lost when Phase B unlinks `.compacting`.
    */
   async rotate(): Promise<string> {
-    // Flush pending dirty first so we don't lose in-flight writes in the old log.
-    await this.syncIfDirty()
-    // Capture and null out fh BEFORE any further awaits to prevent races where
-    // concurrent callers re-open the file between close and rename.
+    // Capture+null fh FIRST so callers post-await see this.fh === null.
     const oldFh = this.fh
     this.fh = null
+    // Drain dirty buffer against the captured handle WITHOUT resolving waiters.
+    if (oldFh && this.dirty > 0) {
+      await oldFh.datasync()
+      this.dirty = 0
+    }
     if (oldFh) await oldFh.close()
     const oldPath = this.path + '.compacting'
     await unlink(oldPath).catch(() => {})
     await rename(this.path, oldPath).catch(() => {}) // may ENOENT if log is empty — that's fine
     // Reset counters so the fresh log starts clean.
     this.resetCounters()
+    // NOW wake waiters — `this.path` is empty, ensureOpen() will create fresh.
+    const ws = this.waiters
+    this.waiters = []
+    for (const w of ws) w()
     return oldPath
   }
 

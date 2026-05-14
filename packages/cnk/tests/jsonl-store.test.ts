@@ -1,6 +1,7 @@
 // packages/cnk/tests/jsonl-store.test.ts
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, readFile, stat } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { AppendLog, Snapshot } from '../src/event-protocol/jsonl-store'
@@ -63,6 +64,71 @@ describe('AppendLog', () => {
     await log.appendAndSync({ v: 1 })
     const s = await stat(join(dir, 'm.jsonl'))
     expect(s.mode & 0o777).toBe(0o600)
+  })
+
+  describe('rotate() race against blocked waiters', () => {
+    // P1 from PR #425 code review: pre-fix, syncIfDirty() inside rotate()
+    // resumed FIFO-queued waiters BEFORE rename() — those waiters re-entered
+    // ensureOpen() and wrote into the inode that Phase B then renamed to
+    // .compacting + unlinked. DATA LOSS. Fix: drain against captured fh,
+    // wake waiters AFTER rename. These tests prove the race is fixed.
+
+    test('waiters blocked at maxDirty resume into POST-rotate file, not .compacting', async () => {
+      const path = join(dir, 'race.jsonl')
+      const log = new AppendLog(path, { maxDirty: 5 })
+      // Fill the dirty queue exactly to cap with pre-rotate records.
+      for (let i = 0; i < 5; i++) await log.appendNoSync({ pre: i })
+      // Queue waiters past the cap — these are BLOCKED inside appendNoSync.
+      const waiterPromises: Promise<void>[] = []
+      for (let i = 0; i < 10; i++) waiterPromises.push(log.appendNoSync({ post: i }))
+      // Settle the queue so the waiters are parked.
+      await new Promise((r) => setTimeout(r, 10))
+      // Rotate — must NOT lose any waiter write.
+      const oldPath = await log.rotate()
+      // Wait for all waiters to complete their writes against the post-rotate file.
+      await Promise.all(waiterPromises)
+      await log.syncIfDirty()
+
+      // .compacting contains only the 5 pre-rotate records (no waiter records).
+      const compactingExists = existsSync(oldPath)
+      if (compactingExists) {
+        const compacting = (await readFile(oldPath, 'utf8')).trim().split('\n').filter(Boolean)
+        for (const line of compacting) {
+          const rec = JSON.parse(line)
+          expect(rec).not.toHaveProperty('post')
+          expect(rec).toHaveProperty('pre')
+        }
+        expect(compacting.length).toBe(5)
+      }
+      // The post-rotate file at `path` contains all 10 waiter records, no pre-rotate records.
+      const fresh = (await readFile(path, 'utf8')).trim().split('\n').filter(Boolean)
+      expect(fresh.length).toBe(10)
+      for (const line of fresh) {
+        const rec = JSON.parse(line)
+        expect(rec).not.toHaveProperty('pre')
+        expect(rec).toHaveProperty('post')
+      }
+    })
+
+    test('stress: 5 iterations all preserve waiter writes (flake check)', async () => {
+      for (let iter = 0; iter < 5; iter++) {
+        const path = join(dir, `race-${iter}.jsonl`)
+        const log = new AppendLog(path, { maxDirty: 3 })
+        for (let i = 0; i < 3; i++) await log.appendNoSync({ pre: i })
+        const waiters: Promise<void>[] = []
+        for (let i = 0; i < 8; i++) waiters.push(log.appendNoSync({ post: i, iter }))
+        await new Promise((r) => setTimeout(r, 5))
+        await log.rotate()
+        await Promise.all(waiters)
+        await log.syncIfDirty()
+        const fresh = (await readFile(path, 'utf8')).trim().split('\n').filter(Boolean)
+        expect(fresh.length).toBe(8)
+        for (const line of fresh) {
+          const rec = JSON.parse(line)
+          expect(rec.post).toBeGreaterThanOrEqual(0)
+        }
+      }
+    })
   })
 })
 
