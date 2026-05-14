@@ -78,7 +78,7 @@ export async function ensureDaemonRunning(opts: EnsureOptions): Promise<void> {
       await firstBootHousekeeping(homeCnk())
       const isAlive = opts.isAlive ?? defaultIsAlive
       const sockOk = opts.isSocketConnectable ?? probeSockConnectable
-      const readyTimeoutMs = opts.readyTimeoutMs ?? 10_000
+      const readyTimeoutMs = opts.readyTimeoutMs ?? 60_000
       const { acquired } = await acquireSingletonLock(singletonLockDir())
       if (!acquired) {
         // Another process is spawning the daemon. Wait for it to become
@@ -107,9 +107,9 @@ export async function ensureDaemonRunning(opts: EnsureOptions): Promise<void> {
         }
         await opts.spawnFn()
         if (!opts.isSocketConnectable) {
-          // 10s timeout: 5s was tight when daemon cold-starts under busy macOS
-          // (Bun spawn + Node startup + DB open). 10s gives headroom without
-          // making real-failure cases drag.
+          // 60s timeout: cold-start with large JSONL state (1k+ subagent
+          // records) routinely takes 15-30s on macOS. Daemon writes cnkd.json
+          // up-front so most of the wait is for sockOk to flip true.
           const ready = await waitForReady(readyTimeoutMs, opts.expectedVersion, isAlive)
           if (!ready) {
             const lastRec = readCnkdJson()
