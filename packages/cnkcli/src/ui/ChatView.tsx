@@ -56,6 +56,8 @@ function summarizeForScrollback(e: AgentEvent): string {
       return `tool_call ${a.name ?? '?'} (${a.callId ?? '?'})`
     case 'tool_result':
       return `tool_result (${a.callId ?? '?'})`
+    case 'user_prompt':
+      return `user: ${(a.text ?? '').slice(0, 500)}`
     case 'message':
       return `message: ${(a.text ?? '').slice(0, 500)}`
     case 'done':

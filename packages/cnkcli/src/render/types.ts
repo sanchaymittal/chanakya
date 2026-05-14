@@ -14,6 +14,7 @@ export type AgentEvent =
   | { type: 'agent_init_failed'; reason?: string }
   | { type: 'tool_call'; name?: string; callId: string }
   | { type: 'tool_result'; callId: string }
+  | { type: 'user_prompt'; text: string }
   | { type: 'message'; text?: string }
   | { type: 'usage' }
   | { type: 'done'; summary?: string }
