@@ -1,6 +1,6 @@
 import { openSync, readSync, closeSync, existsSync, statSync, readFileSync } from 'node:fs'
 import { jsonlPath } from './paths.js'
-import type { AgentEvent, Phase } from './types.js'
+import type { AgentEvent, Phase, UsageEvent } from './types.js'
 
 const DEFAULT_TAIL_BYTES = 32768
 
@@ -145,16 +145,14 @@ export function classifyPhase(events: AgentEvent[]): Phase {
  * (b) JSONL rarely exceeds a few MB, (c) accumulator runs at most every 1s tick.
  * Gracefully skips malformed JSON lines.
  */
-export function readAllUsageEvents(
-  subagentId: string,
-): Array<{ type: 'usage'; inputTokens?: number; outputTokens?: number; cachedTokens?: number }> {
+export function readAllUsageEvents(subagentId: string): UsageEvent[] {
   let raw: string
   try {
     raw = readFileSync(jsonlPath(subagentId), 'utf8')
   } catch {
     return []
   }
-  const out: Array<{ type: 'usage'; inputTokens?: number; outputTokens?: number; cachedTokens?: number }> = []
+  const out: UsageEvent[] = []
   for (const line of raw.split('\n')) {
     if (line.length === 0) continue
     try {

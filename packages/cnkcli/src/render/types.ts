@@ -7,6 +7,13 @@ export interface SubagentPid {
   startedAt: number
 }
 
+export interface UsageEvent {
+  type: 'usage'
+  inputTokens?: number
+  outputTokens?: number
+  cachedTokens?: number
+}
+
 export type AgentEvent =
   | { type: 'thought'; text?: string }
   | { type: 'agent_init_started' }
@@ -16,7 +23,7 @@ export type AgentEvent =
   | { type: 'tool_result'; callId: string }
   | { type: 'user_prompt'; text: string }
   | { type: 'message'; text?: string }
-  | { type: 'usage'; inputTokens?: number; outputTokens?: number; cachedTokens?: number }
+  | UsageEvent
   | { type: 'done'; summary?: string }
   | { type: 'error'; message?: string }
   | { type: 'subagent_started'; agent: string; cwd: string; intent?: string }

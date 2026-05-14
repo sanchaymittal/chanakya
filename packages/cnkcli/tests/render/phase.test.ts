@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, mkdirSync, appendFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { tailEvents, classifyPhase, lastEventTs } from '../../src/render/phase.js'
+import { tailEvents, classifyPhase, lastEventTs, readAllUsageEvents } from '../../src/render/phase.js'
 import type { AgentEvent } from '../../src/render/types.js'
 
 let tmp: string
@@ -164,12 +164,10 @@ describe('readAllUsageEvents', () => {
   })
 
   it('returns empty array when JSONL absent', () => {
-    const { readAllUsageEvents } = require('../../src/render/phase.js')
     expect(readAllUsageEvents('00000000-0000-4000-8000-000000000001')).toEqual([])
   })
 
   it('returns only usage events from the JSONL', () => {
-    const { readAllUsageEvents } = require('../../src/render/phase.js')
     const id = '00000000-0000-4000-8000-000000000002'
     const path = join(tmpRU, 'subagents', `${id}.jsonl`)
     const lines = [
@@ -188,7 +186,6 @@ describe('readAllUsageEvents', () => {
   })
 
   it('survives malformed JSONL lines (graceful skip)', () => {
-    const { readAllUsageEvents } = require('../../src/render/phase.js')
     const id = '00000000-0000-4000-8000-000000000003'
     const path = join(tmpRU, 'subagents', `${id}.jsonl`)
     appendFileSync(path, [
