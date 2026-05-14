@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { writeCnkdJson, readCnkdJson, isVersionMatch, unlinkCnkdJson } from '../src/daemon/cnkd-json.js'
-import { jsonPath } from '../src/client/paths.js'
+import { registryPath } from '../src/client/paths.js'
 
 let prev: string | undefined
 const home = path.join(tmpdir(), `cnk-test-${Date.now()}`)
@@ -29,13 +29,13 @@ describe('cnkd-json', () => {
 
   it('unlinkCnkdJson removes the registry file', () => {
     writeCnkdJson({ pid: 1, version: '0.0.1', sockPath: '/tmp/x.sock' })
-    expect(fs.existsSync(jsonPath())).toBe(true)
+    expect(fs.existsSync(registryPath())).toBe(true)
     unlinkCnkdJson()
-    expect(fs.existsSync(jsonPath())).toBe(false)
+    expect(fs.existsSync(registryPath())).toBe(false)
   })
 
   it('unlinkCnkdJson is a no-op when the file is missing (ENOENT silent)', () => {
     expect(() => unlinkCnkdJson()).not.toThrow()
-    expect(fs.existsSync(jsonPath())).toBe(false)
+    expect(fs.existsSync(registryPath())).toBe(false)
   })
 })

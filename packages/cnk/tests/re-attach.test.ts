@@ -2,13 +2,24 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { recordSubagent } from '../src/daemon/pid-store.js'
+import { PidStore } from '../src/daemon/pid-store-jsonl.js'
 import { reAttachSubagents } from '../src/daemon/re-attach.js'
+import { bootStores, closeStores } from '../src/event-protocol/registry.js'
 
 const home = path.join(tmpdir(), `cnk-reattach-${Date.now()}`)
 let prev: string | undefined
-beforeEach(() => { prev = process.env.CNK_HOME; process.env.CNK_HOME = home; fs.mkdirSync(home, { recursive: true }) })
-afterEach(() => { fs.rmSync(home, { recursive: true, force: true }); if (prev) process.env.CNK_HOME = prev; else delete process.env.CNK_HOME })
+beforeEach(async () => {
+  prev = process.env.CNK_HOME
+  process.env.CNK_HOME = home
+  fs.mkdirSync(home, { recursive: true })
+  // Boot stores so reAttachSubagents can call getPidStore()
+  await bootStores()
+})
+afterEach(async () => {
+  await closeStores()
+  fs.rmSync(home, { recursive: true, force: true })
+  if (prev) process.env.CNK_HOME = prev; else delete process.env.CNK_HOME
+})
 
 // assertValidSubagentId requires a UUID v4; use real IDs so appendEvent
 // inside re-attach can succeed.
@@ -18,8 +29,18 @@ const DEAD_CLEAN_ID = '33333333-3333-4333-8333-333333333333'
 
 describe('re-attach', () => {
   it('keeps live subagents and seals dead ones', async () => {
-    recordSubagent({ subagentId: ALIVE_ID, pid: process.pid, adapter: 'mock', startedAt: 0 })
-    recordSubagent({ subagentId: DEAD_ID, pid: 1, adapter: 'mock', startedAt: 0 })
+    // Seed via PidStore (since bootStores already booted the singleton,
+    // we must use a fresh instance or the registry singleton directly)
+    const pidStore = new PidStore()
+    await pidStore.boot()
+    await pidStore.record(ALIVE_ID, process.pid, 'mock')
+    await pidStore.record(DEAD_ID, 1, 'mock')
+    await pidStore.close()
+
+    // Re-boot the registry singleton so getPidStore() sees the seeded data
+    await closeStores()
+    await bootStores()
+
     const sealed: string[] = []
     const result = await reAttachSubagents({
       isAlive: (p) => p === process.pid,
@@ -30,7 +51,15 @@ describe('re-attach', () => {
   })
 
   it('does not fire sealCrashed when dead pid already wrote a terminal', async () => {
-    recordSubagent({ subagentId: DEAD_CLEAN_ID, pid: 1, adapter: 'mock', startedAt: 0 })
+    const pidStore = new PidStore()
+    await pidStore.boot()
+    await pidStore.record(DEAD_CLEAN_ID, 1, 'mock')
+    await pidStore.close()
+
+    // Re-boot registry
+    await closeStores()
+    await bootStores()
+
     // Pre-write a terminal event directly to the JSONL file so re-attach
     // sees the subagent as already-sealed (no synthetic terminal needed).
     const subDir = path.join(home, 'subagents')

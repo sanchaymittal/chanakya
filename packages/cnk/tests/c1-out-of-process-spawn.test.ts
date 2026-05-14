@@ -11,17 +11,20 @@ import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { execSync } from 'node:child_process'
+import { bootStores, closeStores } from '../src/event-protocol/registry.js'
 
 let home: string
 let prevHome: string | undefined
 
-beforeEach(() => {
+beforeEach(async () => {
   home = mkdtempSync(path.join(tmpdir(), 'cnk-c1-'))
   prevHome = process.env.CNK_HOME
   process.env.CNK_HOME = home
+  await bootStores()
 })
 
-afterEach(() => {
+afterEach(async () => {
+  await closeStores()
   if (prevHome === undefined) delete process.env.CNK_HOME
   else process.env.CNK_HOME = prevHome
   rmSync(home, { recursive: true, force: true })
@@ -71,14 +74,14 @@ describe('C1 — out-of-process subagent spawn', () => {
 
   it('spawnRunnerForDispatch records pid in pid_store', async () => {
     const { spawnRunnerForDispatch } = await import('../src/daemon/spawn-runner.js')
-    const { listLiveSubagents } = await import('../src/daemon/pid-store.js')
-    // Spawn but kill immediately — we just want to verify recordSubagent ran
-    const out = spawnRunnerForDispatch({ intent: 'pid-test', agent: 'mock' })
-    const live = listLiveSubagents(() => true)
-    const match = live.find((r) => r.subagentId === out.subagentId)
-    expect(match).toBeDefined()
-    expect(match!.adapter).toBe('mock')
+    const { getPidStore } = await import('../src/event-protocol/registry.js')
+    // spawnRunnerForDispatch is now async (awaits PidStore.record)
+    const out = await spawnRunnerForDispatch({ intent: 'pid-test', agent: 'mock' })
+    const pidStore = getPidStore()
+    const rec = pidStore.get(out.subagentId)
+    expect(rec).toBeDefined()
+    expect(rec!.adapter).toBe('mock')
     // Cleanup: kill child
-    try { process.kill(match!.pid, 'SIGTERM') } catch { /* race ok */ }
+    try { process.kill(rec!.pid, 'SIGTERM') } catch { /* race ok */ }
   })
 })
