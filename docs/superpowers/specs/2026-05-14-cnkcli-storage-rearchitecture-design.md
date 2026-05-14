@@ -51,11 +51,13 @@ Replace SQLite (`better-sqlite3` + `bun:sqlite`) entirely as the cnk daemon's co
 ├── sub-seqs.snap.json         # NEW — sub-seqs projection snapshot
 ├── subject-seqs.jsonl         # NEW — per-subject global monotonic seq (hot path)
 ├── subject-seqs.snap.json     # NEW — subject-seqs projection snapshot
-└── subagents/
-    └── <subagent_id>.jsonl    # existing — per-subagent event log (state of record)
+└── events/
+    └── <subject>.jsonl        # existing — per-subagent CloudEvents log (state of record);
+                               # filename `<subject>` is the subagent UUID per CEEnvelope.subject
+                               # written by `appendCEEvent(env)` → `eventsPath(env.subject)`
 ```
 
-**File modes**: all top-level cnk files `0o600`. Directory `~/.cnk/` `0o700`. `~/.cnk/subagents/` `0o700`.
+**File modes**: all top-level cnk files `0o600`. Directory `~/.cnk/` `0o700`. `~/.cnk/events/` `0o700`.
 
 **Deleted on first post-upgrade daemon boot**: `~/.cnk/cnk.db`, `~/.cnk/cnk.db-wal`, `~/.cnk/cnk.db-shm` (one-shot housekeeping, no migration read).
 
@@ -339,12 +341,12 @@ Partial trailing line at EOF (from crash mid-append) is ALWAYS truncate-and-warn
 
 **Required for the §6.1 "monotonicity restored on restart" claim to hold (per Opus review §8.1 P2).**
 
-`broker.ts:30` appends CEEvent JSONL to `~/.cnk/subagents/<id>.jsonl` BEFORE fan-out (durable-first invariant). If `subject-seqs.jsonl` loses its last <700ms via §6.1 timer drift (per Opus review §14.2 jitter answer), the projection's `last_seq` per subject may be stale → on next boot, `broker.emit` could re-issue an already-delivered seq → MONOTONICITY VIOLATION.
+`broker.ts:30` appends CEEvent JSONL to `~/.cnk/events/<id>.jsonl` BEFORE fan-out (durable-first invariant). If `subject-seqs.jsonl` loses its last <700ms via §6.1 timer drift (per Opus review §14.2 jitter answer), the projection's `last_seq` per subject may be stale → on next boot, `broker.emit` could re-issue an already-delivered seq → MONOTONICITY VIOLATION.
 
 **Cross-recovery sequence (runs AFTER all 4 control-plane logs replayed):**
 
 ```
-1. for each subagent JSONL file under ~/.cnk/subagents/:
+1. for each subagent JSONL file under ~/.cnk/events/:
    - scan envelope.sequence + envelope.subject from each event
    - track max(sequence) per subject in shadowMap<subject, seq>
 2. for each subject in subject-seqs projection:
@@ -492,7 +494,7 @@ Rewrite budget: ~17 test files, primarily fixture/setup swaps (`openDb()`/`close
 - `packages/cnk/tests/singleton-lock.test.ts` (atomic-mkdir lock + stale heal + legacy-file-collision unlink)
 - `packages/cnk/tests/boot-replay.test.ts` (cold replay perf + 6 crash recovery scenarios §11)
 - `packages/cnk/tests/compaction.test.ts` (split critical section + atomic rename + crash safety)
-- `packages/cnk/tests/cross-recovery.test.ts` (subject-seq reconciliation from subagents/*.jsonl after sync loss)
+- `packages/cnk/tests/cross-recovery.test.ts` (subject-seq reconciliation from events/*.jsonl after sync loss)
 - `packages/cnk/tests/bun-parity.test.ts` (`bun --bun -e "fs.fdatasyncSync(...)"` smoke)
 - `packages/cnk/tests/soak/100k-crash-soak.test.ts` (merge-gate: 100k seq updates × 5 random crashes, minutes-scale)
 - `packages/cnk/tests/soak/1m-seq-updates.test.ts` (FOLLOW-UP, nightly, NOT merge-gate per Opus review §11.4)

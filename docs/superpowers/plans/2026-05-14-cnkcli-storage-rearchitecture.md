@@ -4,7 +4,7 @@
 
 **Goal:** Eliminate `better-sqlite3` + `proper-lockfile` from `packages/cnk`; replace SQLite control plane with 4 per-concern append-only JSONL logs + snapshots; unify daemon + cnkcli on Bun runtime; kill PR #424 `CNK_NODE_PATH` workaround.
 
-**Architecture:** Daemon-only writer for 4 control-plane logs (`subs.jsonl` + `pids.jsonl` + `sub-seqs.jsonl` + `subject-seqs.jsonl`) with in-memory projection rebuilt on boot via snapshot+tail replay. Atomic-mkdir singleton lock (`cnkd.lock.d/`) replaces `proper-lockfile`. Compaction split into Phase A pointer-swap (μs under mutex) + Phase B background I/O (<200ms). Hot-path tier auto-truncates corrupted records + cross-recovers subject-seqs from `subagents/*.jsonl` durable-first invariant. Per-RPC durability contract enforces fsync-before-ACK for state-of-record mutations and batched-200ms for hot-path emits.
+**Architecture:** Daemon-only writer for 4 control-plane logs (`subs.jsonl` + `pids.jsonl` + `sub-seqs.jsonl` + `subject-seqs.jsonl`) with in-memory projection rebuilt on boot via snapshot+tail replay. Atomic-mkdir singleton lock (`cnkd.lock.d/`) replaces `proper-lockfile`. Compaction split into Phase A pointer-swap (μs under mutex) + Phase B background I/O (<200ms). Hot-path tier auto-truncates corrupted records + cross-recovers subject-seqs from `events/*.jsonl` durable-first invariant. Per-RPC durability contract enforces fsync-before-ACK for state-of-record mutations and batched-200ms for hot-path emits.
 
 **Tech Stack:** TypeScript / Bun runtime (daemon + cnkcli) / `node:fs` + `node:fs/promises` + `node:buffer` (base64) / `vitest` via `bun --bun run vitest` / pino logger / tweetnacl Ed25519 signing.
 
@@ -487,7 +487,7 @@ import {
   pidsLogPath, pidsSnapPath,
   subSeqsLogPath, subSeqsSnapPath,
   subjectSeqsLogPath, subjectSeqsSnapPath,
-  sockPath, registryPath, subagentEventLogPath,
+  sockPath, registryPath,
 } from '../src/client/paths'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -507,7 +507,7 @@ describe('paths', () => {
     ['subjectSeqsSnapPath', subjectSeqsSnapPath(), join(H, 'subject-seqs.snap.json')],
     ['sockPath', sockPath(), join(H, 'cnkd.sock')],
     ['registryPath', registryPath(), join(H, 'cnkd.json')],
-    ['subagentEventLogPath', subagentEventLogPath('abc'), join(H, 'subagents', 'abc.jsonl')],
+    // event log path owned by jsonl-events.ts `eventsPath`, NOT paths.ts (don't re-export)
   ])('%s returns expected path', (_, got, want) => expect(got).toBe(want))
 
   test('dbPath + lockPath are removed exports', async () => {
@@ -539,7 +539,9 @@ export const subSeqsLogPath = (): string => join(homeCnk(), 'sub-seqs.jsonl')
 export const subSeqsSnapPath = (): string => join(homeCnk(), 'sub-seqs.snap.json')
 export const subjectSeqsLogPath = (): string => join(homeCnk(), 'subject-seqs.jsonl')
 export const subjectSeqsSnapPath = (): string => join(homeCnk(), 'subject-seqs.snap.json')
-export const subagentEventLogPath = (id: string): string => join(homeCnk(), 'subagents', `${id}.jsonl`)
+// NOTE: event log path is owned by event-protocol/jsonl-events.ts as `eventsPath(subject)`.
+// `subject` is the subagent UUID per CEEnvelope.subject. Real path = ~/.cnk/events/<subject>.jsonl.
+// Do NOT duplicate the helper here; import from `./event-protocol/jsonl-events` if needed.
 ```
 
 - [ ] **Step 4: Tests pass**
@@ -573,7 +575,9 @@ import { tmpdir } from 'node:os'
 
 export async function makeCnkHome(): Promise<{ home: string; cleanup: () => Promise<void> }> {
   const home = await mkdtemp(join(tmpdir(), 'cnk-fix-'))
-  await mkdir(join(home, 'subagents'), { recursive: true, mode: 0o700 })
+  // event log directory is `~/.cnk/events/` per CEEnvelope.subject layout
+  // (`appendCEEvent` writes to `events/<subject>.jsonl`, where subject = subagent UUID)
+  await mkdir(join(home, 'events'), { recursive: true, mode: 0o700 })
   process.env.CNK_HOME = home
   return { home, cleanup: async () => { await rm(home, { recursive: true, force: true }); delete process.env.CNK_HOME } }
 }
@@ -878,7 +882,7 @@ import { join } from 'node:path'
 import { makeCnkHome } from './helpers/jsonl-fixture'
 import { SeqStore } from '../src/event-protocol/seq-store-jsonl'
 
-describe('cross-recovery from subagents/*.jsonl', () => {
+describe('cross-recovery from events/*.jsonl', () => {
   let fix: Awaited<ReturnType<typeof makeCnkHome>>
   beforeEach(async () => { fix = await makeCnkHome() })
   afterEach(async () => { await fix.cleanup() })
@@ -887,10 +891,17 @@ describe('cross-recovery from subagents/*.jsonl', () => {
     const s = new SeqStore(); await s.boot()
     await s.nextSubjectSeq('topic.x') // = 1
     await s.close()
-    // simulate event JSONL with higher sequences (broker.ts:30 durable-first invariant)
-    const eventLog = join(fix.home, 'subagents', 'agent1.jsonl')
+    // simulate CEEnvelope records in event JSONL (broker.ts:30 durable-first invariant)
+    // ON-DISK SHAPE: CEEnvelope is the top-level object — `env.subject` (UUID) +
+    // `env.sequence` (STRING per types.ts — must parseInt). NOT nested under `envelope`.
+    const eventLog = join(fix.home, 'events', 'topic.x.jsonl')
     for (let i = 2; i <= 5; i++) {
-      await appendFile(eventLog, JSON.stringify({ envelope: { subject: 'topic.x', sequence: i } }) + '\n')
+      await appendFile(eventLog, JSON.stringify({
+        specversion: '1.0', id: `evt-${i}`, source: 'cnk://test', type: 'dev.cnk.subagent.terminal.v1',
+        subject: 'topic.x', time: '2026-05-14T00:00:00Z', datacontenttype: 'application/json',
+        dataschema: '', protocolversion: '1', runtime: 'cnk', agent: 'test',
+        sequence: String(i), data: {},
+      }) + '\n')
     }
     // boot fresh: should cross-recover to 5
     const fresh = new SeqStore(); await fresh.boot()
@@ -965,18 +976,23 @@ export class SeqStore {
   }
 
   private async crossRecoverFromEventLogs(): Promise<void> {
-    const subagentDir = join(homeCnk(), 'subagents')
-    const files = await readdir(subagentDir).catch(() => [] as string[])
+    // §8.2 — CEEnvelope is the TOP-LEVEL JSON object per
+    // `packages/cnk/src/event-protocol/types.ts` (verified pre-impl):
+    //   { specversion: '1.0', id, source, type, subject, time, sequence: STRING, ... }
+    // Written by `appendCEEvent(env)` to `~/.cnk/events/<subject>.jsonl`.
+    // `env.subject` is the SUBAGENT UUID (also the filename). `env.sequence` is a STRING.
+    const eventsDir = join(homeCnk(), 'events')
+    const files = await readdir(eventsDir).catch(() => [] as string[])
     for (const f of files) {
       if (!f.endsWith('.jsonl')) continue
-      const content = await readFile(join(subagentDir, f), 'utf8').catch(() => '')
+      const content = await readFile(join(eventsDir, f), 'utf8').catch(() => '')
       for (const line of content.split('\n')) {
         if (!line.trim()) continue
         try {
-          const obj = JSON.parse(line)
-          const subj = obj?.envelope?.subject
-          const seq = obj?.envelope?.sequence
-          if (typeof subj === 'string' && typeof seq === 'number') {
+          const env = JSON.parse(line)
+          const subj = env?.subject
+          const seq = typeof env?.sequence === 'string' ? parseInt(env.sequence, 10) : env?.sequence
+          if (typeof subj === 'string' && Number.isFinite(seq)) {
             const cur = this.subjectSeqs.get(subj) ?? 0
             if (seq > cur) this.subjectSeqs.set(subj, seq)
           }
