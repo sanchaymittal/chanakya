@@ -16,7 +16,7 @@ export type AgentEvent =
   | { type: 'tool_result'; callId: string }
   | { type: 'user_prompt'; text: string }
   | { type: 'message'; text?: string }
-  | { type: 'usage' }
+  | { type: 'usage'; inputTokens?: number; outputTokens?: number; cachedTokens?: number }
   | { type: 'done'; summary?: string }
   | { type: 'error'; message?: string }
   | { type: 'subagent_started'; agent: string; cwd: string; intent?: string }
