@@ -108,7 +108,9 @@ describe('App composition (opentui)', () => {
   it('closes help modal on Esc after /help opens it', async () => {
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
       <App daemon={fakeDaemon()} />,
-      { width: 120, height: 24 },
+      // Height bumped to 40: BannerHeader adds ~4 rows at top; at 24 rows the
+      // modal content overlaps the header text in opentui's flex layout.
+      { width: 120, height: 40 },
     )
     await renderOnce()
     await act(async () => {
@@ -253,5 +255,17 @@ describe('App composition (opentui)', () => {
     })
     await renderOnce()
     expect(captureCharFrame()).toContain('█')  // still composer
+  })
+})
+
+describe('App — claude-code visual clone integration', () => {
+  it('renders BannerHeader at top w/ cnkcli name', async () => {
+    const { renderOnce, captureCharFrame } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 40 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('cnkcli')
   })
 })

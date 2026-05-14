@@ -1,13 +1,18 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { execSync } from 'node:child_process'
 import { Composer } from './Composer.js'
 import { ChatView } from './ChatView.js'
 import { CockpitView } from './CockpitView.js'
 import { Statusline } from './Statusline.js'
 import { AgentPicker } from './AgentPicker.js'
+import { BannerHeader } from './BannerHeader.js'
+import { AgentChip } from './AgentChip.js'
+import { ThinkingTicker } from './ThinkingTicker.js'
+import { TaskList } from './TaskList.js'
 import { useSubagents } from '../hooks/useSubagents.js'
 import { useTail } from '../hooks/useTail.js'
 import { useHistory } from '../hooks/useHistory.js'
@@ -20,6 +25,11 @@ import type { AdapterName } from '../daemon/adapters.js'
 import type { DaemonClient, NotifyTarget } from '../daemon/client.js'
 import type { Focus, PanelFocus } from './HintLine.js'
 import type { AgentEvent } from '../render/types.js'
+import { createRequire } from 'node:module'
+const _require = createRequire(import.meta.url)
+const pkg = _require('../../package.json') as { version: string }
+
+const ADAPTERS = ['claude','codex','opencode','gemini','antigravity','mock']
 
 /**
  * Daemon's trust boundary rejects dispatch w/o notify[] (zero-token-burn).
@@ -88,6 +98,25 @@ export function App({ daemon }: AppProps): React.ReactNode {
   const [panelFocus, setPanelFocus] = useState<PanelFocus>('active')
   const [modalSubagentId, setModalSubagentId] = useState<string | null>(null)
   const [modalScroll, setModalScroll] = useState(0)
+
+  // Branch read once at mount; falls back to null on git failure.
+  const [branch] = useState<string | null>(() => {
+    try {
+      return execSync('git rev-parse --abbrev-ref HEAD', { cwd: process.cwd(), stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim()
+    } catch {
+      return null
+    }
+  })
+  // Uptime ticks every 1s.
+  const [uptimeSec, setUptimeSec] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setUptimeSec(Math.floor(process.uptime())), 1000)
+    return () => clearInterval(t)
+  }, [])
+  // Ctrl-X Ctrl-K chord state — needs both useState (re-renders) and useRef (stale-closure-safe read in keyboard handler)
+  const [, setChordPending] = useState(false)
+  const chordPendingRef = useRef(false)
+  const chordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const switchMode = (m: Mode): void => {
     setMode(m)
@@ -167,6 +196,44 @@ export function App({ daemon }: AppProps): React.ReactNode {
           setModalScroll(0)
           setFocus('modal')
         }
+        return
+      }
+      // x → cancel selected (panel focus only)
+      if (key.sequence === 'x' && !key.ctrl) {
+        if (selected) {
+          void daemon.cancel(selected.subagentId).then((r) => {
+            setLog((prev) => [
+              ...prev.slice(-19),
+              (r as { ok?: boolean } | undefined)?.ok !== false
+                ? `cancelled ${selected.subagentId}`
+                : `cancel failed: ${selected.subagentId}`,
+            ])
+          }).catch(() => setLog((prev) => [...prev.slice(-19), 'cancel error']))
+        } else {
+          setLog((prev) => [...prev.slice(-19), 'no selection to cancel'])
+        }
+        return
+      }
+      // ctrl-x ctrl-k chord → cancel all live subagents
+      if (key.ctrl && key.sequence === 'x') {
+        chordPendingRef.current = true
+        setChordPending(true)
+        if (chordTimerRef.current) clearTimeout(chordTimerRef.current)
+        chordTimerRef.current = setTimeout(() => {
+          chordPendingRef.current = false
+          setChordPending(false)
+          chordTimerRef.current = null
+        }, 1000)
+        return
+      }
+      if (chordPendingRef.current && key.ctrl && key.sequence === 'k') {
+        if (chordTimerRef.current) { clearTimeout(chordTimerRef.current); chordTimerRef.current = null }
+        chordPendingRef.current = false
+        setChordPending(false)
+        const count = rows.length
+        void Promise.all(rows.map((r) => daemon.cancel(r.subagentId)))
+          .then(() => setLog((prev) => [...prev.slice(-19), `cancel-all dispatched (${count})`]))
+          .catch(() => setLog((prev) => [...prev.slice(-19), 'cancel-all error']))
         return
       }
       return  // Panel swallows other keys
@@ -255,6 +322,24 @@ export function App({ daemon }: AppProps): React.ReactNode {
 
   return (
     <box flexDirection="column" justifyContent="flex-end" width={width} height={height}>
+      <BannerHeader
+        version={pkg.version}
+        bunVersion={process.versions.bun ?? 'node'}
+        adapters={ADAPTERS}
+        cwd={process.cwd()}
+      />
+      {selected && (selected.phase === 'init' || selected.phase === 'tool' || selected.phase === 'thinking') ? (
+        <box flexDirection="column">
+          <ThinkingTicker
+            subagentId={selected.subagentId}
+            phase={selected.phase}
+            wallSec={selected.wallSec}
+            tokensIn={selected.tokensIn}
+            tokensOut={selected.tokensOut}
+          />
+          <TaskList phase={selected.phase} />
+        </box>
+      ) : null}
       {mode === 'chat' ? (
         <ChatView
           events={[...userPrompts, ...tail]}
@@ -284,7 +369,11 @@ export function App({ daemon }: AppProps): React.ReactNode {
         activeAgent={activeAgent}
         mode={mode}
         historyCount={history.length}
+        bunVersion={process.versions.bun ?? 'node'}
+        branch={branch}
+        uptimeSec={uptimeSec}
       />
+      <AgentChip activeAgent={activeAgent} />
       <Composer
         activeAgent={activeAgent}
         onSubmit={onSubmit}
@@ -304,14 +393,16 @@ export function App({ daemon }: AppProps): React.ReactNode {
       {modal === 'help' ? (
         <box flexDirection="column" padding={1}>
           <text>cnkcli — keybinds</text>
-          <text>  Tab            open AgentPicker</text>
-          <text>  Esc            close AgentPicker (or this modal)</text>
-          <text>  Alt-1 / Alt-2  switch mode (chat / cockpit)</text>
-          <text>  Ctrl-N / Ctrl-P  next / prev active subagent</text>
-          <text>  Enter          submit composer</text>
-          <text>  Alt+Enter      newline in composer</text>
-          <text>  ↑/↓ in prompt  cycle history</text>
-          <text>  j/k            navigate in AgentPicker</text>
+          <text>  Tab               open AgentPicker</text>
+          <text>  Esc               close AgentPicker (or this modal) / step focus back</text>
+          <text>  Alt-1 / Alt-2     switch mode (chat / cockpit)</text>
+          <text>  Ctrl-N / Ctrl-P   next / prev active subagent</text>
+          <text>  x                 cancel selected (panel focus)</text>
+          <text>  ctrl+x ctrl+k     cancel all live subagents (panel focus)</text>
+          <text>  Enter             submit composer / open detail (panel focus)</text>
+          <text>  Alt+Enter         newline in composer</text>
+          <text>  ↑/↓ in prompt     cycle history</text>
+          <text>  j/k               navigate in AgentPicker</text>
           <text> </text>
           <text>slash commands: /codingagent  /dispatch  /cancel  /help  /quit</text>
           <text> </text>
