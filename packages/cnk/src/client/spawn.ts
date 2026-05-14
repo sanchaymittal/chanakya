@@ -1,8 +1,9 @@
-import lockfile from 'proper-lockfile'
+import { mkdir } from 'node:fs/promises'
 import fs from 'node:fs'
 import net from 'node:net'
-import { lockPath, sockPath, ensureStateDir } from './paths.js'
+import { homeCnk, singletonLockDir, sockPath } from './paths.js'
 import { readCnkdJson, isVersionMatch, unlinkCnkdJson } from '../daemon/cnkd-json.js'
+import { acquireSingletonLock, releaseSingletonLock, firstBootHousekeeping } from '../daemon/singleton-lock.js'
 
 export interface EnsureOptions {
   spawnFn: () => Promise<void>
@@ -42,14 +43,17 @@ export async function ensureDaemonRunning(opts: EnsureOptions): Promise<void> {
   if (inflight) return inflight
   inflight = (async () => {
     try {
-      // Important #7 — ensure ~/.cnk/ exists before any lockfile/cnkd.json writes.
-      ensureStateDir()
-      if (!fs.existsSync(lockPath())) fs.writeFileSync(lockPath(), '')
-      const release = await lockfile.lock(lockPath(), { retries: { retries: 20, factor: 1, minTimeout: 25, maxTimeout: 100 } })
+      // Ensure ~/.cnk/ exists before any lock/cnkd.json writes.
+      await mkdir(homeCnk(), { recursive: true })
+      // §10.2 first-boot housekeeping: removes legacy proper-lockfile file +
+      // stale SQLite DB files left by pre-JSONL versions.
+      await firstBootHousekeeping(homeCnk())
+      const { acquired } = await acquireSingletonLock(singletonLockDir())
+      if (!acquired) return  // another process already owns the lock; let it do the work
       try {
         const isAlive = opts.isAlive ?? defaultIsAlive
-        // Important #8 — connect-probe (not just existsSync) so a stale
-        // socket file from a crashed daemon triggers respawn.
+        // Connect-probe (not just existsSync) so a stale socket file from a
+        // crashed daemon triggers respawn.
         const sockOk = opts.isSocketConnectable ?? probeSockConnectable
         const rec = readCnkdJson()
         if (rec && isAlive(rec.pid) && isVersionMatch(rec, opts.expectedVersion) && (await sockOk())) return
@@ -82,7 +86,7 @@ export async function ensureDaemonRunning(opts: EnsureOptions): Promise<void> {
             throw new Error(`cnk daemon failed to become ready within timeout (${diag})`)
           }
         }
-      } finally { await release() }
+      } finally { await releaseSingletonLock(singletonLockDir()) }
     } finally { inflight = null }
   })()
   return inflight
