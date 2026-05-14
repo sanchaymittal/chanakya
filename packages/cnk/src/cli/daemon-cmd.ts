@@ -1,7 +1,7 @@
 import { startDaemon } from '../daemon/index.js'
 import { sockPath, daemonLogPath } from '../client/paths.js'
 import { reAttachSubagents } from '../daemon/re-attach.js'
-import { drainAndExit } from '../daemon/graceful-shutdown.js'
+import { drainAndExit, gracefulShutdown } from '../daemon/graceful-shutdown.js'
 import fs from 'node:fs'
 
 const DRAIN_TIMEOUT_MS = 30_000
@@ -13,19 +13,24 @@ export async function runDaemonCli(argv: string[]): Promise<number> {
     if (detach) { process.stdout.write(`cnk daemon starting at ${sockPath()}\n`) }
     const handle = await startDaemon({ socketPath: sockPath() })
     await reAttachSubagents({ sealCrashed: async (id) => fs.appendFileSync(daemonLogPath(), `seal ${id}\n`) })
-    // Important #6.6 — graceful shutdown: drain in-flight RPCs before close,
-    // SIGKILL escalation if drain exceeds 30s. Also unlinks cnkd.json so
-    // client spawn.ts doesn't trust a stale registry on next launch.
-    const { unlinkCnkdJson } = await import('../daemon/cnkd-json.js')
-    const shutdown = (): void => {
+    // Important #6.6 — graceful shutdown: drain in-flight RPCs before close
+    // (spec §16 steps 1+2), then centralized file cleanup via gracefulShutdown
+    // (spec §16 steps 3–8). handle.close() covers stopRpc + stopGcTick; the
+    // closeStores() inside gracefulShutdown is a belt-and-suspenders flush
+    // (closeStores is idempotent/null-safe). process.once ensures the handler
+    // fires at most once even if both SIGTERM and SIGINT arrive.
+    const makeShutdown = (reason: 'sigterm' | 'sigint') => (): void => {
       void (async (): Promise<void> => {
+        // §16 step 2: drain in-flight RPCs (30s budget)
         await drainAndExit({
           countInFlight: () => handle.inFlightCount(),
           timeoutMs: DRAIN_TIMEOUT_MS,
           onTimeout: () => fs.appendFileSync(daemonLogPath(), `drain timeout after ${DRAIN_TIMEOUT_MS}ms; forcing close\n`),
         })
+        // §16 step 1: stop RPC server + GC tick (stopRpc also unlinks sock)
         await handle.close()
-        unlinkCnkdJson()
+        // §16 steps 3–8: flush stores + release lock + remove cnkd.json/sock/lock residue
+        await gracefulShutdown(reason)
         process.exit(0)
       })()
     }
@@ -37,8 +42,8 @@ export async function runDaemonCli(argv: string[]): Promise<number> {
     process.on('unhandledRejection', (reason) => {
       fs.appendFileSync(daemonLogPath(), `unhandledRejection ${reason instanceof Error ? reason.stack : String(reason)}\n`)
     })
-    process.on('SIGTERM', shutdown)
-    process.on('SIGINT', shutdown)
+    process.once('SIGTERM', makeShutdown('sigterm'))
+    process.once('SIGINT', makeShutdown('sigint'))
     await new Promise(() => { /* run until signaled */ })
     return 0
   }
