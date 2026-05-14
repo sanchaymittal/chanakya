@@ -58,7 +58,9 @@ describe('App composition (opentui)', () => {
     const lines = frame.trimEnd().split('\n')
     // Composer must be the last non-empty line (or last line, opentui pads)
     const composerLine = lines.findIndex((l) => l.includes('>'))
-    const statuslineLine = lines.findIndex((l) => l.includes('daemon'))
+    // Row 2 of the 2-row Statusline has 'daemon ✓ · N active · [mode]'
+    // Use findLastIndex because row 1 also contains the word 'daemon'
+    const statuslineLine = lines.findLastIndex((l) => l.includes('daemon'))
     expect(composerLine).toBe(lines.length - 1)
     expect(statuslineLine).toBe(lines.length - 2)
   })
