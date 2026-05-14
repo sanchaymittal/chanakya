@@ -1,10 +1,12 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import fs from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { startDaemon } from '../src/daemon/index.js'
 import { getSubStore } from '../src/event-protocol/registry.js'
 import { SUPPORTED_ADAPTERS } from '../src/adapters/index.js'
+import { readCnkdJson } from '../src/daemon/cnkd-json.js'
 
 describe('startDaemon', () => {
   it('returns a handle with close()', async () => {
@@ -46,5 +48,46 @@ describe('startDaemon', () => {
     })
     expect((result as { result: { pong: string } }).result.pong).toBe('hi')
     await handle.close()
+  })
+})
+
+// Regression: cnkd.json must be written BEFORE bootStores() so concurrent
+// clients can see the daemon process is alive while stores hydrate. Previously
+// the registry was written only after bootStores + startRpcServer, which made
+// cnkd.json appear ~18s late on machines with large JSONL state (1k+ subagent
+// records) and tripped the client's readyTimeoutMs.
+describe('startDaemon boot order', () => {
+  const home = path.join(tmpdir(), `cnk-bootorder-${Date.now()}`)
+  let prev: string | undefined
+  beforeEach(() => {
+    prev = process.env.CNK_HOME
+    process.env.CNK_HOME = home
+    fs.mkdirSync(home, { recursive: true })
+  })
+  afterEach(() => {
+    fs.rmSync(home, { recursive: true, force: true })
+    if (prev) process.env.CNK_HOME = prev; else delete process.env.CNK_HOME
+    vi.restoreAllMocks()
+  })
+
+  it('writes cnkd.json before bootStores completes', async () => {
+    const sock = path.join(home, 'cnkd.sock')
+    let cnkdJsonAtBootStart: ReturnType<typeof readCnkdJson> = null
+    const registry = await import('../src/event-protocol/registry.js')
+    const realBoot = registry.bootStores
+    vi.spyOn(registry, 'bootStores').mockImplementation(async () => {
+      // Snapshot whether cnkd.json exists at the moment bootStores BEGINS.
+      // With the fix it must already be written; pre-fix it would be null.
+      cnkdJsonAtBootStart = readCnkdJson()
+      return realBoot()
+    })
+    const handle = await startDaemon({ socketPath: sock })
+    try {
+      expect(cnkdJsonAtBootStart).not.toBeNull()
+      expect(cnkdJsonAtBootStart?.pid).toBe(process.pid)
+      expect(cnkdJsonAtBootStart?.sockPath).toBe(sock)
+    } finally {
+      await handle.close()
+    }
   })
 })
