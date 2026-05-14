@@ -116,3 +116,35 @@ describe('parseMarkdown', () => {
     expect(nodes.length).toBeGreaterThan(0)
   })
 })
+
+describe('parseMarkdown — header + numbered extensions', () => {
+  it('parses # header into header node', () => {
+    const nodes = parseMarkdown('# Hello')
+    expect(nodes).toContainEqual({ type: 'header', content: 'Hello', level: 1 })
+  })
+
+  it('parses ## h2 into header node level 2', () => {
+    const nodes = parseMarkdown('## Section')
+    expect(nodes).toContainEqual({ type: 'header', content: 'Section', level: 2 })
+  })
+
+  it('parses 5. Disk Usage as numbered node', () => {
+    const nodes = parseMarkdown('5. Disk Usage & Scaling')
+    expect(nodes).toContainEqual({ type: 'numbered', content: 'Disk Usage & Scaling', number: '5' })
+  })
+
+  it('parses indented numbered list', () => {
+    const nodes = parseMarkdown('  3. nested')
+    expect(nodes).toContainEqual({ type: 'numbered', content: 'nested', number: '3' })
+  })
+
+  it('does NOT match 5.5 inches as numbered', () => {
+    const nodes = parseMarkdown('5.5 inches')
+    expect(nodes.find((n) => n.type === 'numbered')).toBeUndefined()
+  })
+
+  it('does NOT match plain text starting with # as header without space', () => {
+    const nodes = parseMarkdown('#hashtag')
+    expect(nodes.find((n) => n.type === 'header')).toBeUndefined()
+  })
+})

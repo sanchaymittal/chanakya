@@ -6,8 +6,10 @@
  */
 
 export interface MdNode {
-  type: 'text' | 'bold' | 'italic' | 'code' | 'codeblock' | 'bullet'
+  type: 'text' | 'bold' | 'italic' | 'code' | 'codeblock' | 'bullet' | 'header' | 'numbered'
   content: string
+  level?: number    // for header: 1=h1, 2=h2
+  number?: string   // for numbered: literal digit prefix
 }
 
 /**
@@ -112,6 +114,19 @@ function parseLines(text: string): MdNode[] {
         // Has whitespace only — still emit as text to preserve spacing
         nodes.push({ type: 'text', content: line })
       }
+      continue
+    }
+
+    // Header: ^#+ <space> rest
+    const headerMatch = /^(#+)\s+(.+)$/.exec(line)
+    if (headerMatch) {
+      nodes.push({ type: 'header', content: headerMatch[2], level: headerMatch[1].length })
+      continue
+    }
+    // Numbered: ^<indent>?<digits>. <space> rest
+    const numberedMatch = /^(\s*)(\d+)\.\s+(.+)$/.exec(line)
+    if (numberedMatch) {
+      nodes.push({ type: 'numbered', content: numberedMatch[3], number: numberedMatch[2] })
       continue
     }
 
