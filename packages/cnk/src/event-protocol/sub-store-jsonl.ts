@@ -1,11 +1,12 @@
 import { readFile } from 'node:fs/promises'
 import { AppendLog, Snapshot } from './jsonl-store'
 import { subsLogPath, subsSnapPath } from '../client/paths'
+import type { NotifyTarget } from './types'
 
 export interface SubscriptionState {
   sub_id: string
   filter: string
-  target_json: any
+  target_json: NotifyTarget
   mode: 'structured' | 'binary'
   signed: boolean
   one_shot: boolean
@@ -21,7 +22,7 @@ export interface SubscriptionState {
 }
 
 type SubRecord =
-  | { v: 1; op: 'create'; ts: string; sub_id: string; filter: string; target_json: any; mode: 'structured' | 'binary'; signed: boolean; one_shot: boolean; signing_key_b64: string; signing_key_prev_b64?: string | null; signing_key_prev_valid_until?: string | null; expires_at?: string | null; consumer_label?: string; status?: 'active' | 'quarantined' }
+  | { v: 1; op: 'create'; ts: string; sub_id: string; filter: string; target_json: NotifyTarget; mode: 'structured' | 'binary'; signed: boolean; one_shot: boolean; signing_key_b64: string; signing_key_prev_b64?: string | null; signing_key_prev_valid_until?: string | null; expires_at?: string | null; consumer_label?: string; status?: 'active' | 'quarantined' }
   | { v: 1; op: 'update_last_seen'; ts: string; sub_id: string; last_seen_at: string }
   | { v: 1; op: 'rotate_key'; ts: string; sub_id: string; signing_key_b64: string; signing_key_prev_b64: string; signing_key_prev_valid_until: string }
   | { v: 1; op: 'quarantine'; ts: string; sub_id: string; failure_count: number }
@@ -60,34 +61,50 @@ export class SubStore {
 
   private apply(r: SubRecord): void {
     const now = r.ts
-    if (r.op === 'create') {
-      if (this.tombstones.has(r.sub_id)) throw new Error(`sub_id ${r.sub_id} is tombstoned — reuse forbidden`)
-      this.projection.set(r.sub_id, {
-        sub_id: r.sub_id, filter: r.filter, target_json: r.target_json,
-        mode: r.mode, signed: r.signed, one_shot: r.one_shot,
-        signing_key: Buffer.from(r.signing_key_b64, 'base64'),
-        signing_key_prev: r.signing_key_prev_b64 ? Buffer.from(r.signing_key_prev_b64, 'base64') : undefined,
-        signing_key_prev_valid_until: r.signing_key_prev_valid_until ?? null,
-        expires_at: r.expires_at ?? null, last_seen_at: null,
-        failure_count: 0, status: r.status ?? 'active',
-        consumer_label: r.consumer_label, created_at: now,
-      })
-    } else if (r.op === 'update_last_seen') {
-      const s = this.projection.get(r.sub_id); if (s) s.last_seen_at = r.last_seen_at
-    } else if (r.op === 'rotate_key') {
-      const s = this.projection.get(r.sub_id); if (s) {
-        s.signing_key = Buffer.from(r.signing_key_b64, 'base64')
-        s.signing_key_prev = Buffer.from(r.signing_key_prev_b64, 'base64')
-        s.signing_key_prev_valid_until = r.signing_key_prev_valid_until
+    switch (r.op) {
+      case 'create': {
+        if (this.tombstones.has(r.sub_id)) throw new Error(`sub_id ${r.sub_id} is tombstoned — reuse forbidden`)
+        this.projection.set(r.sub_id, {
+          sub_id: r.sub_id, filter: r.filter, target_json: r.target_json,
+          mode: r.mode, signed: r.signed, one_shot: r.one_shot,
+          signing_key: Buffer.from(r.signing_key_b64, 'base64'),
+          signing_key_prev: r.signing_key_prev_b64 ? Buffer.from(r.signing_key_prev_b64, 'base64') : undefined,
+          signing_key_prev_valid_until: r.signing_key_prev_valid_until ?? null,
+          expires_at: r.expires_at ?? null, last_seen_at: null,
+          failure_count: 0, status: r.status ?? 'active',
+          consumer_label: r.consumer_label, created_at: now,
+        })
+        return
       }
-    } else if (r.op === 'quarantine') {
-      const s = this.projection.get(r.sub_id); if (s) { s.status = 'quarantined'; s.failure_count = r.failure_count }
-    } else if (r.op === 'delete') {
-      this.projection.delete(r.sub_id); this.tombstones.add(r.sub_id)
+      case 'update_last_seen': {
+        const s = this.projection.get(r.sub_id); if (s) s.last_seen_at = r.last_seen_at
+        return
+      }
+      case 'rotate_key': {
+        const s = this.projection.get(r.sub_id); if (s) {
+          s.signing_key = Buffer.from(r.signing_key_b64, 'base64')
+          s.signing_key_prev = Buffer.from(r.signing_key_prev_b64, 'base64')
+          s.signing_key_prev_valid_until = r.signing_key_prev_valid_until
+        }
+        return
+      }
+      case 'quarantine': {
+        const s = this.projection.get(r.sub_id); if (s) { s.status = 'quarantined'; s.failure_count = r.failure_count }
+        return
+      }
+      case 'delete': {
+        this.projection.delete(r.sub_id); this.tombstones.add(r.sub_id)
+        return
+      }
+      default: {
+        // exhaustive guard — if SubRecord gains a new op, TS errors here
+        const _exhaustive: never = r
+        return _exhaustive
+      }
     }
   }
 
-  async create(input: { sub_id: string; filter: string; target_json: any; mode: 'structured' | 'binary'; signed: boolean; one_shot: boolean; signing_key: Buffer; signing_key_prev?: Buffer; signing_key_prev_valid_until?: string | null; expires_at?: string | null; consumer_label?: string }): Promise<void> {
+  async create(input: { sub_id: string; filter: string; target_json: NotifyTarget; mode: 'structured' | 'binary'; signed: boolean; one_shot: boolean; signing_key: Buffer; signing_key_prev?: Buffer; signing_key_prev_valid_until?: string | null; expires_at?: string | null; consumer_label?: string }): Promise<void> {
     if (this.tombstones.has(input.sub_id)) throw new Error(`sub_id ${input.sub_id} is tombstoned — reuse forbidden`)
     const rec: SubRecord = {
       v: 1, op: 'create', ts: new Date().toISOString(),
