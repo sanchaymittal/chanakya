@@ -61,4 +61,66 @@ describe('SubStore', () => {
     await expect(fresh.create({ sub_id: 't1', filter: 's2', target_json: {}, mode: 'structured', signed: true, one_shot: false, signing_key: key })).rejects.toThrow(/tombstone/)
     await fresh.close()
   })
+
+  test('tombstones persist across compaction + restart (P1: reuse-forbidden invariant)', async () => {
+    // P1 from PR #425 code review: pre-fix, Compactor only persisted
+    // `projection` (live subs). After Phase B unlinks .compacting, all delete
+    // records vanish from disk → next boot loads snapshot with empty
+    // tombstone set → re-creating the same sub_id silently succeeds,
+    // breaking the §4.1 invariant. Fix: snapshot includes meta.tombstones.
+    const key = Buffer.alloc(64).fill(8)
+    await store.create({ sub_id: 'tc1', filter: 's', target_json: {}, mode: 'structured', signed: true, one_shot: false, signing_key: key })
+    await store.delete('tc1')
+    // store.tombstones now contains 'tc1'. Force compaction by directly
+    // invoking the internal compactor with a relaxed projection (private
+    // access via bracket notation — test-only fragility tolerated for P1).
+    const internal = store as unknown as {
+      compactor: { maybeCompact: (gp: () => unknown[], gm?: () => Record<string, unknown>) => Promise<boolean> }
+      projection: Map<string, unknown>
+      tombstones: Set<string>
+    }
+    // Bypass the threshold check by patching thresholds inline via private cast.
+    const compactorAny = internal.compactor as unknown as {
+      thresholds: { lines: number; bytes: number }
+      maybeCompact: typeof internal.compactor.maybeCompact
+    }
+    compactorAny.thresholds = { lines: 0, bytes: 0 }
+    const ran = await compactorAny.maybeCompact(
+      () => Array.from(internal.projection.values()),
+      () => ({ tombstones: Array.from(internal.tombstones) }),
+    )
+    expect(ran).toBe(true)
+    await store.close()
+
+    // Fresh store: boot loads snapshot — tombstones MUST be restored.
+    const fresh = new SubStore()
+    await fresh.boot()
+    expect(fresh.isTombstoned('tc1')).toBe(true)
+    await expect(
+      fresh.create({ sub_id: 'tc1', filter: 's2', target_json: {}, mode: 'structured', signed: true, one_shot: false, signing_key: key })
+    ).rejects.toThrow(/tombstone/)
+    await fresh.close()
+  })
+
+  test('snapshot without meta.tombstones (pre-fix format) loads with empty tombstones (back-compat)', async () => {
+    // Verifies snapshot.meta?.tombstones?? [] handling: if a snapshot was
+    // written by pre-fix code (no `meta` field), boot must not throw and
+    // must fall back to empty tombstones. Old DBs are wiped by
+    // firstBootHousekeeping anyway — this just guards against startup crash.
+    const { writeFile, mkdir } = await import('node:fs/promises')
+    const { dirname } = await import('node:path')
+    const { subsSnapPath } = await import('../../../src/client/paths')
+    await mkdir(dirname(subsSnapPath()), { recursive: true })
+    // Hand-write a pre-fix snapshot (no `meta` field)
+    await writeFile(subsSnapPath(), JSON.stringify({
+      v: 1, snapshot_ts: '2026-05-13T00:00:00Z',
+      source_log_line_count: 0, source_log_byte_offset: 0,
+      projection: [],
+    }), { mode: 0o600 })
+    await store.close()
+    const fresh = new SubStore()
+    await fresh.boot() // must not throw
+    expect(fresh.isTombstoned('anything')).toBe(false)
+    await fresh.close()
+  })
 })

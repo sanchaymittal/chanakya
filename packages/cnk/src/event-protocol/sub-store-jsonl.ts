@@ -38,7 +38,14 @@ export class SubStore {
   async boot(): Promise<void> {
     await this.snap.clearCrashResidue()
     const snapshot = await this.snap.load()
-    if (snapshot) for (const s of snapshot.projection) this.projection.set(s.sub_id, this.hydrateBuf(s))
+    if (snapshot) {
+      for (const s of snapshot.projection) this.projection.set(s.sub_id, this.hydrateBuf(s))
+      // Restore tombstones from snapshot meta. Pre-2026-05-14 snapshots
+      // lack this field — treat as empty (acceptable, since the only known
+      // pre-tombstone-persistence snapshots predate the P1 fix).
+      const tomb = snapshot.meta?.tombstones
+      if (Array.isArray(tomb)) for (const id of tomb) if (typeof id === 'string') this.tombstones.add(id)
+    }
     // tail replay
     const tail = await readFile(subsLogPath(), 'utf8').catch(() => '')
     // simplest correct: parse all lines; rely on idempotency. Optimization (offset seek) deferred.
@@ -119,14 +126,20 @@ export class SubStore {
     }
     await this.log.appendAndSync(rec)
     this.apply(rec)
-    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
+    await this.compactor.maybeCompact(
+      () => Array.from(this.projection.values()),
+      () => ({ tombstones: Array.from(this.tombstones) }),
+    )
   }
 
   async updateLastSeen(sub_id: string): Promise<void> {
     const rec: SubRecord = { v: 1, op: 'update_last_seen', ts: new Date().toISOString(), sub_id, last_seen_at: new Date().toISOString() }
     await this.log.appendNoSync(rec)
     this.apply(rec)
-    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
+    await this.compactor.maybeCompact(
+      () => Array.from(this.projection.values()),
+      () => ({ tombstones: Array.from(this.tombstones) }),
+    )
   }
 
   async rotateKey(sub_id: string, newKey: Buffer, prevValidUntil: string): Promise<void> {
@@ -134,28 +147,40 @@ export class SubStore {
     const rec: SubRecord = { v: 1, op: 'rotate_key', ts: new Date().toISOString(), sub_id, signing_key_b64: newKey.toString('base64'), signing_key_prev_b64: cur.signing_key.toString('base64'), signing_key_prev_valid_until: prevValidUntil }
     await this.log.appendAndSync(rec)
     this.apply(rec)
-    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
+    await this.compactor.maybeCompact(
+      () => Array.from(this.projection.values()),
+      () => ({ tombstones: Array.from(this.tombstones) }),
+    )
   }
 
   async quarantine(sub_id: string, failureCount: number): Promise<void> {
     const rec: SubRecord = { v: 1, op: 'quarantine', ts: new Date().toISOString(), sub_id, failure_count: failureCount }
     await this.log.appendAndSync(rec)
     this.apply(rec)
-    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
+    await this.compactor.maybeCompact(
+      () => Array.from(this.projection.values()),
+      () => ({ tombstones: Array.from(this.tombstones) }),
+    )
   }
 
   async delete(sub_id: string): Promise<void> {
     const rec: SubRecord = { v: 1, op: 'delete', ts: new Date().toISOString(), sub_id }
     await this.log.appendAndSync(rec)
     this.apply(rec)
-    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
+    await this.compactor.maybeCompact(
+      () => Array.from(this.projection.values()),
+      () => ({ tombstones: Array.from(this.tombstones) }),
+    )
   }
 
   async deleteBatch(ids: string[]): Promise<void> {
     const recs: SubRecord[] = ids.map((sub_id) => ({ v: 1, op: 'delete' as const, ts: new Date().toISOString(), sub_id }))
     await this.log.appendBatchAndSync(recs)
     for (const r of recs) this.apply(r)
-    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
+    await this.compactor.maybeCompact(
+      () => Array.from(this.projection.values()),
+      () => ({ tombstones: Array.from(this.tombstones) }),
+    )
   }
 
   get(sub_id: string): SubscriptionState | undefined { return this.projection.get(sub_id) }

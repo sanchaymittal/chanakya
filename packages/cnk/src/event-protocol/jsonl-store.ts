@@ -130,6 +130,12 @@ export interface SnapshotData<T = unknown> {
   source_log_line_count: number
   source_log_byte_offset: number
   projection: T[]
+  /**
+   * Optional store-specific extra payload (e.g., SubStore tombstone set).
+   * Older snapshots (pre-2026-05-14) lack this field — readers MUST tolerate
+   * its absence and fall back to defaults (empty meta).
+   */
+  meta?: Record<string, unknown>
 }
 
 export class Snapshot<T = unknown> {
@@ -204,14 +210,21 @@ export class Compactor<T> {
    * Returns true if compaction ran, false if skipped.
    *
    * Caller supplies `getProjection()` — called during Phase A to capture the current in-memory state.
+   * Optional `getMeta()` — captures store-specific extra state (e.g., SubStore tombstones) that must
+   * survive across compaction. Without it, fields like the tombstone set are lost when Phase B unlinks
+   * the rotated log, breaking invariants on next boot.
    */
-  async maybeCompact(getProjection: () => T[]): Promise<boolean> {
+  async maybeCompact(
+    getProjection: () => T[],
+    getMeta?: () => Record<string, unknown>,
+  ): Promise<boolean> {
     if (this.compacting) return false
     if (this.log.lineCount < this.thresholds.lines && this.log.bytesWritten < this.thresholds.bytes) return false
     this.compacting = true
     try {
-      // Phase A — capture projection + line/byte counts BEFORE rotate
+      // Phase A — capture projection + meta + line/byte counts BEFORE rotate
       const projection = getProjection()
+      const meta = getMeta?.()
       const lineCount = this.log.lineCount
       const byteOffset = this.log.bytesWritten
 
@@ -225,6 +238,7 @@ export class Compactor<T> {
         source_log_line_count: lineCount,
         source_log_byte_offset: byteOffset,
         projection,
+        ...(meta !== undefined ? { meta } : {}),
       })
       await unlink(oldPath).catch(() => {})
       return true
