@@ -7,7 +7,7 @@ import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { makeCnkHome } from '../helpers/jsonl-fixture'
 import { SeqStore } from '../../src/event-protocol/seq-store-jsonl'
 
-describe('soak — 100k seq updates × 5 graceful restarts (merge-gate)', { timeout: 60_000 }, () => {
+describe('soak — 100k seq updates × 5 graceful restarts (merge-gate)', () => {
   let fix: Awaited<ReturnType<typeof makeCnkHome>>
   beforeEach(async () => { fix = await makeCnkHome() })
   afterEach(async () => { await fix.cleanup() })
@@ -34,5 +34,5 @@ describe('soak — 100k seq updates × 5 graceful restarts (merge-gate)', { time
       expect(got).toBe(expected + 1)
     }
     await fresh.close()
-  })
+  }, 60_000)
 })
