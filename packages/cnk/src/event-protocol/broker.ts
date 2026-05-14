@@ -68,8 +68,23 @@ export async function emit(env: CEEnvelope): Promise<void> {
       // Schedule the durable delete; the in-memory projection update
       // happens inside SubStore.apply after the append completes, but
       // _oneShotClaimed gates any racing reader in the interim.
-      subStore.delete(sub.sub_id).catch(() => { /* idempotent: row may already be gone */ })
-        .finally(() => { _oneShotClaimed.delete(sub.sub_id) })
+      //
+      // CRITICAL: clear _oneShotClaimed ONLY on successful delete. If
+      // appendAndSync inside SubStore.delete throws (ENOSPC/EIO), the
+      // projection still contains the sub AND no tombstone is written.
+      // Clearing the gate on failure would let a subsequent matching
+      // emit() deliver to the same oneShot sub twice — a violation of
+      // the one-shot contract. Leaving the gate held ensures future
+      // emits skip this sub_id; recovery is via GC (expires_at) or a
+      // process restart (no tombstone replays, sub remains live, gate
+      // resets fresh).
+      subStore.delete(sub.sub_id)
+        .then(() => { _oneShotClaimed.delete(sub.sub_id) })
+        .catch((err) => {
+          // Leave _oneShotClaimed.has(sub.sub_id) === true so racing
+          // emits skip it. Operator should observe via logs.
+          console.error('[cnk] oneShot delete failed; gate remains held to prevent double-delivery:', err)
+        })
     }
   }
 

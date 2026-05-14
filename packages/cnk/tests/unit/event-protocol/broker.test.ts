@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { readFileSync, writeFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -95,6 +95,53 @@ describe('broker.emit', () => {
     // pending fsync a microtask to settle before observing the projection.
     await new Promise<void>((r) => setImmediate(r))
     expect(getSubStore().get(out.subId)).toBeUndefined()
+  })
+
+  it('oneShot durable delete failure does NOT cause double-delivery', async () => {
+    // P1 from PR #425 code review: pre-fix, _oneShotClaimed cleared in
+    // .finally() regardless of delete success. If SubStore.delete throws
+    // (ENOSPC/EIO), the projection still contains the sub but the gate
+    // clears → next matching emit() delivers AGAIN. Fix: clear gate only
+    // on success; leave it held on failure so racing emits skip the sub.
+    const path = join(work, 'oneShot-fail.ndjson')
+    const out = await subscribe({
+      filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'",
+      target: { kind: 'file', path },
+      oneShot: true,
+    })
+
+    // Stub SubStore.delete to throw — simulates ENOSPC during durable delete.
+    const store = getSubStore()
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const deleteSpy = vi.spyOn(store, 'delete').mockRejectedValue(new Error('simulated ENOSPC'))
+
+    try {
+      // First emit — delivery succeeds, delete fails, gate STAYS held.
+      await emit(envFor('cf8187cc-bc4f-4b71-90b0-2bd922959b88', 1))
+      await new Promise<void>((r) => setImmediate(r))
+      await new Promise<void>((r) => setImmediate(r))
+
+      // Sub is still in projection (delete failed).
+      expect(store.get(out.subId)).toBeDefined()
+      // Delete was attempted.
+      expect(deleteSpy).toHaveBeenCalledWith(out.subId)
+      // Error logged.
+      expect(consoleSpy).toHaveBeenCalled()
+
+      // First emit wrote one line.
+      const lines1 = readFileSync(path, 'utf8').trim().split('\n').filter(Boolean)
+      expect(lines1.length).toBe(1)
+
+      // Second emit — gate is HELD → sub should be skipped → no second write.
+      await emit(envFor('cf8187cc-bc4f-4b71-90b0-2bd922959b88', 2))
+      await new Promise<void>((r) => setImmediate(r))
+
+      const lines2 = readFileSync(path, 'utf8').trim().split('\n').filter(Boolean)
+      expect(lines2.length).toBe(1) // No double-delivery.
+    } finally {
+      deleteSpy.mockRestore()
+      consoleSpy.mockRestore()
+    }
   })
 })
 
