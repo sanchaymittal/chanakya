@@ -43,3 +43,16 @@ describe('HintLine', () => {
     expect(frame).not.toContain('Esc close')
   })
 })
+
+describe('HintLine — extended keymap', () => {
+  it('panel focus shows x cancel + ctrl+x ctrl+k cancel-all', async () => {
+    const { renderOnce, captureCharFrame } = await testRender(
+      <HintLine focus="panel" panelFocus="active" />,
+      { width: 120, height: 4 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('x')
+    expect(frame).toContain('ctrl+x ctrl+k')
+  })
+})
