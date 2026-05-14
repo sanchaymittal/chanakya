@@ -58,9 +58,15 @@ export class UdsClient {
 
   async close(): Promise<void> {
     if (this.closed) return
+    // C4 — use destroy() rather than end() so the socket closes immediately
+    // even when the server-side handler is still running (e.g. a hung RPC).
+    // end() sends a FIN but waits for the remote side to close its half,
+    // which a hung handler never does → the promise would hang forever.
+    // destroy() closes both halves unconditionally; the 'close' event fires
+    // promptly and the drain() handler above rejects any in-flight pending calls.
     await new Promise<void>((r) => {
-      this.sock.end()
       this.sock.once('close', () => r())
+      this.sock.destroy()
     })
   }
 }
