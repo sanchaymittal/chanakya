@@ -6,7 +6,7 @@
  */
 import { v4 as uuidv4 } from 'uuid'
 import { spawnSubagent } from './spawn-subagent.js'
-import { recordSubagent } from './pid-store.js'
+import { getPidStore } from '../event-protocol/registry.js'
 import { appendEvent } from '../subagent-store.js'
 import { type DispatchInput, type DispatchOutput } from '../tools/dispatch.js'
 import { createTransientSubs } from '../event-protocol/transient-subs.js'
@@ -22,7 +22,7 @@ export interface SpawnRunnerOptions {
  * detached child to run the adapter pump. Returns the subagentId
  * immediately; the child writes JSONL events asynchronously.
  */
-export function spawnRunnerForDispatch(input: DispatchInput, opts: SpawnRunnerOptions = {}): DispatchOutput {
+export async function spawnRunnerForDispatch(input: DispatchInput, opts: SpawnRunnerOptions = {}): Promise<DispatchOutput> {
   const subagentId = uuidv4()
 
   // Setup: subagent_started + transient subs run in the daemon BEFORE the
@@ -58,7 +58,7 @@ export function spawnRunnerForDispatch(input: DispatchInput, opts: SpawnRunnerOp
   if (!child.pid) {
     throw new Error('failed to spawn run-subagent child (no pid)')
   }
-  recordSubagent({ subagentId, pid: child.pid, adapter: input.agent, startedAt: Date.now() })
+  await getPidStore().record(subagentId, child.pid, input.agent)
 
   return { subagentId }
 }

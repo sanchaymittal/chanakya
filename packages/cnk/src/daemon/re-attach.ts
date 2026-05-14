@@ -1,8 +1,7 @@
-import { removeSubagent } from './pid-store.js'
-import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
-import { dbPath, jsonlDir } from '../client/paths.js'
+import { getPidStore } from '../event-protocol/registry.js'
+import { subagentsDir } from '../client/paths.js'
 import { appendEvent, TERMINAL_TYPES } from '../subagent-store.js'
 
 export interface ReAttachOptions {
@@ -20,7 +19,7 @@ function defaultIsAlive(pid: number): boolean {
 /** Read the last JSON line of subagents/<id>.jsonl. Returns null if the
  * file doesn't exist or is empty. */
 function readLastEvent(subagentId: string): { event?: { type?: string } } | null {
-  const file = path.join(jsonlDir(), `${subagentId}.jsonl`)
+  const file = path.join(subagentsDir(), `${subagentId}.jsonl`)
   if (!fs.existsSync(file)) return null
   try {
     const buf = fs.readFileSync(file, 'utf8')
@@ -42,34 +41,33 @@ function hasTerminalInJsonl(subagentId: string): boolean {
 
 export async function reAttachSubagents(opts: ReAttachOptions): Promise<{ alive: string[]; sealed: string[] }> {
   const isAlive = opts.isAlive ?? defaultIsAlive
-  const db = new Database(dbPath())
-  db.exec(`CREATE TABLE IF NOT EXISTS subagent_pids (
-    subagent_id TEXT PRIMARY KEY, pid INTEGER NOT NULL, adapter TEXT NOT NULL, started_at INTEGER NOT NULL)`)
-  const all = db.prepare('SELECT subagent_id as subagentId, pid FROM subagent_pids').all() as Array<{ subagentId: string; pid: number }>
-  db.close()
+  // By the time re-attach runs, daemon/index.ts has already called bootStores().
+  // Use the singleton to avoid double-booting.
+  const pidStore = getPidStore()
+  const all = pidStore.list()
   const alive: string[] = []
   const sealed: string[] = []
   for (const row of all) {
-    if (isAlive(row.pid)) { alive.push(row.subagentId); continue }
+    if (isAlive(row.pid)) { alive.push(row.subagent_id); continue }
     // Spec §6.2: dead pid → if no terminal in JSONL, write synthetic.
     // sealCrashed only fires when we wrote a synthetic terminal (per JSDoc
     // contract on ReAttachOptions); skip the hook when the subagent had
     // already written its own terminal before crashing.
-    if (!hasTerminalInJsonl(row.subagentId)) {
+    if (!hasTerminalInJsonl(row.subagent_id)) {
       let appended = false
       try {
-        appendEvent(row.subagentId, {
+        appendEvent(row.subagent_id, {
           type: 'error',
           kind: 'unknown',
           message: 'daemon-crash-recovery: subagent process died without writing terminal',
           retryable: false,
         })
-        sealed.push(row.subagentId)
+        sealed.push(row.subagent_id)
         appended = true
       } catch { /* JSONL append failed; skip — operator can diagnose via re-run */ }
-      if (appended) await opts.sealCrashed(row.subagentId)
+      if (appended) await opts.sealCrashed(row.subagent_id)
     }
-    removeSubagent(row.subagentId)
+    await pidStore.remove(row.subagent_id)
   }
   return { alive, sealed }
 }
