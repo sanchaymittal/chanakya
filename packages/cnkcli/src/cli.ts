@@ -13,10 +13,8 @@ const _require = createRequire(import.meta.url)
 const cnkPkg = _require('@sanchaymittal/cnk/package.json') as { version: string }
 
 async function defaultSpawn(): Promise<void> {
-  // Phase 4 storage rearchitecture removed better-sqlite3 from the daemon dep
-  // tree — the CNK_NODE_PATH workaround (PR #424) is now obsolete. The daemon
-  // is fully Bun-compatible, so process.execPath works whether cnkcli runs
-  // under Bun or Node.
+  // Daemon is Bun-compatible (Phase 5 storage rearchitecture dropped SQLite).
+  // process.execPath is bun when cnkcli runs under Bun, which is correct.
   spawn(
     process.execPath,
     [_require.resolve('@sanchaymittal/cnk/dist/cli.js'), 'daemon', 'start', '--detach'],

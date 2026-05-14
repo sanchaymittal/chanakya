@@ -2,8 +2,10 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { Database } from 'bun:sqlite'
 import { loadSubagents } from '../../src/hooks/useSubagents.js'
+
+const UUID_A = '11111111-1111-4111-8111-111111111111'
+const UUID_B = '22222222-2222-4222-8222-222222222222'
 
 describe('loadSubagents', () => {
   let dir: string
@@ -11,29 +13,28 @@ describe('loadSubagents', () => {
     dir = mkdtempSync(path.join(tmpdir(), 'cnkcli-subs-'))
     process.env.CNK_HOME = dir
     mkdirSync(path.join(dir, 'subagents'), { recursive: true })
-    const db = new Database(path.join(dir, 'cnk.db'))
-    db.run(
-      `CREATE TABLE subagent_pids (subagent_id TEXT, pid INTEGER, adapter TEXT, started_at INTEGER)`,
-    )
-    db.run(`INSERT INTO subagent_pids VALUES (?, ?, ?, ?)`,
-      '11111111-1111-4111-8111-111111111111',
-      99999,
-      'claude-code',
-      Date.now() - 5000,
-    )
-    db.run(`INSERT INTO subagent_pids VALUES (?, ?, ?, ?)`,
-      '22222222-2222-4222-8222-222222222222',
-      99998,
-      'codex',
-      Date.now() - 3000,
-    )
-    db.close()
+    const nowMs = Date.now()
+    // Write pids.jsonl with two subagents
+    const pidsLines = [
+      JSON.stringify({
+        v: 1, op: 'record', ts: new Date(nowMs - 5000).toISOString(),
+        subagent_id: UUID_A, pid: 99999, adapter: 'claude-code',
+        started_at: new Date(nowMs - 5000).toISOString(),
+      }),
+      JSON.stringify({
+        v: 1, op: 'record', ts: new Date(nowMs - 3000).toISOString(),
+        subagent_id: UUID_B, pid: 99998, adapter: 'codex',
+        started_at: new Date(nowMs - 3000).toISOString(),
+      }),
+    ].join('\n')
+    writeFileSync(path.join(dir, 'pids.jsonl'), pidsLines + '\n')
+    // Write per-subagent JSONL for phase inference
     writeFileSync(
-      path.join(dir, 'subagents', '11111111-1111-4111-8111-111111111111.jsonl'),
+      path.join(dir, 'subagents', `${UUID_A}.jsonl`),
       `{"id":1,"ts":"${new Date().toISOString()}","event":{"type":"subagent_started","agent":"claude-code","cwd":"${dir}"}}\n`,
     )
     writeFileSync(
-      path.join(dir, 'subagents', '22222222-2222-4222-8222-222222222222.jsonl'),
+      path.join(dir, 'subagents', `${UUID_B}.jsonl`),
       `{"id":1,"ts":"${new Date().toISOString()}","event":{"type":"subagent_started","agent":"codex","cwd":"${dir}"}}\n`,
     )
   })
