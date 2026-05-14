@@ -1,56 +1,54 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { closeDb } from '../../../src/event-protocol/sqlite.js'
-import { _resetRegistryForTests, getRegistry } from '../../../src/event-protocol/registry.js'
+import { bootStores, closeStores, getSubStore } from '../../../src/event-protocol/registry.js'
 import { subscribe } from '../../../src/mcp-tools/subscribe.js'
 import { gcTick, _setNowForTests } from '../../../src/event-protocol/gc.js'
+import { makeCnkHome } from '../../helpers/jsonl-fixture.js'
 
-let cnkHome: string
+let fix: Awaited<ReturnType<typeof makeCnkHome>>
 
-beforeEach(() => {
-  cnkHome = mkdtempSync(join(tmpdir(), 'cnk-gc-'))
-  process.env.CNK_HOME = cnkHome
-  _resetRegistryForTests()
+beforeEach(async () => {
+  fix = await makeCnkHome()
+  await bootStores()
 })
 
-afterEach(() => {
-  closeDb()
-  _resetRegistryForTests()
+afterEach(async () => {
+  await closeStores()
   _setNowForTests(null)
-  rmSync(cnkHome, { recursive: true, force: true })
-  delete process.env.CNK_HOME
+  await fix.cleanup()
 })
 
 describe('gcTick', () => {
-  it('deletes subs whose expiresAt < now', () => {
-    subscribe({
+  it('deletes subs whose expires_at < now', async () => {
+    await subscribe({
       filter: "subject = 'a'",
       target: { kind: 'file', path: '/tmp/a.ndjson' },
       expiresAt: '2000-01-01T00:00:00Z',
     })
-    expect(getRegistry().size()).toBe(1)
-    gcTick()
-    expect(getRegistry().size()).toBe(0)
+    expect(getSubStore().all().length).toBe(1)
+    await gcTick()
+    expect(getSubStore().all().length).toBe(0)
   })
 
-  it('deletes quarantined subs whose lastSeenAt is > 24h ago', () => {
-    const out = subscribe({
+  it('deletes quarantined subs whose last_seen_at is > 24h ago', async () => {
+    const out = await subscribe({
       filter: "subject = 'q'",
       target: { kind: 'file', path: '/tmp/q.ndjson' },
     })
-    const sub = getRegistry().get(out.subId)!
-    sub.status = 'quarantined'
-    sub.lastSeenAt = '2000-01-01T00:00:00Z'
+    // Drive the projection into the quarantine state — SubStore.quarantine
+    // both persists and updates the in-memory projection. Then back-date
+    // last_seen_at on the projection so gcTick treats it as expired.
+    await getSubStore().quarantine(out.subId, 5)
+    await getSubStore().updateLastSeen(out.subId)
+    const s = getSubStore().get(out.subId)!
+    s.last_seen_at = '2000-01-01T00:00:00Z'
     _setNowForTests(Date.now())
-    gcTick()
-    expect(getRegistry().size()).toBe(0)
+    await gcTick()
+    expect(getSubStore().all().length).toBe(0)
   })
 
-  it('keeps active subs with no expiresAt', () => {
-    subscribe({ filter: "subject = 'a'", target: { kind: 'file', path: '/tmp/a.ndjson' } })
-    gcTick()
-    expect(getRegistry().size()).toBe(1)
+  it('keeps active subs with no expires_at', async () => {
+    await subscribe({ filter: "subject = 'a'", target: { kind: 'file', path: '/tmp/a.ndjson' } })
+    await gcTick()
+    expect(getSubStore().all().length).toBe(1)
   })
 })

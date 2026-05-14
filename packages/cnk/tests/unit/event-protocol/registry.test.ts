@@ -1,30 +1,26 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { closeDb } from '../../../src/event-protocol/sqlite.js'
-import { insertSub } from '../../../src/event-protocol/sub-store.js'
-import { Registry } from '../../../src/event-protocol/registry.js'
-import type { CEEnvelope, Sub } from '../../../src/event-protocol/types.js'
+import { bootStores, closeStores, getSubStore, matchSubs } from '../../../src/event-protocol/registry.js'
+import { subscribe } from '../../../src/mcp-tools/subscribe.js'
+import { makeCnkHome } from '../../helpers/jsonl-fixture.js'
+import type { CEEnvelope } from '../../../src/event-protocol/types.js'
 
-let cnkHome: string
+let fix: Awaited<ReturnType<typeof makeCnkHome>>
 
-beforeEach(() => {
-  cnkHome = mkdtempSync(join(tmpdir(), 'cnk-registry-'))
-  process.env.CNK_HOME = cnkHome
+beforeEach(async () => {
+  fix = await makeCnkHome()
+  await bootStores()
 })
 
-afterEach(() => {
-  closeDb()
-  rmSync(cnkHome, { recursive: true, force: true })
-  delete process.env.CNK_HOME
+afterEach(async () => {
+  await closeStores()
+  await fix.cleanup()
 })
 
-function envFor(subject: string, type = 'dev.cnk.subagent.terminal.v1' as const): CEEnvelope {
+function envFor(subject: string): CEEnvelope {
   return {
     specversion: '1.0', id: 'id1',
     source: `cnk://localhost/runtime/cnk/subagent/${subject}`,
-    type, subject, time: '2026-05-08T00:00:00Z',
+    type: 'dev.cnk.subagent.terminal.v1', subject, time: '2026-05-08T00:00:00Z',
     datacontenttype: 'application/json',
     dataschema: 'https://schemas.cnk.dev/subagent.terminal.v1.json',
     protocolversion: '1', runtime: 'cnk', agent: 'claude-code', sequence: '1',
@@ -32,75 +28,43 @@ function envFor(subject: string, type = 'dev.cnk.subagent.terminal.v1' as const)
   }
 }
 
-function subFor(subId: string, filter: string): Sub {
-  // Defer parsing until the sub is added to the registry; tests use insertSub
-  // which loads via parser.
-  return {
-    subId, filter, filterAST: undefined as unknown as Sub['filterAST'],
-    target: { kind: 'file', path: '/tmp/x.ndjson' },
-    mode: 'structured', signed: false, oneShot: false,
-    signingKey: Buffer.alloc(48), signingKeyPrev: null, signingKeyPrevValidUntil: null,
-    expiresAt: null, lastSeenAt: '2026-05-08T00:00:00.000Z',
-    lastSeqByObject: new Map(), failureCount: 0, status: 'active',
-    consumerLabel: null, createdAt: '2026-05-08T00:00:00.000Z',
-  }
-}
-
-describe('Registry', () => {
-  it('hydrate loads active subs from sqlite', () => {
-    const s = subFor('sub_h', "subject = 'abc'")
-    // insertSub doesn't read filterAST so populate via parser indirectly via re-load
-    insertSub({ ...s, filterAST: { kind: 'eq', left: { kind: 'attr', path: ['subject'] }, right: { kind: 'lit', value: 'abc' } } })
-    const reg = new Registry()
-    reg.hydrate()
-    expect(reg.size()).toBe(1)
+describe('matchSubs', () => {
+  it('returns only subs whose filter evaluates true on the envelope', async () => {
+    await subscribe({ filter: "subject = 'abc'", target: { kind: 'file', path: '/tmp/m1.ndjson' } })
+    await subscribe({ filter: "subject = 'xyz'", target: { kind: 'file', path: '/tmp/m2.ndjson' } })
+    const matched = matchSubs(envFor('abc'))
+    expect(matched.length).toBe(1)
+    expect(matched[0]!.filter).toContain("'abc'")
   })
 
-  it('match returns subs whose filter matches the envelope', () => {
-    const reg = new Registry()
-    reg.hydrate()
-    insertSub({ ...subFor('sub_m1', "subject = 'abc'"), filterAST: { kind: 'eq', left: { kind: 'attr', path: ['subject'] }, right: { kind: 'lit', value: 'abc' } } })
-    insertSub({ ...subFor('sub_m2', "subject = 'xyz'"), filterAST: { kind: 'eq', left: { kind: 'attr', path: ['subject'] }, right: { kind: 'lit', value: 'xyz' } } })
-    reg.hydrate()
-    const matched = reg.match(envFor('abc'))
-    expect(matched.map(s => s.subId)).toEqual(['sub_m1'])
+  it('skips quarantined subs', async () => {
+    const out = await subscribe({ filter: "subject = 'abc'", target: { kind: 'file', path: '/tmp/mq.ndjson' } })
+    await getSubStore().quarantine(out.subId, 5)
+    expect(matchSubs(envFor('abc'))).toEqual([])
   })
 
-  it('match skips quarantined subs', () => {
-    const reg = new Registry()
-    insertSub({ ...subFor('sub_q', "subject = 'abc'"), filterAST: { kind: 'eq', left: { kind: 'attr', path: ['subject'] }, right: { kind: 'lit', value: 'abc' } }, status: 'quarantined' })
-    reg.hydrate()
-    expect(reg.match(envFor('abc'))).toEqual([])
-  })
-
-  it('add inserts a new sub into the in-mem map', () => {
-    const reg = new Registry()
-    reg.hydrate()
-    const s: Sub = { ...subFor('sub_x', "subject = 'abc'"), filterAST: { kind: 'eq', left: { kind: 'attr', path: ['subject'] }, right: { kind: 'lit', value: 'abc' } } }
-    reg.add(s)
-    expect(reg.size()).toBe(1)
-    expect(reg.match(envFor('abc')).length).toBe(1)
-  })
-
-  it('remove deletes from in-mem map', () => {
-    const reg = new Registry()
-    reg.hydrate()
-    const s: Sub = { ...subFor('sub_r', "subject = 'abc'"), filterAST: { kind: 'eq', left: { kind: 'attr', path: ['subject'] }, right: { kind: 'lit', value: 'abc' } } }
-    reg.add(s)
-    reg.remove('sub_r')
-    expect(reg.size()).toBe(0)
+  it('skips subs whose expires_at has passed', async () => {
+    await subscribe({
+      filter: "subject = 'abc'",
+      target: { kind: 'file', path: '/tmp/me.ndjson' },
+      expiresAt: '2000-01-01T00:00:00Z',
+    })
+    expect(matchSubs(envFor('abc'))).toEqual([])
   })
 })
 
-import { getRegistry, _resetRegistryForTests } from '../../../src/event-protocol/registry.js'
+describe('bootStores singleton', () => {
+  it('bootStores is idempotent — second call is a no-op', async () => {
+    const a = getSubStore()
+    await bootStores()
+    const b = getSubStore()
+    expect(a).toBe(b)
+  })
 
-describe('Registry singleton', () => {
-  it('getRegistry returns same instance until reset', () => {
-    const r1 = getRegistry()
-    const r2 = getRegistry()
-    expect(r1).toBe(r2)
-    _resetRegistryForTests()
-    const r3 = getRegistry()
-    expect(r3).not.toBe(r1)
+  it('getSubStore throws if not booted', async () => {
+    await closeStores()
+    expect(() => getSubStore()).toThrow(/stores not booted/)
+    // restore for afterEach close
+    await bootStores()
   })
 })

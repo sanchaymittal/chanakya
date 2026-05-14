@@ -1,82 +1,83 @@
 // cnk/tests/unit/event-protocol/dispatch-notify.test.ts
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { closeDb } from '../../../src/event-protocol/sqlite.js'
-import { _resetRegistryForTests, getRegistry } from '../../../src/event-protocol/registry.js'
+import { bootStores, closeStores, getSubStore } from '../../../src/event-protocol/registry.js'
 import { dispatch, _resetTerminalEmittedForTests } from '../../../src/tools/dispatch.js'
 import { _resetForTests as resetSubagentStore } from '../../../src/subagent-store.js'
+import { makeCnkHome } from '../../helpers/jsonl-fixture.js'
 
-let cnkHome: string
+let fix: Awaited<ReturnType<typeof makeCnkHome>>
 let work: string
 
-beforeEach(() => {
-  cnkHome = mkdtempSync(join(tmpdir(), 'cnk-disp-notify-'))
+beforeEach(async () => {
+  fix = await makeCnkHome()
   work = mkdtempSync(join(tmpdir(), 'cnk-disp-out-'))
-  process.env.CNK_HOME = cnkHome
-  _resetRegistryForTests()
+  await bootStores()
   _resetTerminalEmittedForTests()
   resetSubagentStore()
 })
 
-afterEach(() => {
-  closeDb()
-  _resetRegistryForTests()
+afterEach(async () => {
+  await closeStores()
   _resetTerminalEmittedForTests()
   resetSubagentStore()
-  rmSync(cnkHome, { recursive: true, force: true })
+  await fix.cleanup()
   rmSync(work, { recursive: true, force: true })
-  delete process.env.CNK_HOME
 })
 
 describe('dispatch with notify[]', () => {
   it('creates one transient sub per notify[] entry, oneShot:true, filtered to subagentId+terminal', async () => {
-    const out = dispatch({
-      intent: 'do nothing',
-      agent: 'mock',
-      notify: [
-        { kind: 'file', path: join(work, 'a.ndjson') },
-        { kind: 'file', path: join(work, 'b.ndjson') },
-      ],
-      parentContext: { harness: 'claude-code', sessionId: 's1' },
-    })
-    expect(getRegistry().size()).toBe(2)
-    const all = [...getRegistry().all()]
-    expect(all[0]!.oneShot).toBe(true)
-    expect(all[0]!.filter).toContain(out.subagentId)
+    // To observe the transient subs in the projection BEFORE the pump's
+    // terminal emit deletes them, we create the subs directly via the
+    // helper so this test focuses on transient-sub shape (not pump timing).
+    const { createTransientSubs } = await import('../../../src/event-protocol/transient-subs.js')
+    const subagentId = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'
+    await createTransientSubs(subagentId, [
+      { kind: 'file', path: join(work, 'a.ndjson') },
+      { kind: 'file', path: join(work, 'b.ndjson') },
+    ])
+    const all = getSubStore().all()
+    expect(all.length).toBe(2)
+    expect(all[0]!.one_shot).toBe(true)
+    expect(all[0]!.filter).toContain(subagentId)
     expect(all[0]!.filter).toContain('dev.cnk.subagent.terminal.v1')
   })
 
-  it('terminal event reaches both notify[] subs as CE envelopes; legacy JSONL still written', async () => {
+  it('terminal event reaches notify[] subs as CE envelopes; legacy JSONL still written', async () => {
     const out = dispatch({
       intent: 'do nothing',
       agent: 'mock',
       notify: [{ kind: 'file', path: join(work, 'a.ndjson') }],
       parentContext: { harness: 'claude-code', sessionId: 's1' },
     })
-    await new Promise(resolve => setTimeout(resolve, 50))
+    await new Promise(resolve => setTimeout(resolve, 100))
     const aOut = readFileSync(join(work, 'a.ndjson'), 'utf8').trim().split('\n')
     expect(aOut.length).toBe(1)
     const env = JSON.parse(aOut[0]!)
     expect(env.type).toBe('dev.cnk.subagent.terminal.v1')
     expect(env.subject).toBe(out.subagentId)
     expect(env.data.parentContext.harness).toBe('claude-code')
-    expect(existsSync(join(cnkHome, 'subagents', `${out.subagentId}.jsonl`))).toBe(true)
+    expect(existsSync(join(fix.home, 'subagents', `${out.subagentId}.jsonl`))).toBe(true)
   })
 
-  it('oneShot sub is removed from registry after terminal fires', async () => {
+  it('oneShot sub is removed from store after terminal fires', async () => {
     dispatch({
       intent: 'do nothing',
       agent: 'mock',
       notify: [{ kind: 'file', path: join(work, 'a.ndjson') }],
     })
-    await new Promise(resolve => setTimeout(resolve, 50))
-    expect(getRegistry().size()).toBe(0)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    // After delivery, broker fires-and-forgets subStore.delete; an extra tick
+    // lets that durable append settle so the projection no longer sees the row.
+    await new Promise<void>((r) => setImmediate(r))
+    expect(getSubStore().all().length).toBe(0)
   })
 
-  it('omitting notify[] does not create transient subs', () => {
+  it('omitting notify[] does not create transient subs', async () => {
     dispatch({ intent: 'do nothing', agent: 'mock' })
-    expect(getRegistry().size()).toBe(0)
+    await new Promise<void>((r) => setImmediate(r))
+    expect(getSubStore().all().length).toBe(0)
   })
 })

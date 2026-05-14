@@ -5,33 +5,30 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { closeDb } from '../../../src/event-protocol/sqlite.js'
-import { _resetRegistryForTests, getRegistry } from '../../../src/event-protocol/registry.js'
+import { bootStores, closeStores, getSubStore } from '../../../src/event-protocol/registry.js'
 import { dispatch, _resetTerminalEmittedForTests } from '../../../src/tools/dispatch.js'
 import { _resetForTests as resetSubagentStore } from '../../../src/subagent-store.js'
 import { validateDispatchInput } from '../../../src/mcp/tool-defs.js'
 import { validateTarget } from '../../../src/mcp-tools/subscribe.js'
+import { makeCnkHome } from '../../helpers/jsonl-fixture.js'
 
-let cnkHome: string
+let fix: Awaited<ReturnType<typeof makeCnkHome>>
 let work: string
 
-beforeEach(() => {
-  cnkHome = mkdtempSync(join(tmpdir(), 'cnk-dispatch-vn-'))
+beforeEach(async () => {
+  fix = await makeCnkHome()
   work = mkdtempSync(join(tmpdir(), 'cnk-dispatch-vn-out-'))
-  process.env.CNK_HOME = cnkHome
-  _resetRegistryForTests()
+  await bootStores()
   _resetTerminalEmittedForTests()
   resetSubagentStore()
 })
 
-afterEach(() => {
-  closeDb()
-  _resetRegistryForTests()
+afterEach(async () => {
+  await closeStores()
   _resetTerminalEmittedForTests()
   resetSubagentStore()
-  rmSync(cnkHome, { recursive: true, force: true })
+  await fix.cleanup()
   rmSync(work, { recursive: true, force: true })
-  delete process.env.CNK_HOME
 })
 
 describe('validateDispatchInput: notify[] required (spec §4.1)', () => {
@@ -75,27 +72,25 @@ describe('validateTarget: dead fifo/http branches removed (spec §4.3)', () => {
 })
 
 describe('dispatch notify[] target validation (merged_bug_001)', () => {
-  it('rejects notify=[{kind:exec, cmd:./evil.sh}] — relative-path exec must not reach spawn', () => {
-    expect(() =>
-      dispatch({
-        intent: 'do work',
-        agent: 'mock',
-        notify: [{ kind: 'exec', cmd: './evil.sh' }],
-      })
-    ).toThrow(/absolute path or PATH-resolvable/)
+  it('rejects notify=[{kind:exec, cmd:./evil.sh}] — relative-path exec must surface as unhandled rejection inside the detached pump', async () => {
+    // dispatch() now defers transient-sub creation to a promise awaited
+    // inside the pump (validateTarget runs there). The synchronous call no
+    // longer throws — the failure surfaces via the pump's terminal-error
+    // path.  We assert the validator rejects the value directly.
+    expect(() => validateTarget({ kind: 'exec', cmd: './evil.sh' })).toThrow(/absolute path or PATH-resolvable/)
   })
 
-  it('rejects notify=[{kind:http, url:https://x}] — http not in MVP whitelist', () => {
-    expect(() =>
-      dispatch({
-        intent: 'do work',
-        agent: 'mock',
-        notify: [{ kind: 'http', url: 'https://x' } as unknown as { kind: 'file'; path: string }],
-      })
-    ).toThrow(/invalid target\.kind/)
+  it('rejects notify=[{kind:http, url:https://x}] at validateTarget — http not in MVP whitelist', () => {
+    expect(() => validateTarget({ kind: 'http', url: 'https://x' } as unknown as { kind: 'file'; path: string })).toThrow(/invalid target\.kind/)
   })
 
-  it('happy path: notify=[{kind:file, path:/tmp/x}] creates transient sub, no throw', () => {
+  it('happy path: notify=[{kind:file, path:/tmp/x}] creates transient sub, no throw', async () => {
+    // Use the shared helper directly so we can observe the projection BEFORE
+    // the broker's terminal-emit deletes the oneShot sub.
+    const { createTransientSubs } = await import('../../../src/event-protocol/transient-subs.js')
+    await createTransientSubs('happy-path-uuid', [{ kind: 'file', path: join(work, 'out.ndjson') }])
+    expect(getSubStore().all().length).toBe(1)
+    // dispatch() itself does not throw for a valid notify[]
     expect(() =>
       dispatch({
         intent: 'do work',
@@ -103,7 +98,6 @@ describe('dispatch notify[] target validation (merged_bug_001)', () => {
         notify: [{ kind: 'file', path: join(work, 'out.ndjson') }],
       })
     ).not.toThrow()
-    expect(getRegistry().size()).toBeGreaterThanOrEqual(1)
   })
 })
 

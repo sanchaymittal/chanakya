@@ -1,29 +1,28 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, writeFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
-import { closeDb } from '../../../src/event-protocol/sqlite.js'
-import { _resetRegistryForTests, getRegistry } from '../../../src/event-protocol/registry.js'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { bootStores, closeStores, getSubStore } from '../../../src/event-protocol/registry.js'
 import { subscribe } from '../../../src/mcp-tools/subscribe.js'
 import { emit } from '../../../src/event-protocol/broker.js'
+import { verifyEnvelope } from '../../../src/event-protocol/hmac.js'
+import { makeCnkHome } from '../../helpers/jsonl-fixture.js'
 import type { CEEnvelope } from '../../../src/event-protocol/types.js'
 
-let cnkHome: string
+let fix: Awaited<ReturnType<typeof makeCnkHome>>
 let work: string
 
-beforeEach(() => {
-  cnkHome = mkdtempSync(join(tmpdir(), 'cnk-broker-'))
-  work = mkdtempSync(join(tmpdir(), 'cnk-broker-out-'))
-  process.env.CNK_HOME = cnkHome
-  _resetRegistryForTests()
+beforeEach(async () => {
+  fix = await makeCnkHome()
+  work = await mkdtemp(join(tmpdir(), 'cnk-broker-out-'))
+  await bootStores()
 })
 
-afterEach(() => {
-  closeDb()
-  _resetRegistryForTests()
-  rmSync(cnkHome, { recursive: true, force: true })
-  rmSync(work, { recursive: true, force: true })
-  delete process.env.CNK_HOME
+afterEach(async () => {
+  await closeStores()
+  await fix.cleanup()
+  await rm(work, { recursive: true, force: true })
 })
 
 function envFor(subject: string, seq: number): CEEnvelope {
@@ -43,9 +42,9 @@ function envFor(subject: string, seq: number): CEEnvelope {
 describe('broker.emit', () => {
   it('writes JSONL durably AND fans out to matching file subs', async () => {
     const path = join(work, 'a.ndjson')
-    subscribe({ filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'", target: { kind: 'file', path } })
+    await subscribe({ filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'", target: { kind: 'file', path } })
     await emit(envFor('cf8187cc-bc4f-4b71-90b0-2bd922959b88', 1))
-    const jsonlPath = join(cnkHome, 'events', 'cf8187cc-bc4f-4b71-90b0-2bd922959b88.jsonl')
+    const jsonlPath = join(fix.home, 'events', 'cf8187cc-bc4f-4b71-90b0-2bd922959b88.jsonl')
     const jsonl = readFileSync(jsonlPath, 'utf8').trim().split('\n')
     expect(jsonl.length).toBe(1)
     const out = readFileSync(path, 'utf8').trim().split('\n')
@@ -56,8 +55,8 @@ describe('broker.emit', () => {
   it('non-matching sub does not get the event', async () => {
     const matching = join(work, 'm.ndjson')
     const other = join(work, 'o.ndjson')
-    subscribe({ filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'", target: { kind: 'file', path: matching } })
-    subscribe({ filter: "subject = '11111111-1111-4111-8111-111111111111'", target: { kind: 'file', path: other } })
+    await subscribe({ filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'", target: { kind: 'file', path: matching } })
+    await subscribe({ filter: "subject = '11111111-1111-4111-8111-111111111111'", target: { kind: 'file', path: other } })
     await emit(envFor('cf8187cc-bc4f-4b71-90b0-2bd922959b88', 1))
     expect(readFileSync(matching, 'utf8').length).toBeGreaterThan(0)
     expect(() => readFileSync(other, 'utf8')).toThrow()
@@ -65,39 +64,39 @@ describe('broker.emit', () => {
 
   it('writes JSONL even with zero matching subs', async () => {
     await emit(envFor('cf8187cc-bc4f-4b71-90b0-2bd922959b88', 1))
-    const jsonlPath = join(cnkHome, 'events', 'cf8187cc-bc4f-4b71-90b0-2bd922959b88.jsonl')
+    const jsonlPath = join(fix.home, 'events', 'cf8187cc-bc4f-4b71-90b0-2bd922959b88.jsonl')
     expect(readFileSync(jsonlPath, 'utf8').length).toBeGreaterThan(0)
   })
 
-  it('failed driver bumps failureCount; 3 failures → quarantine', async () => {
+  it('failed driver bumps failure_count; 3 failures → quarantine', async () => {
     const badPath = join(work, 'no-dir-here', 'x.ndjson')
-    const out = subscribe({ filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'", target: { kind: 'file', path: badPath } })
+    const out = await subscribe({ filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'", target: { kind: 'file', path: badPath } })
     await emit(envFor('cf8187cc-bc4f-4b71-90b0-2bd922959b88', 1))
     await emit(envFor('cf8187cc-bc4f-4b71-90b0-2bd922959b88', 2))
     await emit(envFor('cf8187cc-bc4f-4b71-90b0-2bd922959b88', 3))
-    const sub = getRegistry().get(out.subId)!
+    const sub = getSubStore().get(out.subId)!
     expect(sub.status).toBe('quarantined')
   })
 
   it('one slow/failing sub does not block fast ones', async () => {
     const fast = join(work, 'fast.ndjson')
     const bad = join(work, 'no-dir', 'x.ndjson')
-    subscribe({ filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'", target: { kind: 'file', path: fast } })
-    subscribe({ filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'", target: { kind: 'file', path: bad } })
+    await subscribe({ filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'", target: { kind: 'file', path: fast } })
+    await subscribe({ filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'", target: { kind: 'file', path: bad } })
     await emit(envFor('cf8187cc-bc4f-4b71-90b0-2bd922959b88', 1))
     expect(readFileSync(fast, 'utf8').length).toBeGreaterThan(0)
   })
 
   it('oneShot sub is removed after first matching delivery', async () => {
     const path = join(work, 'one.ndjson')
-    const out = subscribe({ filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'", target: { kind: 'file', path }, oneShot: true })
+    const out = await subscribe({ filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'", target: { kind: 'file', path }, oneShot: true })
     await emit(envFor('cf8187cc-bc4f-4b71-90b0-2bd922959b88', 1))
-    expect(getRegistry().get(out.subId)).toBeUndefined()
+    // SubStore.delete is fire-and-forget inside the broker; give the
+    // pending fsync a microtask to settle before observing the projection.
+    await new Promise<void>((r) => setImmediate(r))
+    expect(getSubStore().get(out.subId)).toBeUndefined()
   })
 })
-
-import { writeFileSync, chmodSync } from 'node:fs'
-import { verifyEnvelope } from '../../../src/event-protocol/hmac.js'
 
 describe('broker — exec + signed', () => {
   it('emits to a kind=exec sub via execDriver', async () => {
@@ -105,7 +104,7 @@ describe('broker — exec + signed', () => {
     const cmd = join(work, 'echo.sh')
     writeFileSync(cmd, `#!/usr/bin/env bash\ncat > "${out}"\n`, 'utf8')
     chmodSync(cmd, 0o755)
-    subscribe({
+    await subscribe({
       filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'",
       target: { kind: 'exec', cmd },
     })
@@ -115,7 +114,7 @@ describe('broker — exec + signed', () => {
 
   it('signed sub receives a signed envelope verifiable with its key', async () => {
     const fileOut = join(work, 'signed-out.ndjson')
-    const r = subscribe({
+    const r = await subscribe({
       filter: "subject = 'cf8187cc-bc4f-4b71-90b0-2bd922959b88'",
       target: { kind: 'file', path: fileOut },
       signed: true,
