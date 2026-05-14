@@ -12,10 +12,20 @@ export class AppendLog {
   private dirty = 0
   private maxDirty: number
   private waiters: Array<() => void> = []
+  /** Total bytes written since last reset — used by Compactor threshold check (no stat syscall). */
+  private _bytesWritten = 0
+  /** Total lines appended since last reset — used by Compactor line-count threshold. */
+  private _lineCount = 0
 
   constructor(public readonly path: string, opts: AppendLogOptions = {}) {
     this.maxDirty = opts.maxDirty ?? 10000
   }
+
+  get bytesWritten(): number { return this._bytesWritten }
+  get lineCount(): number { return this._lineCount }
+
+  /** Reset byte+line counters (called by Compactor after rotation to clear old stats). */
+  resetCounters(): void { this._bytesWritten = 0; this._lineCount = 0 }
 
   private async ensureOpen(): Promise<FileHandle> {
     if (!this.fh) this.fh = await open(this.path, 'a', 0o600)
@@ -27,13 +37,19 @@ export class AppendLog {
       await new Promise<void>((r) => this.waiters.push(r))
     }
     const fh = await this.ensureOpen()
-    await fh.write(JSON.stringify(record) + '\n')
+    const line = JSON.stringify(record) + '\n'
+    await fh.write(line)
+    this._bytesWritten += Buffer.byteLength(line)
+    this._lineCount++
     this.dirty++
   }
 
   async appendAndSync(record: object): Promise<void> {
     const fh = await this.ensureOpen()
-    await fh.write(JSON.stringify(record) + '\n')
+    const line = JSON.stringify(record) + '\n'
+    await fh.write(line)
+    this._bytesWritten += Buffer.byteLength(line)
+    this._lineCount++
     this.dirty++
     await this.syncIfDirty()
   }
@@ -42,6 +58,8 @@ export class AppendLog {
     const fh = await this.ensureOpen()
     const payload = records.map((r) => JSON.stringify(r)).join('\n') + '\n'
     await fh.write(payload)
+    this._bytesWritten += Buffer.byteLength(payload)
+    this._lineCount += records.length
     this.dirty += records.length
     await this.syncIfDirty()
   }
@@ -54,6 +72,30 @@ export class AppendLog {
     const ws = this.waiters
     this.waiters = []
     for (const w of ws) w()
+  }
+
+  /**
+   * Rotate: atomically rename this log to `${path}.compacting`, then ensure any new
+   * appends open a fresh file at `path`.
+   * Returns the old path so the caller can clean it up after the snapshot is durable.
+   *
+   * Race safety: we capture and null out `this.fh` before any await, so concurrent
+   * appendAndSync calls that started after this capture get a fresh fh via ensureOpen.
+   */
+  async rotate(): Promise<string> {
+    // Flush pending dirty first so we don't lose in-flight writes in the old log.
+    await this.syncIfDirty()
+    // Capture and null out fh BEFORE any further awaits to prevent races where
+    // concurrent callers re-open the file between close and rename.
+    const oldFh = this.fh
+    this.fh = null
+    if (oldFh) await oldFh.close()
+    const oldPath = this.path + '.compacting'
+    await unlink(oldPath).catch(() => {})
+    await rename(this.path, oldPath).catch(() => {}) // may ENOENT if log is empty — that's fine
+    // Reset counters so the fresh log starts clean.
+    this.resetCounters()
+    return oldPath
   }
 
   async close(): Promise<void> {
@@ -98,5 +140,76 @@ export class Snapshot<T = unknown> {
 
   async clearCrashResidue(): Promise<void> {
     await unlink(this.path + '.next').catch(() => {})
+  }
+}
+
+// ─────────────────────────────────────────────────────────
+// Compactor — Phase A pointer-swap + Phase B background I/O
+// ─────────────────────────────────────────────────────────
+
+export interface CompactorThresholds {
+  /** Compact when in-memory line count exceeds this. */
+  lines: number
+  /** Compact when in-memory bytes-written exceeds this. */
+  bytes: number
+}
+
+/**
+ * Compactor uses a log-rotation strategy to avoid data loss during concurrent appends:
+ *
+ * Phase A (fast, sync-point):
+ *   1. Capture the current projection (pointer-swap from caller).
+ *   2. Call `log.rotate()` — flush+close old log, atomically rename to `.compacting`,
+ *      reset the AppendLog so new writes land on a fresh `subs.jsonl`.
+ *   This is the only phase that races with concurrent mutators.
+ *
+ * Phase B (slow, background I/O, no lock held):
+ *   3. Write snapshot atomically (writeFile + fsync + rename).
+ *   4. Unlink `.compacting`.
+ *
+ * Concurrent appends between Phase A and Phase B hit the fresh log and are NOT lost.
+ * Boot replay correctly merges snapshot + new log entries.
+ */
+export class Compactor<T> {
+  private compacting = false
+
+  constructor(
+    public readonly log: AppendLog,
+    public readonly snap: Snapshot<T>,
+    public readonly thresholds: CompactorThresholds,
+  ) {}
+
+  /**
+   * Check thresholds and, if exceeded, perform Phase A (rotate) + Phase B (snapshot + cleanup).
+   * Returns true if compaction ran, false if skipped.
+   *
+   * Caller supplies `getProjection()` — called during Phase A to capture the current in-memory state.
+   */
+  async maybeCompact(getProjection: () => T[]): Promise<boolean> {
+    if (this.compacting) return false
+    if (this.log.lineCount < this.thresholds.lines && this.log.bytesWritten < this.thresholds.bytes) return false
+    this.compacting = true
+    try {
+      // Phase A — capture projection + line/byte counts BEFORE rotate
+      const projection = getProjection()
+      const lineCount = this.log.lineCount
+      const byteOffset = this.log.bytesWritten
+
+      // Phase A continued — rotate log (flush, close, rename, reset counters)
+      const oldPath = await this.log.rotate()
+
+      // Phase B — background I/O (snapshot write + cleanup); no lock held
+      await this.snap.writeAtomic({
+        v: 1,
+        snapshot_ts: new Date().toISOString(),
+        source_log_line_count: lineCount,
+        source_log_byte_offset: byteOffset,
+        projection,
+      })
+      await unlink(oldPath).catch(() => {})
+      return true
+    } finally {
+      this.compacting = false
+    }
   }
 }

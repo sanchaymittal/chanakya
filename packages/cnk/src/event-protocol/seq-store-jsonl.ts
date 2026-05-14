@@ -1,6 +1,6 @@
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { AppendLog, Snapshot } from './jsonl-store'
+import { AppendLog, Compactor, Snapshot } from './jsonl-store'
 import { eventsDir } from './jsonl-events.js'
 import {
   subSeqsLogPath, subSeqsSnapPath,
@@ -10,13 +10,26 @@ import {
 type SubjectSeqRec = { v: 1; op: 'set'; ts: string; subject: string; last_seq: number }
 type SubSeqRec = { v: 1; op: 'set'; ts: string; sub_id: string; subject: string; last_seq: number }
 
+// Compaction thresholds for hot-path sequence stores (spec §7.1).
+// maxDirty must be >= compaction threshold to avoid deadlock:
+// appendNoSync blocks when dirty >= maxDirty, but compaction (which drains dirty)
+// only fires when lineCount >= threshold. Keep maxDirty = threshold.
+const SUBJECT_SEQS_THRESHOLD = 50_000
+const SUB_SEQS_THRESHOLD = 100_000
+
 export class SeqStore {
   private subjectSeqs = new Map<string, number>()
   private subSeqs = new Map<string, number>() // key: `${sub_id}::${subject}`
-  private subjectLog = new AppendLog(subjectSeqsLogPath())
-  private subLog = new AppendLog(subSeqsLogPath())
+  private subjectLog = new AppendLog(subjectSeqsLogPath(), { maxDirty: SUBJECT_SEQS_THRESHOLD })
+  private subLog = new AppendLog(subSeqsLogPath(), { maxDirty: SUB_SEQS_THRESHOLD })
   private subjectSnap = new Snapshot<{ subject: string; last_seq: number }>(subjectSeqsSnapPath())
   private subSnap = new Snapshot<{ sub_id: string; subject: string; last_seq: number }>(subSeqsSnapPath())
+  private subjectCompactor = new Compactor<{ subject: string; last_seq: number }>(
+    this.subjectLog, this.subjectSnap, { lines: SUBJECT_SEQS_THRESHOLD, bytes: 16 * 1024 * 1024 },
+  )
+  private subCompactor = new Compactor<{ sub_id: string; subject: string; last_seq: number }>(
+    this.subLog, this.subSnap, { lines: SUB_SEQS_THRESHOLD, bytes: 16 * 1024 * 1024 },
+  )
 
   async boot(): Promise<void> {
     await this.subjectSnap.clearCrashResidue(); await this.subSnap.clearCrashResidue()
@@ -82,6 +95,7 @@ export class SeqStore {
     const rec: SubjectSeqRec = { v: 1, op: 'set', ts: new Date().toISOString(), subject, last_seq: next }
     await this.subjectLog.appendNoSync(rec) // hot path — batched fsync
     this.subjectSeqs.set(subject, next)
+    await this.subjectCompactor.maybeCompact(() => Array.from(this.subjectSeqs.entries()).map(([subject, last_seq]) => ({ subject, last_seq })))
     return next
   }
 
@@ -109,6 +123,7 @@ export class SeqStore {
     const rec: SubSeqRec = { v: 1, op: 'set', ts: new Date().toISOString(), sub_id, subject, last_seq }
     await this.subLog.appendNoSync(rec)
     this.subSeqs.set(`${sub_id}::${subject}`, last_seq)
+    await this.subCompactor.maybeCompact(() => Array.from(this.subSeqs.entries()).map(([key, last_seq]) => { const [sub_id, subject] = key.split('::'); return { sub_id, subject, last_seq } }))
   }
 
   getSubSeq(sub_id: string, subject: string): number | undefined { return this.subSeqs.get(`${sub_id}::${subject}`) }

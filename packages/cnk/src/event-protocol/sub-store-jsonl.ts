@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { AppendLog, Snapshot } from './jsonl-store'
+import { AppendLog, Compactor, Snapshot } from './jsonl-store'
 import { subsLogPath, subsSnapPath } from '../client/paths'
 import type { NotifyTarget } from './types'
 
@@ -33,6 +33,7 @@ export class SubStore {
   private tombstones = new Set<string>()
   private log = new AppendLog(subsLogPath())
   private snap = new Snapshot<SubscriptionState>(subsSnapPath())
+  private compactor = new Compactor<SubscriptionState>(this.log, this.snap, { lines: 50_000, bytes: 8 * 1024 * 1024 })
 
   async boot(): Promise<void> {
     await this.snap.clearCrashResidue()
@@ -118,12 +119,14 @@ export class SubStore {
     }
     await this.log.appendAndSync(rec)
     this.apply(rec)
+    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
   }
 
   async updateLastSeen(sub_id: string): Promise<void> {
     const rec: SubRecord = { v: 1, op: 'update_last_seen', ts: new Date().toISOString(), sub_id, last_seen_at: new Date().toISOString() }
     await this.log.appendNoSync(rec)
     this.apply(rec)
+    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
   }
 
   async rotateKey(sub_id: string, newKey: Buffer, prevValidUntil: string): Promise<void> {
@@ -131,24 +134,28 @@ export class SubStore {
     const rec: SubRecord = { v: 1, op: 'rotate_key', ts: new Date().toISOString(), sub_id, signing_key_b64: newKey.toString('base64'), signing_key_prev_b64: cur.signing_key.toString('base64'), signing_key_prev_valid_until: prevValidUntil }
     await this.log.appendAndSync(rec)
     this.apply(rec)
+    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
   }
 
   async quarantine(sub_id: string, failureCount: number): Promise<void> {
     const rec: SubRecord = { v: 1, op: 'quarantine', ts: new Date().toISOString(), sub_id, failure_count: failureCount }
     await this.log.appendAndSync(rec)
     this.apply(rec)
+    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
   }
 
   async delete(sub_id: string): Promise<void> {
     const rec: SubRecord = { v: 1, op: 'delete', ts: new Date().toISOString(), sub_id }
     await this.log.appendAndSync(rec)
     this.apply(rec)
+    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
   }
 
   async deleteBatch(ids: string[]): Promise<void> {
     const recs: SubRecord[] = ids.map((sub_id) => ({ v: 1, op: 'delete' as const, ts: new Date().toISOString(), sub_id }))
     await this.log.appendBatchAndSync(recs)
     for (const r of recs) this.apply(r)
+    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
   }
 
   get(sub_id: string): SubscriptionState | undefined { return this.projection.get(sub_id) }

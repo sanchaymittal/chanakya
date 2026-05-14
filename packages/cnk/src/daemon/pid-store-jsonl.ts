@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { AppendLog, Snapshot } from '../event-protocol/jsonl-store'
+import { AppendLog, Compactor, Snapshot } from '../event-protocol/jsonl-store'
 import { pidsLogPath, pidsSnapPath } from '../client/paths'
 
 export interface PidRecord { subagent_id: string; pid: number; adapter: string; started_at: string }
@@ -11,6 +11,7 @@ export class PidStore {
   private projection = new Map<string, PidRecord>()
   private log = new AppendLog(pidsLogPath())
   private snap = new Snapshot<PidRecord>(pidsSnapPath())
+  private compactor = new Compactor<PidRecord>(this.log, this.snap, { lines: 50_000, bytes: 8 * 1024 * 1024 })
 
   async boot(): Promise<void> {
     await this.snap.clearCrashResidue()
@@ -31,10 +32,12 @@ export class PidStore {
   async record(subagent_id: string, pid: number, adapter: string): Promise<void> {
     const rec: Rec = { v: 1, op: 'record', ts: new Date().toISOString(), subagent_id, pid, adapter, started_at: new Date().toISOString() }
     await this.log.appendAndSync(rec); this.apply(rec)
+    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
   }
   async remove(subagent_id: string): Promise<void> {
     const rec: Rec = { v: 1, op: 'remove', ts: new Date().toISOString(), subagent_id }
     await this.log.appendNoSync(rec); this.apply(rec)
+    await this.compactor.maybeCompact(() => Array.from(this.projection.values()))
   }
   list(): PidRecord[] { return Array.from(this.projection.values()) }
   get(subagent_id: string): PidRecord | undefined { return this.projection.get(subagent_id) }
