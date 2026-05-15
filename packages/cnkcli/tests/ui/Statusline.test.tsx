@@ -18,17 +18,69 @@ const row: SubRow = {
 }
 
 describe('Statusline (opentui)', () => {
-  it('renders aggregate row: N active, Σ wall, daemon ✓, activeAgent in row 1', async () => {
+  it('renders compact row: N active, daemon ✓, activeAgent, mode', async () => {
     const { captureCharFrame, renderOnce } = await testRender(
-      <Statusline rows={[row]} selected={row} daemonOk={true} activeAgent="claude-code" mode="chat" />,
+      <Statusline rows={[row]} selected={row} daemonOk={true} activeAgent="claude-code" mode="chat" uptimeSec={8} />,
       { width: 120, height: 10 },
     )
     await renderOnce()
     const frame = captureCharFrame()
     expect(frame).toContain('1 active')
     expect(frame).toContain('8s')
-    expect(frame).toContain('daemon ✓')
+    expect(frame).toContain('daemon✓')
     expect(frame).toContain('claude-code')
+    expect(frame).toContain('[chat]')
+  })
+
+  it('renders selected adapter model when available', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <Statusline
+        rows={[row]}
+        selected={row}
+        daemonOk={true}
+        activeAgent="claude-code"
+        activeModel="opus-4.7"
+        mode="chat"
+        uptimeSec={8}
+      />,
+      { width: 120, height: 10 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).toContain('claude-code:opus-4.7')
+  })
+
+  it('does not combine active model with a differently selected adapter', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <Statusline
+        rows={[row]}
+        selected={{ ...row, adapter: 'claude-code' }}
+        daemonOk={true}
+        activeAgent="gemini"
+        activeModel="gemini-2.5-flash"
+        mode="chat"
+      />,
+      { width: 120, height: 10 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('claude-code')
+    expect(frame).not.toContain('claude-code:gemini-2.5-flash')
+  })
+
+  it('uses the selected row model when present', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <Statusline
+        rows={[row]}
+        selected={{ ...row, adapter: 'gemini', model: 'gemini-2.5-flash' }}
+        daemonOk={true}
+        activeAgent="claude-code"
+        activeModel="claude-sonnet-4-6"
+        mode="chat"
+      />,
+      { width: 120, height: 10 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).toContain('gemini:gemini-2.5-flash')
   })
 
   it('renders 0 active + daemon ✗ when daemonOk=false', async () => {
@@ -39,19 +91,25 @@ describe('Statusline (opentui)', () => {
     await renderOnce()
     const frame = captureCharFrame()
     expect(frame).toContain('0 active')
-    expect(frame).toContain('daemon ✗')
+    expect(frame).toContain('daemon✗')
   })
 
-  it('renders selected detail row: short-id, adapter, phase glyph, wall', async () => {
+  it('renders selected title and usage when available', async () => {
     const { captureCharFrame, renderOnce } = await testRender(
-      <Statusline rows={[row]} selected={row} daemonOk={true} activeAgent="claude-code" mode="chat" />,
+      <Statusline
+        rows={[row]}
+        selected={{ ...row, intent: 'Replace SQLite', tokensIn: 1000, tokensOut: 1300 }}
+        daemonOk={true}
+        activeAgent="claude-code"
+        mode="chat"
+      />,
       { width: 120, height: 10 },
     )
     await renderOnce()
     const frame = captureCharFrame()
-    expect(frame).toContain('1597')
     expect(frame).toContain('claude-code')
-    expect(frame).toContain('8s')
+    expect(frame).toContain('Replace SQLite')
+    expect(frame).toContain('Usage: 2.3k tok')
   })
 
   it('renders [chat] when mode=chat', async () => {
@@ -105,8 +163,8 @@ describe('Statusline (opentui)', () => {
   })
 })
 
-describe('Statusline — 2-row claude-code-style', () => {
-  it('row 1 has cwd + git:(branch) + bun + activeAgent; row 2 has active count + history + mode', async () => {
+describe('Statusline — production compact row', () => {
+  it('has repo + git branch + activeAgent + daemon + uptime + history + mode', async () => {
     const { renderOnce, captureCharFrame } = await testRender(
       <Statusline
         rows={[]}
@@ -124,7 +182,6 @@ describe('Statusline — 2-row claude-code-style', () => {
     await renderOnce()
     const frame = captureCharFrame()
     expect(frame).toContain('git:(main)')
-    expect(frame).toContain('bun 1.3.0')
     expect(frame).toContain('claude-code')
     expect(frame).toContain('daemon')
     expect(frame).toContain('uptime')

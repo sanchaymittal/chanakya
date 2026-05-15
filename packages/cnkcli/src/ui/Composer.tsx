@@ -1,12 +1,17 @@
 import React, { useRef, useState } from 'react'
-import { useKeyboard } from '@opentui/react'
+import { useKeyboard, useTerminalDimensions } from '@opentui/react'
 import { theme } from './theme.js'
 
 export interface ComposerProps {
   activeAgent: string | null
+  activeModel?: string | null
   history: string[]
   onSubmit: (text: string) => void | Promise<void>
+  onPanelEnter?: () => void
+  onBufferChange?: (text: string) => void
+  resetToken?: number
   disabled: boolean
+  blockedSequenceRef?: React.MutableRefObject<string | null>
 }
 
 /**
@@ -20,10 +25,16 @@ export interface ComposerProps {
  */
 export function Composer({
   activeAgent,
+  activeModel = null,
   history,
   onSubmit,
+  onPanelEnter,
+  onBufferChange,
+  resetToken = 0,
   disabled,
+  blockedSequenceRef,
 }: ComposerProps): React.ReactNode {
+  const { width } = useTerminalDimensions()
   const [buf, setBuf] = useState('')
   const bufRef = useRef('')
   const [histIdx, setHistIdx] = useState<number | null>(null)
@@ -31,10 +42,21 @@ export function Composer({
   const writeBuf = (next: string): void => {
     bufRef.current = next
     setBuf(next)
+    onBufferChange?.(next)
   }
+
+  React.useEffect(() => {
+    writeBuf('')
+    setHistIdx(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetToken])
 
   useKeyboard((key) => {
     if (disabled) return
+    if (blockedSequenceRef?.current && (key.sequence === blockedSequenceRef.current || key.name === blockedSequenceRef.current)) {
+      blockedSequenceRef.current = null
+      return
+    }
 
     if (key.name === 'return' && !key.meta) {
       const text = bufRef.current.trim()
@@ -60,7 +82,10 @@ export function Composer({
     }
 
     if (key.name === 'down') {
-      if (histIdx === null) return
+      if (histIdx === null) {
+        onPanelEnter?.()
+        return
+      }
       const next = histIdx + 1
       if (next >= history.length) {
         setHistIdx(null)
@@ -82,14 +107,15 @@ export function Composer({
     }
   })
 
-  const agentLabel = activeAgent ?? '(none)'
   const cursor = disabled ? '' : '█'
   const textColor = disabled ? theme.dim : theme.fg
+  const agentTextColor = disabled ? theme.dim : theme.accent
   return (
-    <box flexDirection="column">
-      <text fg={textColor}>
-        [{agentLabel}]{' '}{'>'} {buf}{cursor}
-      </text>
+    <box flexDirection="column" width={width} backgroundColor={theme.muted} padding={1}>
+      {activeAgent ? (
+        <text fg={agentTextColor}>{`@${activeAgent}${activeModel ? `/${activeModel}` : ''}`}</text>
+      ) : null}
+      <text fg={textColor}>{`> ${buf}${cursor}`}</text>
     </box>
   )
 }

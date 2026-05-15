@@ -13,6 +13,7 @@ let __mockRows: SubRow[] = []
 let __mockEvents: AgentEvent[] = []
 let __mockActiveAgent: string | null = null
 let __mockHistory: HistoryRow[] = []
+const __mockModels = new Map<string, string>()
 
 // Isolate from real ~/.cnk filesystem
 vi.mock('../../src/hooks/useSubagents.js', () => ({
@@ -27,6 +28,10 @@ vi.mock('../../src/hooks/useHistory.js', () => ({
 vi.mock('../../src/state/active-agent.js', () => ({
   readActiveAgent: () => __mockActiveAgent,
   writeActiveAgent: vi.fn(),
+  readActiveModel: (adapter: string) => __mockModels.get(adapter) ?? null,
+  writeActiveModel: vi.fn((adapter: string, model: string) => {
+    __mockModels.set(adapter, model)
+  }),
 }))
 vi.mock('../../src/state/history.js', () => ({
   readHistory: () => [],
@@ -39,6 +44,7 @@ beforeEach(() => {
   __mockEvents = []
   __mockActiveAgent = null
   __mockHistory = []
+  __mockModels.clear()
 })
 
 function fakeDaemon(): DaemonClient {
@@ -84,7 +90,7 @@ describe('App e2e via opentui test renderer', () => {
     consoleErr.mockRestore()
   })
 
-  it('Bug 2 repro: Composer stays pinned to last row after dispatch grows LiveTail', { timeout: 15000 }, async () => {
+  it('Composer stays directly under LiveTail after dispatch grows the chat area', { timeout: 15000 }, async () => {
     // Simulate post-dispatch state: one running subagent + three thought events
     // expanding LiveTail. Before the bottom-anchor fix the layout would push
     // the Composer off the bottom as LiveTail grew.
@@ -116,15 +122,17 @@ describe('App e2e via opentui test renderer', () => {
     const frame = captureCharFrame()
     const lines = frame.split('\n')
 
-    // Composer must be at the very last non-empty line (bottom-anchor invariant).
-    // We find the last line containing '>' which is the Composer prompt marker.
+    // Composer is directly under chat output; statusline and selector sit below it.
     const composerLine = lines.findLastIndex((l) => l.includes('>'))
     expect(composerLine).toBeGreaterThan(-1) // guard: composer rendered
 
-    // Statusline contains 'daemon' — it must appear above the Composer.
+    // Statusline contains 'daemon' — it must appear below the Composer.
     const statusLine = lines.findLastIndex((l) => l.includes('daemon'))
     expect(statusLine).toBeGreaterThan(-1)
-    expect(statusLine).toBeLessThan(composerLine)
+    expect(statusLine).toBeGreaterThan(composerLine)
+
+    const panelLine = lines.findIndex((l) => l.includes('● claude-code'))
+    expect(panelLine).toBeGreaterThan(statusLine)
 
     // LiveTail content is visible above statusline.
     expect(frame).toContain('thought one')
@@ -132,9 +140,9 @@ describe('App e2e via opentui test renderer', () => {
     // Active agent label is carried into Composer / Statusline.
     expect(frame).toContain('claude-code')
 
-    // No other content appears BELOW the Composer row (Bug 2: content pushed below bottom).
-    const linesAfterComposer = lines.slice(composerLine + 1).filter((l) => l.trim().length > 0)
-    expect(linesAfterComposer).toHaveLength(0)
+    // Composer remains above the status/panel area instead of being pushed out by LiveTail growth.
+    const thoughtLine = lines.findIndex((l) => l.includes('thought one'))
+    expect(thoughtLine).toBeLessThan(composerLine)
   })
 
   it('selectedId persists when selected subagent moves active→history', { timeout: 15000 }, async () => {
@@ -189,7 +197,19 @@ describe('App e2e via opentui test renderer', () => {
     })
     await renderOnce()
 
-    // Selected id should still be idA, now marked in the history section.
+    // Selected id should still be idA, but history remains collapsed until opened.
+    await act(async () => {
+      mockInput.pressArrow('down')
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+    await act(async () => {
+      await mockInput.pressKeys(['h'])
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+
+    // Now the same id is marked in the history selector.
     const frame2 = captureCharFrame()
     const lines = frame2.split('\n')
     const historyHeaderIdx = lines.findIndex((l) => l.includes('HISTORY'))
@@ -198,7 +218,7 @@ describe('App e2e via opentui test renderer', () => {
     expect(markerIdx).toBeGreaterThan(historyHeaderIdx)
   })
 
-  it('full focus flow: Composer → Esc → Panel → Enter → Modal → Esc → Panel → Esc → Composer', { timeout: 15000 }, async () => {
+  it('full focus flow: Composer → Active → History → History preview → Esc History → Esc Composer', { timeout: 15000 }, async () => {
     __mockRows = [{
       subagentId: '00000000-0000-4000-8000-000000000001',
       pid: 1,
@@ -209,7 +229,15 @@ describe('App e2e via opentui test renderer', () => {
       ageSec: 0,
       intent: 'review pr',
     }] as never
-    __mockHistory = []
+    __mockHistory = [{
+      subagentId: '00000000-0000-4000-8000-0000000000h1',
+      adapter: 'gemini',
+      phase: 'error',
+      startedAt: Date.now() - 120_000,
+      lastEventTs: new Date(Date.now() - 60_000).toISOString(),
+      wallSec: 60,
+      intent: 'history item',
+    }] as never
     __mockActiveAgent = 'claude-code'
 
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
@@ -221,35 +249,46 @@ describe('App e2e via opentui test renderer', () => {
     // 1. Composer focused — cursor visible
     expect(captureCharFrame()).toContain('█')
 
-    // 2. Esc → Panel
+    // 2. Down → Panel
     await act(async () => {
-      await mockInput.pressEscape()
+      mockInput.pressArrow('down')
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
     const f1 = captureCharFrame()
-    expect(f1).toContain('Esc back')          // panel hint
-    expect(f1).not.toContain('█')              // composer disabled
+    expect(f1).toContain('[active]')
+    expect(f1).not.toContain('█')
 
-    // 3. Enter → Modal (effectiveSelectedId defaults to combined[0] = the injected row)
+    // 3. h → History selector
+    await act(async () => {
+      await mockInput.pressKeys(['h'])
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('[history]')
+    expect(captureCharFrame()).toContain('HISTORY')
+
+    // 4. Enter → main-pane history preview
     await act(async () => {
       await mockInput.pressKeys(['\r'])
     })
     await renderOnce()
     const f2 = captureCharFrame()
-    expect(f2).toContain('Esc close')          // modal hint
-    // Modal replaces panel — ACTIVE ( header no longer visible
-    expect(f2).not.toContain('ACTIVE (')
+    expect(f2).toContain('[viewing history]')
+    expect(f2).toContain('history session')
+    expect(f2).toContain('Esc return')
 
-    // 4. Esc → back to Panel
+    // 5. Esc → back to History selector
     await act(async () => {
       await mockInput.pressEscape()
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
-    expect(captureCharFrame()).toContain('Esc back')  // panel hint again
+    expect(captureCharFrame()).toContain('[history]')
+    expect(captureCharFrame()).toContain('HISTORY')
+    expect(captureCharFrame()).not.toContain('history session')
 
-    // 5. Esc → back to Composer
+    // 6. Esc → back to Composer/chat input
     await act(async () => {
       await mockInput.pressEscape()
       await new Promise((r) => setTimeout(r, 30))

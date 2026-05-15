@@ -9,6 +9,7 @@ export interface DispatchInput {
   intent: string
   cwd?: string
   model?: string
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   permissionMode?: 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions'
   sandboxMode?: 'read-only' | 'workspace-write' | 'danger-full-access'
   /** Daemon trust boundary requires at least one NotifyTarget. cnkcli supplies

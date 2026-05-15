@@ -11,10 +11,43 @@ describe('HintLine', () => {
     )
     await renderOnce()
     const frame = captureCharFrame()
-    expect(frame).toContain('nav')
-    expect(frame).toContain('panel')
-    expect(frame).toContain('detail')
-    expect(frame).toContain('Esc')
+    expect(frame).toContain('Hints:')
+    expect(frame).toContain('h history')
+    expect(frame).toContain('Enter view')
+    expect(frame).toContain('Esc chat')
+  })
+
+  it('renders adapter switcher hint when focus=switcher and switcherFocus=adapter', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <HintLine focus="switcher" panelFocus="active" switcherFocus="adapter" />,
+      { width: 120, height: 3 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('m model')
+    expect(frame).toContain('Esc chat')
+  })
+
+  it('renders model switcher hint when focus=switcher and switcherFocus=model', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <HintLine focus="switcher" panelFocus="active" switcherFocus="model" />,
+      { width: 120, height: 3 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('a adapter')
+    expect(frame).toContain('Esc chat')
+  })
+
+  it('renders history selector hint when panelFocus=history', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <HintLine focus="panel" panelFocus="history" />,
+      { width: 120, height: 3 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('a active')
+    expect(frame).toContain('Tab active')
   })
 
   it('renders modal hint when focus=modal', async () => {
@@ -29,17 +62,15 @@ describe('HintLine', () => {
     expect(frame).toContain('Esc close')
   })
 
-  it('renders nothing when focus=composer', async () => {
+  it('renders selector hint when focus=composer', async () => {
     const { captureCharFrame, renderOnce } = await testRender(
       <HintLine focus="composer" panelFocus="active" />,
       { width: 120, height: 3 },
     )
     await renderOnce()
     const frame = captureCharFrame()
-    expect(frame).not.toContain('nav')
+    expect(frame).toContain('Hints:')
     expect(frame).not.toContain('scroll')
-    // Esc could legitimately appear elsewhere; check for the "Esc close" / "back" patterns specifically
-    expect(frame).not.toContain('Esc back')
     expect(frame).not.toContain('Esc close')
   })
 })
@@ -54,5 +85,6 @@ describe('HintLine — extended keymap', () => {
     const frame = captureCharFrame()
     expect(frame).toContain('x')
     expect(frame).toContain('ctrl+x ctrl+k')
+    expect(frame).toContain('stop all')
   })
 })

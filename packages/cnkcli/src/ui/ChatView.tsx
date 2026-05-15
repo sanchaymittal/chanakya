@@ -2,27 +2,33 @@ import React, { useEffect, useRef } from 'react'
 import { useTerminalDimensions } from '@opentui/react'
 import { LiveTail, MAX_TAIL_ROWS } from './LiveTail.js'
 import { ActiveHistoryPanel } from './ActiveHistoryPanel.js'
-import { DetailModal } from './DetailModal.js'
 import { HintLine } from './HintLine.js'
+import { theme } from './theme.js'
 import { classifyEvent } from '../render/streaming.js'
 import { createScrollbackEmitter, detectMultiplexer, type ScrollbackEmitter } from '../render/scrollback.js'
 import type { AgentEvent, HistoryRow } from '../render/types.js'
 import type { SubRow } from '../hooks/useSubagents.js'
-import type { Focus, PanelFocus } from './HintLine.js'
+import type { Focus, PanelFocus, SwitcherFocus } from './HintLine.js'
 
 export interface ChatViewProps {
   events: AgentEvent[]
   subagentId: string | null
   active: SubRow[]
   history: HistoryRow[]
-  selectedId: string | null
+  selectedActiveId: string | null
+  selectedHistoryId: string | null
+  log?: string[]
+  composer?: React.ReactNode
+  statusline?: React.ReactNode
+  switcher?: React.ReactNode
+  viewingHistory?: boolean
   /** @internal test-only: inject a pre-built emitter instead of creating one */
   _emitter?: ScrollbackEmitter
   /** Focus state — consumed in T14 to render DetailModal and HintLine */
   focus?: Focus
   panelFocus?: PanelFocus
-  modalSubagentId?: string | null
-  modalScroll?: number
+  switcherFocus?: SwitcherFocus | null
+  showBottomPanel?: boolean
 }
 
 const MAX_PANEL_ROWS = 14  // ActiveHistoryPanel worst case: 2 headers + 5+5 visible + 2 empty-state
@@ -78,14 +84,20 @@ export function ChatView({
   subagentId,
   active,
   history,
-  selectedId,
+  selectedActiveId,
+  selectedHistoryId,
+  log = [],
+  composer,
+  statusline,
+  switcher,
+  viewingHistory = false,
   focus = 'composer',
   panelFocus = 'active',
-  modalSubagentId = null,
-  modalScroll = 0,
+  switcherFocus = null,
+  showBottomPanel = true,
   _emitter: injectedEmitter,
 }: ChatViewProps): React.ReactNode {
-  const { height } = useTerminalDimensions()
+  const { height, width } = useTerminalDimensions()
   const emitter = useRef<ScrollbackEmitter | null>(injectedEmitter ?? null)
   const committedCount = useRef<number>(0)
   const prevSubagentId = useRef(subagentId)
@@ -126,32 +138,67 @@ export function ChatView({
     prevSubagentId.current = subagentId
     committedCount.current = 0
   }
-  for (let i = committedCount.current; i < events.length; i++) {
-    if (classifyEvent(events[i]) === 'commit') {
-      emitter.current?.commitRow(summarizeForScrollback(events[i]))
+  if (viewingHistory) {
+    // History preview is an in-pane read-only view. Do not write its events
+    // into terminal scrollback, or they remain visible after Esc returns to chat.
+    committedCount.current = events.length
+  } else {
+    for (let i = committedCount.current; i < events.length; i++) {
+      if (classifyEvent(events[i]) === 'commit') {
+        emitter.current?.commitRow(summarizeForScrollback(events[i]))
+      }
     }
+    committedCount.current = events.length
   }
-  committedCount.current = events.length
 
   const inlineEvents = events.filter((e) => classifyEvent(e) === 'tail')
-  const isModal = focus === 'modal' && modalSubagentId !== null && modalSubagentId !== undefined
+  const previewEvents = events.slice(-MAX_TAIL_ROWS)
 
   return (
     <box flexDirection="column">
-      {isModal ? (
-        <DetailModal subagentId={modalSubagentId!} scrollOffset={modalScroll ?? 0} />
+      {switcher ? (
+        <box flexDirection="column">
+          {switcher}
+        </box>
+      ) : viewingHistory ? (
+        <box flexDirection="column">
+          <text fg={theme.accent}>{`history session ${subagentId ?? ''}`}</text>
+          {previewEvents.length === 0 ? (
+            <text fg={theme.dim}>no history events found</text>
+          ) : previewEvents.map((event, index) => (
+            <text key={index} fg={theme.fg}>{summarizeForScrollback(event)}</text>
+          ))}
+        </box>
       ) : (
+        <LiveTail events={inlineEvents} subagentId={subagentId} />
+      )}
+      {log.length > 0 ? (
+        <box flexDirection="column">
+          {log.slice(-3).map((entry, index) => (
+            <text key={`${entry}-${index}`}>{entry}</text>
+          ))}
+        </box>
+      ) : null}
+      {composer}
+      {statusline}
+      {showBottomPanel ? (
         <>
-          <LiveTail events={inlineEvents} subagentId={subagentId} />
+          <text fg={theme.dim}>{'─'.repeat(Math.max(1, width))}</text>
           <ActiveHistoryPanel
             active={active}
             history={history}
-            selectedId={selectedId}
-            panelFocus={focus === 'panel' ? (panelFocus ?? 'active') : null}
+            selectedActiveId={selectedActiveId}
+            selectedHistoryId={selectedHistoryId}
+            panelFocus={panelFocus ?? 'active'}
           />
         </>
-      )}
-      <HintLine focus={focus ?? 'composer'} panelFocus={panelFocus ?? 'active'} />
+      ) : null}
+      <HintLine
+        focus={focus ?? 'composer'}
+        panelFocus={panelFocus ?? 'active'}
+        viewingHistory={viewingHistory}
+        switcherFocus={switcherFocus}
+      />
     </box>
   )
 }

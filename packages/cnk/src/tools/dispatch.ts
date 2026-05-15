@@ -16,11 +16,13 @@ import { buildTerminalEnvelope, type ParentContext, type TokenUsage } from '../e
 import { getSeqStore } from '../event-protocol/registry.js'
 import { emit } from '../event-protocol/broker.js'
 import type { NotifyTarget } from '../event-protocol/types.js'
+import { resolveDispatchModel, type ModelEffort } from '../adapters/catalog.js'
 
 export interface DispatchInput {
   intent: string
   agent: AdapterName
   model?: string
+  effort?: ModelEffort
   cwd?: string
   /**
    * Permission mode forwarded to claude-code and opencode adapters.
@@ -160,6 +162,7 @@ export function dispatch(
   }
 
   const subagentId = input._subagentId ?? uuidv4()
+  const resolvedModel = resolveDispatchModel(input)
   // Top-level permissionMode/sandboxMode win over _adapterOptions fields.
   const adapterOpts: GetAdapterOptions = {
     ...(input._adapterOptions ?? {}),
@@ -180,9 +183,10 @@ export function dispatch(
       appendEvent(subagentId, {
         type: 'subagent_started',
         agent: input.agent,
-        model: input.model,
+        model: resolvedModel,
         cwd: input.cwd ?? process.cwd(),
         intent: input.intent,
+        ...(input.parentContext ? { parentContext: input.parentContext } : {}),
       })
     }
   } catch (err) {
@@ -214,7 +218,7 @@ export function dispatch(
     try {
       for await (const evt of adapter.start({
         intent: input.intent,
-        model: input.model,
+        model: resolvedModel,
         cwd: input.cwd ?? process.cwd(),
         signal: ac.signal,
       })) {

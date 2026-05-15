@@ -1,18 +1,32 @@
 import React from 'react'
 import { useTerminalDimensions } from '@opentui/react'
+import { basename } from 'node:path'
 import type { SubRow } from '../hooks/useSubagents.js'
 import type { Mode } from '../state/mode.js'
 import { humanizeSeconds } from '../render/time.js'
 import { theme } from './theme.js'
 
-const PHASE_GLYPH = { init: '⏳', tool: '⚙', thinking: '💭' } as const
+export interface SelectedSummary {
+  subagentId: string
+  adapter: string
+  model?: string
+  wallSec: number
+  phase?: string
+  intent?: string
+  tokensIn?: number
+  tokensOut?: number
+  tokensCached?: number
+}
 
 export interface StatuslineProps {
   rows: SubRow[]
-  selected: SubRow | null
+  selected: SelectedSummary | null
   daemonOk: boolean
   activeAgent: string | null
+  activeModel?: string | null
   mode: Mode
+  modeLabel?: string
+  viewingLabel?: string | null
   historyCount?: number
   bunVersion?: string
   branch?: string | null
@@ -25,50 +39,60 @@ function collapseHome(p: string): string {
   return p
 }
 
+function fit(text: string, width: number): string {
+  if (width <= 0) return ''
+  if (text.length > width) return text.slice(0, Math.max(0, width - 1)) + '…'
+  return text
+}
+
+function tokenSegment(selected: SelectedSummary | null): string | null {
+  if (!selected) return null
+  const total = (selected.tokensIn ?? 0) + (selected.tokensOut ?? 0) + (selected.tokensCached ?? 0)
+  if (total <= 0) return null
+  return `Usage: ${(total / 1000).toFixed(1)}k tok`
+}
+
 export function Statusline({
   rows,
   selected,
   daemonOk,
   activeAgent,
+  activeModel = null,
   mode,
+  modeLabel,
+  viewingLabel = null,
   historyCount = 0,
   bunVersion = 'unknown',
   branch = null,
   uptimeSec = 0,
 }: StatuslineProps): React.ReactNode {
   const { width } = useTerminalDimensions()
-  const totalWall = rows.reduce((sum, r) => sum + r.wallSec, 0)
   const daemonGlyph = daemonOk ? '✓' : '✗'
-  const activeLabel = activeAgent ?? '∅'
-  const intent = selected?.intent ?? '∅'
-  const adapter = selected?.adapter ?? '∅'
-  const cwd = collapseHome(process.cwd())
+  const adapter = selected?.adapter ?? activeAgent ?? 'no adapter'
+  const model = selected?.model ?? (selected ? selected.adapter === activeAgent ? activeModel : null : activeModel)
+  const adapterModel = model ? `${adapter}:${model}` : adapter
+  const repo = basename(collapseHome(process.cwd())) || collapseHome(process.cwd())
   const branchLabel = branch ?? '?'
+  const task = selected?.intent ? fit(selected.intent, 48) : null
+  const usage = tokenSegment(selected)
+  const segments = [
+    `→ ${repo} git:(${branchLabel})`,
+    adapterModel,
+    `daemon${daemonGlyph}`,
+    `uptime ${humanizeSeconds(uptimeSec)}`,
+    `[${modeLabel ?? mode}]`,
+  ]
+
+  segments.push(`${rows.length} active`)
+  segments.push(`${historyCount} history`)
+  if (task && !viewingLabel) segments.push(task)
+  if (usage) segments.push(usage)
+  if (viewingLabel) segments.push(viewingLabel)
+  const line = fit(segments.join(' | '), width)
 
   return (
-    <box flexDirection="column">
-      <box flexDirection="row" width={width}>
-        <text fg={theme.accent}>{`→ ${cwd}`}</text>
-        <text fg={theme.dim}>{` git:(${branchLabel})`}</text>
-        <text fg={theme.dim}>{` | bun ${bunVersion} · `}</text>
-        <text fg={theme.fg}>{activeLabel}</text>
-        <text fg={theme.dim}>{` | ${intent} | ${adapter} | daemon`}</text>
-        <text fg={daemonOk ? theme.ok : theme.err}>{daemonGlyph}</text>
-        <text fg={theme.dim}>{` · uptime ${uptimeSec}s`}</text>
-      </box>
-      <box flexDirection="row" width={width}>
-        <text fg={daemonOk ? theme.ok : theme.err}>{`daemon ${daemonGlyph}`}</text>
-        <text fg={theme.fg}>{` · ${rows.length} active`}</text>
-        {historyCount > 0 && width >= 80 ? <text fg={theme.dim}>{` · ${historyCount} history`}</text> : null}
-        <text fg={theme.dim}>{` · Σ ${humanizeSeconds(totalWall)}`}</text>
-        <text fg={theme.accent}>{` · [${mode}]`}</text>
-      </box>
-      {selected ? (
-        <text>
-          {selected.subagentId.slice(0, 4)} · {selected.adapter} ·{' '}
-          {PHASE_GLYPH[selected.phase]} · {humanizeSeconds(selected.wallSec)}
-        </text>
-      ) : null}
+    <box flexDirection="row" width={width}>
+      <text fg={daemonOk ? theme.fg : theme.err}>{line}</text>
     </box>
   )
 }

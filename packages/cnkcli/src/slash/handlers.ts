@@ -1,8 +1,20 @@
-import { ADAPTERS, isAdapterName, type AdapterName } from '../daemon/adapters.js'
+import {
+  ADAPTERS,
+  defaultModelForAdapter,
+  isAdapterName,
+  isModelForAdapter,
+  listModelsForAdapter,
+  type AdapterName,
+} from '../daemon/adapters.js'
 import type { ParsedSlash } from './parser.js'
 
 export interface HandlerContext {
   setActiveAgent(name: AdapterName): void
+  setActiveModel?(adapter: AdapterName, model: string): void
+  activeAgent?(): AdapterName | null
+  activeModel?(adapter: AdapterName): string | null
+  openAdapterSwitcher?(): void
+  openModelSwitcher?(): void
   dispatch(agent: AdapterName, intent: string): Promise<string>
   cancel(subagentId: string): Promise<{ ok: boolean }>
   quit(): void
@@ -19,6 +31,33 @@ export async function runHandler(p: ParsedSlash, c: HandlerContext): Promise<voi
       const name = p.args[0]
       if (!isAdapterName(name)) { c.log(`unknown adapter: ${name}. valid: ${ADAPTERS.join(', ')}`); return }
       c.setActiveAgent(name)
+      return
+    }
+    case 'adapter': {
+      if (p.args.length === 0) {
+        c.openAdapterSwitcher?.()
+        return
+      }
+      const name = p.args[0]
+      if (!isAdapterName(name)) { c.log(`unknown adapter: ${name}. valid: ${ADAPTERS.join(', ')}`); return }
+      c.setActiveAgent(name)
+      if (defaultModelForAdapter(name) === null) c.openModelSwitcher?.()
+      return
+    }
+    case 'model': {
+      if (p.args.length === 0) {
+        c.openModelSwitcher?.()
+        return
+      }
+      const adapter = c.activeAgent?.() ?? null
+      if (!adapter) { c.log('no active adapter. Use /codingagent <adapter> first.'); return }
+      const model = p.args[0]
+      if (!isModelForAdapter(adapter, model)) {
+        c.log(`unknown model for ${adapter}: ${model}. valid: ${listModelsForAdapter(adapter).map((m) => m.id).join(', ')}`)
+        return
+      }
+      c.setActiveModel?.(adapter, model)
+      c.log(`model for ${adapter}: ${model}`)
       return
     }
     case 'dispatch': {

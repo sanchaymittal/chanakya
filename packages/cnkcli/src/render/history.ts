@@ -6,7 +6,8 @@ import { listLiveSubagents, defaultIsAlive } from './pids.js'
 import { getIntent } from './intent.js'
 import type { AgentEvent, HistoryRow, HistoryPhase } from './types.js'
 
-export const MAX_HISTORY = 20
+export const MAX_HISTORY = 200
+export const DEFAULT_HISTORY_LIMIT = MAX_HISTORY
 
 export function derivePhaseFromEvents(events: AgentEvent[]): HistoryPhase {
   for (let i = events.length - 1; i >= 0; i--) {
@@ -26,7 +27,20 @@ export function derivePhaseFromEvents(events: AgentEvent[]): HistoryPhase {
   return 'unknown'
 }
 
-export function listHistorySubagents(limit = MAX_HISTORY): HistoryRow[] {
+function deriveTitleFromEvents(events: AgentEvent[]): string | undefined {
+  for (const e of events) {
+    if (e.type === 'user_prompt' && e.text.trim().length > 0) return e.text
+    if (e.type === 'subagent_started' && e.intent && e.intent.trim().length > 0) return e.intent
+  }
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]
+    if (e.type === 'done' && e.summary && e.summary.trim().length > 0) return e.summary
+    if (e.type === 'error' && e.message && e.message.trim().length > 0) return e.message
+  }
+  return undefined
+}
+
+export function listHistorySubagents(limit = DEFAULT_HISTORY_LIMIT): HistoryRow[] {
   const dir = jsonlDir()
 
   // Cross-reference live subagents from DB to exclude currently running ones.
@@ -61,7 +75,7 @@ export function listHistorySubagents(limit = MAX_HISTORY): HistoryRow[] {
     const events = tailEvents(id)
     const phase = derivePhaseFromEvents(events)
     const startedEvt = events.find((e) => e.type === 'subagent_started') as
-      | { agent?: string; intent?: string }
+      | { agent?: string; model?: string; intent?: string; parentContext?: HistoryRow['parentContext'] }
       | undefined
     const adapter = startedEvt?.agent ?? 'unknown'
 
@@ -74,8 +88,18 @@ export function listHistorySubagents(limit = MAX_HISTORY): HistoryRow[] {
       ? Math.max(0, Math.floor((Date.parse(last) - startedAt) / 1000))
       : 0
 
-    const intent = getIntent(id, mtimeMs) ?? startedEvt?.intent
-    rows.push({ subagentId: id, adapter, phase, startedAt, lastEventTs: last, wallSec, intent })
+    const intent = getIntent(id, mtimeMs) ?? startedEvt?.intent ?? deriveTitleFromEvents(events)
+    rows.push({
+      subagentId: id,
+      adapter,
+      ...(startedEvt?.model ? { model: startedEvt.model } : {}),
+      phase,
+      startedAt,
+      lastEventTs: last,
+      wallSec,
+      intent,
+      ...(startedEvt?.parentContext ? { parentContext: startedEvt.parentContext } : {}),
+    })
     if (rows.length >= limit) break
   }
   return rows

@@ -193,6 +193,20 @@ describe('translateGeminiEvent', () => {
     expect(events[1]).toMatchObject({ type: 'error', retryable: false })
   })
 
+  it('result with error details preserves provider message', () => {
+    const events = translateGeminiEvent({
+      type: 'result',
+      status: 'error',
+      error: { type: 'auth', message: 'OAuth token expired' },
+    })
+    expect(events[1]).toMatchObject({
+      type: 'error',
+      kind: 'auth',
+      message: 'gemini result status=error: OAuth token expired',
+      retryable: false,
+    })
+  })
+
   it('result with status=success → usage + done (no regression)', () => {
     const events = translateGeminiEvent({ type: 'result', status: 'success' })
     expect(events[1]).toEqual({ type: 'done', summary: '' })

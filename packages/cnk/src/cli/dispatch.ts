@@ -24,7 +24,7 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
   } else {
     if (!args.intent || !args.agent) {
       process.stderr.write(
-        'usage: cnk dispatch --intent <txt> --agent <name> [--model <id>] [--cwd <dir>]\n' +
+        'usage: cnk dispatch --intent <txt> --agent <name> [--model <id>] [--effort <tier>] [--cwd <dir>]\n' +
         '  [--permission-mode default|plan|acceptEdits|bypassPermissions]\n' +
         '  [--sandbox-mode read-only|workspace-write|danger-full-access]\n' +
         '  --notify-exec <cmd> [--notify-exec-args <json-array>] | --notify-file <path>  (required)\n' +
@@ -62,6 +62,7 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
     }
     payload = { intent: args.intent, agent: args.agent }
     if (args.model) payload.model = args.model
+    if (args.effort) payload.effort = args.effort
     if (args.cwd) payload.cwd = args.cwd
     if (args['permission-mode']) payload.permissionMode = args['permission-mode']
     if (args['sandbox-mode']) payload.sandboxMode = args['sandbox-mode']

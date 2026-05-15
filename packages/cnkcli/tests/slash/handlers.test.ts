@@ -4,6 +4,9 @@ import { runHandler, type HandlerContext } from '../../src/slash/handlers.js'
 function ctx(overrides: Partial<HandlerContext> = {}): HandlerContext {
   return {
     setActiveAgent: vi.fn(),
+    setActiveModel: vi.fn(),
+    openAdapterSwitcher: vi.fn(),
+    openModelSwitcher: vi.fn(),
     dispatch: vi.fn(async () => 'sub-1'),
     cancel: vi.fn(async () => ({ ok: true })),
     quit: vi.fn(),
@@ -24,6 +27,26 @@ describe('runHandler', () => {
     const c = ctx()
     await runHandler({ name: 'codingagent', args: [] }, c)
     expect(c.log).toHaveBeenCalledWith(expect.stringMatching(/claude-code/))
+  })
+
+  it('/adapter without args opens adapter switcher', async () => {
+    const c = ctx()
+    await runHandler({ name: 'adapter', args: [] }, c)
+    expect(c.openAdapterSwitcher).toHaveBeenCalled()
+  })
+
+  it('/model without args opens model switcher', async () => {
+    const c = ctx({ activeAgent: vi.fn(() => 'gemini') })
+    await runHandler({ name: 'model', args: [] }, c)
+    expect(c.openModelSwitcher).toHaveBeenCalled()
+  })
+
+  it('/model <name> sets the model for current adapter', async () => {
+    const c = ctx({
+      activeAgent: vi.fn(() => 'gemini'),
+    })
+    await runHandler({ name: 'model', args: ['gemini-2.5-flash'] }, c)
+    expect(c.setActiveModel).toHaveBeenCalledWith('gemini', 'gemini-2.5-flash')
   })
 
   it('/dispatch <agent> <intent> dispatches', async () => {

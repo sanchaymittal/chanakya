@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { type DispatchInput } from '../tools/dispatch.js'
 import { SUPPORTED_ADAPTERS } from '../adapters/index.js'
+import { EFFORT_ORDER } from '../adapters/catalog.js'
 
 const VALID_PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'bypassPermissions'] as const
 const VALID_SANDBOX_MODES = ['read-only', 'workspace-write', 'danger-full-access'] as const
@@ -32,6 +33,11 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
   if (args['sandboxMode'] !== undefined) {
     if (!(VALID_SANDBOX_MODES as readonly string[]).includes(args['sandboxMode'] as string)) {
       throw new Error(`sandboxMode must be one of: ${VALID_SANDBOX_MODES.join(', ')}`)
+    }
+  }
+  if (args['effort'] !== undefined) {
+    if (!(EFFORT_ORDER as readonly string[]).includes(args['effort'] as string)) {
+      throw new Error(`effort must be one of: ${EFFORT_ORDER.join(', ')}`)
     }
   }
   // Trust boundary — strip ALL underscore-prefixed fields. These are
@@ -80,6 +86,11 @@ export const TOOL_DEFS = [
         model: {
           type: 'string',
           description: 'Optional model override. Default: adapter\'s preferred.',
+        },
+        effort: {
+          type: 'string',
+          enum: [...EFFORT_ORDER],
+          description: 'Optional effort tier for automatic model selection when `model` is omitted.',
         },
         cwd: {
           type: 'string',

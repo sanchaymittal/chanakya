@@ -11,6 +11,7 @@
 import { dispatch, type DispatchInput } from '../tools/dispatch.js'
 import { getAborter } from '../subagent-store.js'
 import { PidStore } from '../daemon/pid-store-jsonl.js'
+import { bootStores, closeStores } from '../event-protocol/registry.js'
 
 export async function runSubagentCli(argv: string[]): Promise<number> {
   const idx = argv.indexOf('--json')
@@ -30,6 +31,11 @@ export async function runSubagentCli(argv: string[]): Promise<number> {
     return 1
   }
 
+  // Boot stores so emitTerminalEnvelope → getSeqStore / getSubStore succeeds.
+  // The daemon created transient subs before spawning us; we need the store
+  // projection to call matchSubs and fire the notify targets.
+  await bootStores()
+
   const result = dispatch(input)
   // SIGTERM (from `cancel` handler on the daemon side, or operator) → abort
   // the AbortController. The adapter sees signal.aborted, yields whatever
@@ -43,6 +49,7 @@ export async function runSubagentCli(argv: string[]): Promise<number> {
   process.on('SIGINT', onSigterm)
 
   await result._pumpPromise
+  await closeStores()
   // Remove the pid-store row on clean exit so stale rows don't accumulate
   // and cannot cause SIGTERM to unrelated processes via PID reuse (T2-4).
   // NOTE: no daemon `pid.remove` RPC exists, so we write PidStore directly.

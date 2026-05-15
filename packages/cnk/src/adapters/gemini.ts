@@ -17,10 +17,8 @@ import type {
 } from '../adapter.js'
 
 const DEFAULT_MODELS = [
-  'gemini-2.5-pro',
   'gemini-2.5-flash',
-  'gemini-3.1-pro-preview',
-  'gemini-3.1-flash',
+  'gemini-2.5-pro',
 ] as const
 
 // When intent goes via stdin, the child has a writable stdin pipe; otherwise null.
@@ -73,6 +71,7 @@ interface GeminiToolResultEvent {
 interface GeminiResultEvent {
   type: 'result'
   status: string
+  error?: unknown
   stats?: {
     total_tokens?: number
     input_tokens?: number
@@ -566,7 +565,11 @@ export function makeGeminiTranslator(): GeminiTranslator {
           if (status === 'success' || status === 'ok' || status === 'completed') {
             return [usage, { type: 'done', summary: state.lastAssistantText }]
           }
-          return [usage, buildErrorEvent(`gemini result status=${status}`)]
+          const errorMessage = extractGeminiResultError(raw.error)
+          const message = errorMessage
+            ? `gemini result status=${status}: ${errorMessage}`
+            : `gemini result status=${status}`
+          return [usage, buildErrorEvent(message, isRecord(raw.error) ? raw.error : {})]
         }
 
         default:
@@ -691,7 +694,12 @@ function classifyGeminiError(
   raw: Record<string, unknown>,
   message: string,
 ): { kind: AgentErrorKind; retryable: boolean; retryAfterMs?: number } {
-  const code = typeof raw.code === 'string' ? raw.code.toLowerCase() : ''
+  const codeSource = typeof raw.code === 'string'
+    ? raw.code
+    : typeof raw.type === 'string'
+      ? raw.type
+      : ''
+  const code = codeSource.toLowerCase()
   const normalizedMessage = message.toLowerCase()
 
   if (
@@ -737,6 +745,20 @@ function buildErrorEvent(
     kind: classified.kind,
     message,
     retryable: classified.retryable,
+  }
+}
+
+function extractGeminiResultError(error: unknown): string | undefined {
+  if (typeof error === 'string') return error.trim() || undefined
+  if (!isRecord(error)) return undefined
+  const message = error.message
+  if (typeof message === 'string' && message.trim()) return message.trim()
+  const type = error.type
+  if (typeof type === 'string' && type.trim()) return type.trim()
+  try {
+    return JSON.stringify(error)
+  } catch {
+    return undefined
   }
 }
 

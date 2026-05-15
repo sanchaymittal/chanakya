@@ -25,6 +25,17 @@
           "type": "string",
           "description": "Optional model override. Default: adapter's preferred."
         },
+        "effort": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "description": "Optional effort tier for automatic model selection when `model` is omitted."
+        },
         "cwd": {
           "type": "string",
           "description": "Working directory for the worker. Default: server cwd."

@@ -21,10 +21,11 @@ import {
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentEvent } from './adapter.js'
+import type { ParentContext } from './event-protocol/envelope.js'
 
 export type StoredPayload =
   | AgentEvent
-  | { type: 'subagent_started'; agent: string; model?: string; cwd: string; intent?: string }
+  | { type: 'subagent_started'; agent: string; model?: string; cwd: string; intent?: string; parentContext?: ParentContext }
 
 export interface StoredEvent {
   id: number
