@@ -3,8 +3,8 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest'
 import { appendFile, writeFile } from 'node:fs/promises'
 import { makeCnkHome } from './helpers/jsonl-fixture'
-import { SubStore } from '../src/event-protocol/sub-store-jsonl'
-import { SeqStore } from '../src/event-protocol/seq-store-jsonl'
+import { SubStore } from '../src/storage/sub-store-jsonl'
+import { SeqStore } from '../src/storage/seq-store-jsonl'
 import { subsLogPath, subjectSeqsLogPath } from '../src/runtime/state-paths.js'
 
 describe('boot replay — crash scenarios (spec §11.1)', () => {

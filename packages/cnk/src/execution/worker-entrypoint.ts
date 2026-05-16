@@ -7,7 +7,7 @@
  * removes its own pid row on clean exit.
  */
 import { getAborter } from '../subagent-store.js'
-import { PidStore } from '../daemon/pid-store-jsonl.js'
+import { PidStore } from '../storage/pid-store-jsonl.js'
 import { bootStores, closeStores } from '../event-protocol/registry.js'
 import { dispatch, type DispatchInput } from './dispatch.js'
 

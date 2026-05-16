@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { makeCnkHome } from '../../helpers/jsonl-fixture'
-import { SubStore } from '../../../src/event-protocol/sub-store-jsonl'
+import { SubStore } from '../../../src/storage/sub-store-jsonl'
 
 describe('SubStore', () => {
   let fix: Awaited<ReturnType<typeof makeCnkHome>>

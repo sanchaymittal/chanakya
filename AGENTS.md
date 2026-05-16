@@ -107,7 +107,7 @@ The daemon acquires a singleton lock before writing any control-plane file:
 
 ```ts
 import { acquireSingletonLock } from '../daemon/singleton-lock.js'
-import { singletonLockDir } from '../client/paths.js'
+import { singletonLockDir } from '../runtime/state-paths.js'
 
 const { acquired, ownerPid } = await acquireSingletonLock(singletonLockDir())
 // singletonLockDir() → ~/.cnk/cnkd.lock.d/

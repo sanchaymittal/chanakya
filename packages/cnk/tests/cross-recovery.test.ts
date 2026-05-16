@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { makeCnkHome } from './helpers/jsonl-fixture'
-import { SeqStore } from '../src/event-protocol/seq-store-jsonl'
+import { SeqStore } from '../src/storage/seq-store-jsonl'
 
 describe('cross-recovery from events/*.jsonl', () => {
   let fix: Awaited<ReturnType<typeof makeCnkHome>>

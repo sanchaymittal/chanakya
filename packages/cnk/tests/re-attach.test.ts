@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { PidStore } from '../src/daemon/pid-store-jsonl.js'
+import { PidStore } from '../src/storage/pid-store-jsonl.js'
 import { reAttachSubagents } from '../src/daemon/re-attach.js'
 import { bootStores, closeStores } from '../src/event-protocol/registry.js'
 
