@@ -1,18 +1,18 @@
 /**
  * Store singletons for the daemon process.
  *
- * Phase 3 of the storage rearchitecture replaced the SQLite-backed Registry
- * (in-memory mirror of `cnk.db`) with three durable JSONL stores: SubStore,
- * SeqStore, PidStore. Callers boot them once at daemon start
- * (`bootStores()`), then access via the typed getters.
+ * Phase 5 deepens the storage seam: durable JSONL store modules now live
+ * under `src/storage/`, with compatibility shims kept at the old paths.
+ * Callers boot them once at daemon start (`bootStores()`), then access via
+ * the typed getters.
  *
  * Getters throw a helpful error if `bootStores()` has not yet run — guarding
  * against the previous "auto-hydrate on first use" footgun where a CNK_HOME
  * change in tests would silently target the previous store's files.
  */
-import { SubStore, type SubscriptionState } from './sub-store-jsonl.js'
-import { SeqStore } from './seq-store-jsonl.js'
-import { PidStore } from '../daemon/pid-store-jsonl.js'
+import { SubStore, type SubscriptionState } from '../storage/sub-store-jsonl.js'
+import { SeqStore } from '../storage/seq-store-jsonl.js'
+import { PidStore } from '../storage/pid-store-jsonl.js'
 import { evalAST } from './cesql/eval.js'
 import { parse } from './cesql/parser.js'
 import type { CEEnvelope } from './types.js'
@@ -95,6 +95,6 @@ export function matchSubs(env: CEEnvelope): SubscriptionState[] {
 }
 
 /** Re-export for legacy/test imports that still want the class symbol. */
-export { SubStore } from './sub-store-jsonl.js'
-export { SeqStore } from './seq-store-jsonl.js'
-export { PidStore } from '../daemon/pid-store-jsonl.js'
+export { SubStore } from '../storage/sub-store-jsonl.js'
+export { SeqStore } from '../storage/seq-store-jsonl.js'
+export { PidStore } from '../storage/pid-store-jsonl.js'
