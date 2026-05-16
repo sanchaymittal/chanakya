@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
-import { startRpcServer } from '../src/rpc/server.js'
+import { startRpcServer } from '../src/transport/uds-server.js'
 import { runDispatchCli } from '../src/cli/dispatch.js'
 
 function setupHome(): { home: string; sock: string; restore: () => void } {
@@ -93,6 +93,24 @@ describe('cnk dispatch CLI fields', () => {
     restore()
   })
 
+  it('forwards --skills-json as skillManifest', async () => {
+    const { sock, restore } = setupHome()
+    let captured: any
+    const stop = await startRpcServer(sock, {
+      dispatch: async (p) => { captured = p; return { subagentId: 'X' } },
+    })
+    const code = await runDispatchCli(
+      ['--intent', 'hi', '--agent', 'mock', '--skills-json', '[{"name":"diagnose","path":"/tmp/skills/diagnose.md","note":"debug bugs"}]', '--notify-file', '/tmp/x.json'],
+      { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
+    )
+    expect(code).toBe(0)
+    expect(captured.skillManifest).toEqual([
+      { name: 'diagnose', path: '/tmp/skills/diagnose.md', note: 'debug bugs' },
+    ])
+    await stop()
+    restore()
+  })
+
   it('rejects --notify-exec-args that is not a JSON array of strings', async () => {
     const { sock, restore } = setupHome()
     const stop = await startRpcServer(sock, { dispatch: async () => ({ subagentId: 'X' }) })
@@ -152,6 +170,23 @@ describe('cnk dispatch CLI fields', () => {
     expect(code).toBe(0)
     expect(captured.permissionMode).toBe('plan')
     expect(captured.sandboxMode).toBe('read-only')
+    await stop()
+    restore()
+  })
+
+  it('forwards parent-agent + route-preference flags', async () => {
+    const { sock, restore } = setupHome()
+    let captured: any
+    const stop = await startRpcServer(sock, {
+      dispatch: async (p) => { captured = p; return { subagentId: 'X' } },
+    })
+    const code = await runDispatchCli(
+      ['--intent', 'hi', '--agent', 'codex', '--parent-agent', 'codex', '--route-preference', 'native', '--notify-file', '/tmp/x.json'],
+      { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
+    )
+    expect(code).toBe(0)
+    expect(captured.parentAgent).toBe('codex')
+    expect(captured.routePreference).toBe('native')
     await stop()
     restore()
   })

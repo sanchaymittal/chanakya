@@ -1,4 +1,4 @@
-// packages/cnk/src/client/paths.ts
+// packages/cnk/src/runtime/state-paths.ts
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 

@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { registryPath } from '../client/paths.js'
+import { registryPath } from '../runtime/state-paths.js'
 
 export interface CnkdJson { pid: number; version: string; sockPath: string; startedAt: number }
 

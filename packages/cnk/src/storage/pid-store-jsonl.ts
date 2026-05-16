@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
-import { AppendLog, Compactor, Snapshot } from '../event-protocol/jsonl-store'
-import { pidsLogPath, pidsSnapPath } from '../client/paths'
+import { AppendLog, Compactor, Snapshot } from './jsonl-store.js'
+import { pidsLogPath, pidsSnapPath } from '../runtime/state-paths.js'
 
 export interface PidRecord { subagent_id: string; pid: number; adapter: string; started_at: string }
 type Rec =

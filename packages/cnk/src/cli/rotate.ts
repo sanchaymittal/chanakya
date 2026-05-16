@@ -1,6 +1,6 @@
-import { UdsClient } from '../client/uds-client.js'
-import { ensureDaemonRunning } from '../client/spawn.js'
-import { sockPath } from '../client/paths.js'
+import { UdsClient } from '../transport/uds-client.js'
+import { ensureDaemonRunning } from '../runtime/daemon.js'
+import { sockPath } from '../runtime/state-paths.js'
 import { createRequire } from 'node:module'
 
 const _require = createRequire(import.meta.url)
@@ -21,16 +21,10 @@ export async function runRotateCli(argv: string[], opts: RotateCliOptions = {}):
     return 1
   }
 
-  await ensureDaemonRunning({ spawnFn: opts.spawnFn ?? defaultSpawn, expectedVersion: expected })
+  await ensureDaemonRunning({ spawnFn: opts.spawnFn, expectedVersion: expected })
   const client = new UdsClient(sockPath())
   try {
     const r = await client.call('rotate_signing_key', { subId: args.subId })
     writeOut(JSON.stringify(r) + '\n'); return 0
   } finally { await client.close() }
-}
-
-async function defaultSpawn(): Promise<void> {
-  const { spawn } = await import('node:child_process')
-  spawn(process.execPath, [new URL('../cli.js', import.meta.url).pathname, 'daemon', 'start', '--detach'], { detached: true, stdio: 'ignore' }).unref()
-  await new Promise((r) => setTimeout(r, 250))
 }

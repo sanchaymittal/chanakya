@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { makeCnkHome } from './helpers/jsonl-fixture'
-import { PidStore } from '../src/daemon/pid-store-jsonl'
+import { PidStore } from '../src/storage/pid-store-jsonl'
 
 describe('PidStore', () => {
   let fix: Awaited<ReturnType<typeof makeCnkHome>>

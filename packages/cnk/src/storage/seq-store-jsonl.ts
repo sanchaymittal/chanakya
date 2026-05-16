@@ -1,11 +1,11 @@
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { AppendLog, Compactor, Snapshot } from './jsonl-store'
-import { eventsDir } from './jsonl-events.js'
+import { AppendLog, Compactor, Snapshot } from './jsonl-store.js'
+import { eventsDir } from '../event-protocol/jsonl-events.js'
 import {
   subSeqsLogPath, subSeqsSnapPath,
   subjectSeqsLogPath, subjectSeqsSnapPath,
-} from '../client/paths'
+} from '../runtime/state-paths.js'
 
 type SubjectSeqRec = { v: 1; op: 'set'; ts: string; subject: string; last_seq: number }
 type SubSeqRec = { v: 1; op: 'set'; ts: string; sub_id: string; subject: string; last_seq: number }

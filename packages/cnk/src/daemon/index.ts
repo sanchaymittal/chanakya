@@ -2,10 +2,10 @@ import { createRequire } from 'node:module'
 import { startGcTick, stopGcTick } from '../event-protocol/gc.js'
 import { bootStores, closeStores } from '../event-protocol/registry.js'
 import { SUPPORTED_ADAPTERS } from '../adapters/index.js'
-import { startRpcServer, type HandlerMap } from '../rpc/server.js'
+import { startRpcServer, type HandlerMap } from '../transport/uds-server.js'
 import { HANDLERS } from './handlers.js'
 import { writeCnkdJson } from './cnkd-json.js'
-import { sockPath as defaultSockPath } from '../client/paths.js'
+import { sockPath as defaultSockPath } from '../runtime/state-paths.js'
 
 const _require = createRequire(import.meta.url)
 const pkg = _require('../../package.json') as { version: string }

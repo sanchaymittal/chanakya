@@ -7,7 +7,7 @@ import {
   subSeqsLogPath, subSeqsSnapPath,
   subjectSeqsLogPath, subjectSeqsSnapPath,
   sockPath, registryPath,
-} from '../src/client/paths'
+} from '../src/runtime/state-paths.js'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -30,7 +30,7 @@ describe('paths', () => {
   ])('%s returns expected path', (_, got, want) => expect(got).toBe(want))
 
   test('dbPath + lockPath are removed exports', async () => {
-    const mod = await import('../src/client/paths')
+    const mod = await import('../src/runtime/state-paths.js')
     expect((mod as any).dbPath).toBeUndefined()
     expect((mod as any).lockPath).toBeUndefined()
   })

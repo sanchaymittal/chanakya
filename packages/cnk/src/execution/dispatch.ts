@@ -1,4 +1,6 @@
 import { v4 as uuidv4 } from 'uuid'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import {
   getAdapter,
   type AdapterName,
@@ -11,16 +13,23 @@ import {
   registerAborter,
   type StoredEvent,
 } from '../subagent-store.js'
+import { spawnSubagent } from '../daemon/spawn-subagent.js'
 import { createTransientSubs } from '../event-protocol/transient-subs.js'
 import { buildTerminalEnvelope, type ParentContext, type TokenUsage } from '../event-protocol/envelope.js'
-import { getSeqStore } from '../event-protocol/registry.js'
+import { getPidStore, getSeqStore } from '../event-protocol/registry.js'
 import { emit } from '../event-protocol/broker.js'
 import type { NotifyTarget } from '../event-protocol/types.js'
 import { resolveDispatchModel, type ModelEffort } from '../adapters/catalog.js'
+import { applySkillPrelude, type SkillManifestEntry } from '../harness/skills.js'
+import { selectRouteType, type RoutePreference } from '../harness/native-route.js'
+import type { BurnRouteType } from '../harness/burn.js'
+import { homeCnk } from '../runtime/state-paths.js'
 
 export interface DispatchInput {
   intent: string
   agent: AdapterName
+  parentAgent?: AdapterName
+  routePreference?: RoutePreference
   model?: string
   effort?: ModelEffort
   cwd?: string
@@ -40,6 +49,8 @@ export interface DispatchInput {
   notify?: NotifyTarget[]
   /** Opaque object echoed back into terminal envelope; spec §3.2. */
   parentContext?: ParentContext
+  /** Compact list of parent skills to propagate into the child adapter intent. */
+  skillManifest?: SkillManifestEntry[]
   /**
    * Internal — pre-supplied subagentId. Used by `cnk run-subagent` (the
    * out-of-process pump child) so the daemon's dispatchHandler can return
@@ -51,6 +62,11 @@ export interface DispatchInput {
    * daemon when it has already done setup before spawning child.
    */
   _skipSetup?: boolean
+  /**
+   * Internal — out-of-process worker waits for this file before starting the
+   * adapter pump. The daemon creates it only after pid persistence succeeds.
+   */
+  _startGatePath?: string
 }
 
 export interface DispatchOutput {
@@ -58,6 +74,24 @@ export interface DispatchOutput {
   /** Internal — pump completion promise. Used by `cnk run-subagent` to await
    * terminal before exiting child process. Caller normally ignores. */
   _pumpPromise?: Promise<void>
+}
+
+export interface SpawnRunnerOptions {
+  /** Path to compiled cli.js. Defaults to env CNK_CLI_PATH or computed from import.meta.url. */
+  cliPath?: string
+}
+
+function workerStartGatePath(subagentId: string): string {
+  return join(homeCnk(), 'worker-gates', `${subagentId}.ready`)
+}
+
+function openWorkerStartGate(path: string): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  writeFileSync(path, 'ready\n', { mode: 0o600 })
+}
+
+function cleanupWorkerStartGate(path: string): void {
+  rmSync(path, { force: true })
 }
 
 /**
@@ -121,24 +155,76 @@ export function _resetTerminalEmittedForTests(): void {
 async function emitTerminalEnvelope(
   subagentId: string,
   agent: string,
+  model: string,
+  effort: ModelEffort | undefined,
+  routeType: BurnRouteType,
   terminalEvent: Extract<import('../adapter.js').AgentEvent, { type: 'done' | 'error' | 'agent_init_failed' }>,
   tokenUsage: TokenUsage,
   startedAt: number,
   parentContext: ParentContext | undefined,
+  skillManifest: SkillManifestEntry[] | undefined,
 ): Promise<void> {
   const env = buildTerminalEnvelope({
     subagentId,
     agent,
+    model,
+    effort,
+    routeType,
     terminalEvent,
     tokenUsage,
     wallMs: Date.now() - startedAt,
     parentContext: parentContext ?? {},
+    skillManifest,
     sequence: await getSeqStore().nextSubjectSeq(subagentId),
   })
   try {
     await emit(env)
   } catch (err) {
     console.error('event-protocol emit failed', err)
+  }
+}
+
+async function emitOutOfProcessSetupFailure(
+  subagentId: string,
+  input: DispatchInput,
+  resolvedModel: string | undefined,
+  routeType: BurnRouteType,
+  startedAt: number,
+  err: unknown,
+): Promise<void> {
+  const message = err instanceof Error ? err.message : String(err)
+  const tokenUsage: TokenUsage = {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheCreate5m: 0,
+    cacheCreate1h: 0,
+  }
+  try {
+    appendEvent(subagentId, {
+      type: 'error',
+      kind: 'unknown',
+      message,
+      retryable: false,
+    })
+    await emitTerminalEnvelope(
+      subagentId,
+      input.agent,
+      resolvedModel ?? input.model ?? 'claude-sonnet-4-6',
+      input.effort,
+      routeType,
+      { type: 'error', kind: 'unknown', message, retryable: false },
+      tokenUsage,
+      startedAt,
+      input.parentContext,
+      input.skillManifest,
+    )
+  } catch (setupErr) {
+    console.error(
+      'dispatch out-of-process setup failed to append terminal error event',
+      err,
+      setupErr,
+    )
   }
 }
 
@@ -163,6 +249,12 @@ export function dispatch(
 
   const subagentId = input._subagentId ?? uuidv4()
   const resolvedModel = resolveDispatchModel(input)
+  const routeType = selectRouteType({
+    agent: input.agent,
+    parentAgent: input.parentAgent,
+    routePreference: input.routePreference,
+  }).routeType
+  const childIntent = applySkillPrelude(input.intent, input.skillManifest)
   // Top-level permissionMode/sandboxMode win over _adapterOptions fields.
   const adapterOpts: GetAdapterOptions = {
     ...(input._adapterOptions ?? {}),
@@ -184,8 +276,10 @@ export function dispatch(
         type: 'subagent_started',
         agent: input.agent,
         model: resolvedModel,
+        routeType,
         cwd: input.cwd ?? process.cwd(),
         intent: input.intent,
+        ...(input.skillManifest && input.skillManifest.length > 0 ? { skillManifest: input.skillManifest } : {}),
         ...(input.parentContext ? { parentContext: input.parentContext } : {}),
       })
     }
@@ -217,7 +311,7 @@ export function dispatch(
     await subsReady
     try {
       for await (const evt of adapter.start({
-        intent: input.intent,
+        intent: childIntent,
         model: resolvedModel,
         cwd: input.cwd ?? process.cwd(),
         signal: ac.signal,
@@ -255,7 +349,7 @@ export function dispatch(
               // never throw out of the pump
             }
           }
-          await emitTerminalEnvelope(subagentId, input.agent, evt, tokenUsage, startedAt, input.parentContext)
+          await emitTerminalEnvelope(subagentId, input.agent, resolvedModel ?? input.model ?? 'claude-sonnet-4-6', input.effort, routeType, evt, tokenUsage, startedAt, input.parentContext, input.skillManifest)
           break
         }
         let stored: ReturnType<typeof appendEvent>
@@ -290,14 +384,7 @@ export function dispatch(
             message: err instanceof Error ? err.message : String(err),
             retryable: false,
           })
-          await emitTerminalEnvelope(
-            subagentId,
-            input.agent,
-            { type: 'error', kind: 'unknown', message: err instanceof Error ? err.message : String(err), retryable: false },
-            tokenUsage,
-            startedAt,
-            input.parentContext,
-          )
+          await emitTerminalEnvelope(subagentId, input.agent, resolvedModel ?? input.model ?? 'claude-sonnet-4-6', input.effort, routeType, { type: 'error', kind: 'unknown', message: err instanceof Error ? err.message : String(err), retryable: false }, tokenUsage, startedAt, input.parentContext, input.skillManifest)
         }
       } catch (appendErr: unknown) {
         console.error(
@@ -319,4 +406,83 @@ export function dispatch(
   })
 
   return { subagentId, _pumpPromise: pumpPromise }
+}
+
+/**
+ * Daemon-side out-of-process dispatch. Performs trust-boundary setup
+ * (started event + transient subs) in the daemon, then spawns a detached
+ * child to run the adapter pump. Returns the subagentId immediately; the
+ * child writes JSONL events asynchronously.
+ */
+export async function dispatchOutOfProcess(
+  input: DispatchInput,
+  opts: SpawnRunnerOptions = {},
+): Promise<DispatchOutput> {
+  const subagentId = uuidv4()
+  const resolvedModel = resolveDispatchModel(input)
+  const routeType = selectRouteType({
+    agent: input.agent,
+    parentAgent: input.parentAgent,
+    routePreference: input.routePreference,
+  }).routeType
+  const startedAt = Date.now()
+
+  // Setup: subagent_started + transient subs run in the daemon BEFORE the
+  // child spawns so:
+  //   (a) the caller can immediately observe a non-empty JSONL via tail.
+  //   (b) cancel-immediately races see at least one event before terminal.
+  appendEvent(subagentId, {
+    type: 'subagent_started',
+    agent: input.agent,
+    model: resolvedModel,
+    routeType,
+    cwd: input.cwd ?? process.cwd(),
+    intent: input.intent,
+    ...(input.skillManifest && input.skillManifest.length > 0 ? { skillManifest: input.skillManifest } : {}),
+    ...(input.parentContext ? { parentContext: input.parentContext } : {}),
+  })
+  try {
+    if (input.notify !== undefined && input.notify.length > 0) {
+      await createTransientSubs(subagentId, input.notify)
+    }
+  } catch (err) {
+    await emitOutOfProcessSetupFailure(subagentId, input, resolvedModel, routeType, startedAt, err)
+    throw err
+  }
+
+  // Spawn detached child. Child does its own pump + writes JSONL + emits CE
+  // terminal envelope.
+  const childPayload: DispatchInput = {
+    ...input,
+    model: resolvedModel,
+    _subagentId: subagentId,
+    _skipSetup: true,
+    _startGatePath: workerStartGatePath(subagentId),
+    notify: undefined, // already created above; child must not duplicate
+  }
+  const cliPath = opts.cliPath
+    ?? process.env.CNK_CLI_PATH
+    ?? new URL('../cli.js', import.meta.url).pathname
+  let child: ReturnType<typeof spawnSubagent> | null = null
+  try {
+    child = spawnSubagent('bun', [cliPath, 'run-subagent', '--json', JSON.stringify(childPayload)], {
+      stdio: 'ignore',
+      env: { ...process.env },
+    })
+    if (!child.pid) {
+      throw new Error('failed to spawn run-subagent child (no pid)')
+    }
+    await getPidStore().record(subagentId, child.pid, input.agent)
+    openWorkerStartGate(childPayload._startGatePath!)
+    child.unref()
+  } catch (err) {
+    cleanupWorkerStartGate(childPayload._startGatePath!)
+    if (child?.pid) {
+      try { child.kill('SIGTERM') } catch { /* best-effort cleanup */ }
+    }
+    await emitOutOfProcessSetupFailure(subagentId, input, resolvedModel, routeType, startedAt, err)
+    throw err
+  }
+
+  return { subagentId }
 }

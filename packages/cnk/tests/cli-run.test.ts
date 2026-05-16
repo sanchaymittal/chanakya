@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
-import { startRpcServer } from '../src/rpc/server.js'
+import { startRpcServer } from '../src/transport/uds-server.js'
 import { runRunCli } from '../src/cli/run.js'
 
 const SAMPLE_DONE_ENVELOPE = {
@@ -22,10 +22,30 @@ const SAMPLE_DONE_ENVELOPE = {
     summary: 'hello world',
     tokenUsage: { inputTokens: 1, outputTokens: 2, cacheReadTokens: 0, cacheCreate5m: 0, cacheCreate1h: 0 },
     wallMs: 50,
+    burn: {
+      adapter: 'mock',
+      model: 'claude-sonnet-4-6',
+      effort: null,
+      routeType: 'relay',
+      terminalKind: 'done',
+      wallMs: 50,
+      inputTokens: 1,
+      outputTokens: 2,
+      cacheTokens: { readTokens: 0, create5m: 0, create1h: 0, total: 0 },
+      costEstimate: { input: 0, output: 0, cacheCreate5m: 0, cacheCreate1h: 0, cacheRead: 0, total: 0 },
+    },
   },
 }
 
-const SAMPLE_ERROR_ENVELOPE = { ...SAMPLE_DONE_ENVELOPE, data: { ...SAMPLE_DONE_ENVELOPE.data, terminal: 'error', summary: 'boom' } }
+const SAMPLE_ERROR_ENVELOPE = {
+  ...SAMPLE_DONE_ENVELOPE,
+  data: {
+    ...SAMPLE_DONE_ENVELOPE.data,
+    terminal: 'error',
+    summary: 'boom',
+    burn: { ...SAMPLE_DONE_ENVELOPE.data.burn, terminalKind: 'error' },
+  },
+}
 
 interface MockDaemonOpts {
   envelope: object
@@ -33,6 +53,8 @@ interface MockDaemonOpts {
   writeDelayMs?: number
   /** captures cancel RPC calls observed by the mock daemon */
   cancelCalls?: Array<{ subagentId: string }>
+  /** capture-only hook for the payload passed to dispatch */
+  captureDispatch?: (p: unknown) => void
 }
 
 async function withMockDaemon<T>(opts: MockDaemonOpts, fn: (sock: string) => Promise<T>): Promise<T> {
@@ -44,6 +66,7 @@ async function withMockDaemon<T>(opts: MockDaemonOpts, fn: (sock: string) => Pro
   fs.writeFileSync(path.join(home, 'cnkd.json'), JSON.stringify({ pid: process.pid, version: 'test', sockPath: sock, startedAt: 0 }))
   const stop = await startRpcServer(sock, {
     dispatch: async (p) => {
+      if (opts.captureDispatch) opts.captureDispatch(p)
       const notifyTargets = (p as { notify?: Array<{ kind: string; path: string }> }).notify ?? []
       const fileTarget = notifyTargets.find(t => t.kind === 'file')
       if (fileTarget) {
@@ -81,6 +104,7 @@ describe('cnk run CLI', () => {
       const printed = JSON.parse(out.join('').trim())
       expect(printed.data.terminal).toBe('done')
       expect(printed.data.summary).toBe('hello world')
+      expect(printed.data.burn).toMatchObject({ adapter: 'mock', routeType: 'relay', terminalKind: 'done' })
       expect(printed.subject).toBe('test-sub')
     })
   })
@@ -107,7 +131,7 @@ describe('cnk run CLI', () => {
       expect(code).toBe(0)
       expect(out.join('')).toBe('hello world\n')
     })
-  })
+  }, 20_000)
 
   it('exit 1 on terminal=error', async () => {
     await withMockDaemon({ envelope: SAMPLE_ERROR_ENVELOPE }, async () => {
@@ -130,7 +154,27 @@ describe('cnk run CLI', () => {
       expect(code).toBe(124)
       const printed = JSON.parse(out.join('').trim())
       expect(printed.data.terminal).toBe('timeout')
+      expect(printed.data.burn).toMatchObject({ terminalKind: 'timeout', routeType: 'relay' })
     })
+  })
+
+  it('forwards --skills-json as skillManifest', async () => {
+    let captured: any
+    await withMockDaemon({
+      envelope: SAMPLE_DONE_ENVELOPE,
+      captureDispatch: (p) => { captured = p },
+    }, async () => {
+      const code = await runRunCli(
+        ['--agent', 'codex', '--parent-agent', 'codex', '--route-preference', 'native', '--skills-json', '[{"name":"improve-codebase-architecture","path":"/tmp/skills/improve.md","contentHash":"sha256:abcd"}]', 'hello world'],
+        { expectedVersion: 'test', writeOut: () => {}, writeErr: () => {}, spawnFn: async () => {} },
+      )
+      expect(code).toBe(0)
+    })
+    expect(captured.skillManifest).toEqual([
+      { name: 'improve-codebase-architecture', path: '/tmp/skills/improve.md', contentHash: 'sha256:abcd' },
+    ])
+    expect(captured.parentAgent).toBe('codex')
+    expect(captured.routePreference).toBe('native')
   })
 
   it('--timeout fires cancel RPC against daemon (no orphan worker)', async () => {

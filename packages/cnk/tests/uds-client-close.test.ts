@@ -6,8 +6,8 @@
 import { describe, it, expect } from 'vitest'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { UdsClient } from '../src/client/uds-client.js'
-import { startRpcServer } from '../src/rpc/server.js'
+import { UdsClient } from '../src/transport/uds-client.js'
+import { startRpcServer } from '../src/transport/uds-server.js'
 
 describe('UdsClient pending rejection', () => {
   it('rejects pending call when socket is destroyed mid-flight', async () => {

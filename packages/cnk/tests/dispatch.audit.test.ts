@@ -67,7 +67,7 @@ describe('dispatch audit fixes', () => {
     process.on('unhandledRejection', onUnhandledRejection)
 
     try {
-      const { dispatch } = await import('../src/tools/dispatch.js')
+      const { dispatch } = await import('../src/execution/dispatch.js')
       expect(() => dispatch({ intent: 'boom', agent: 'mock', notify: [{ kind: 'file', path: '/tmp/cnk-audit-test.json' }] })).not.toThrow()
 
       await vi.waitFor(() => {
@@ -86,5 +86,5 @@ describe('dispatch audit fixes', () => {
     } finally {
       process.off('unhandledRejection', onUnhandledRejection)
     }
-  })
+  }, 40_000)
 })

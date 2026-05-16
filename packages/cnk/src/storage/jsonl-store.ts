@@ -1,4 +1,4 @@
-// packages/cnk/src/event-protocol/jsonl-store.ts
+// packages/cnk/src/storage/jsonl-store.ts
 import { open, readFile, rename, unlink, writeFile, type FileHandle } from 'node:fs/promises'
 import { dirname } from 'node:path'
 

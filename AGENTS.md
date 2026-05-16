@@ -107,7 +107,7 @@ The daemon acquires a singleton lock before writing any control-plane file:
 
 ```ts
 import { acquireSingletonLock } from '../daemon/singleton-lock.js'
-import { singletonLockDir } from '../client/paths.js'
+import { singletonLockDir } from '../runtime/state-paths.js'
 
 const { acquired, ownerPid } = await acquireSingletonLock(singletonLockDir())
 // singletonLockDir() → ~/.cnk/cnkd.lock.d/
@@ -162,6 +162,20 @@ base64-encoded in `subs.jsonl` records — there are no sidecar key files.
 - Branches: `feat/<short>` for features, `fix/<short>` for bugs,
   `chore/<short>` for refactors and cleanup.
 - Open PRs against `main`. Do not push directly to `main`.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues via `gh` for this repo. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use the default canonical labels for triage state. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context repo: root `CONTEXT.md` plus `docs/adr/` for architectural decisions. See `docs/agents/domain.md`.
 
 ## Subagent dispatch (this repo's own dogfood path)
 

@@ -1,13 +1,20 @@
 import { mkdir } from 'node:fs/promises'
 import fs from 'node:fs'
 import net from 'node:net'
-import { homeCnk, singletonLockDir, sockPath } from './paths.js'
+import { createRequire } from 'node:module'
+import { homeCnk, singletonLockDir, sockPath } from './state-paths.js'
 import { readCnkdJson, isVersionMatch, unlinkCnkdJson } from '../daemon/cnkd-json.js'
 import { acquireSingletonLock, releaseSingletonLock, firstBootHousekeeping } from '../daemon/singleton-lock.js'
+import { resolveCnkCliEntrypoint } from './entrypoints.js'
+import { spawnBunDetached } from './process.js'
+
+const _require = createRequire(import.meta.url)
+const cnkPkg = _require('../../package.json') as { version: string }
+export const expectedCnkVersion = cnkPkg.version
 
 export interface EnsureOptions {
-  spawnFn: () => Promise<void>
-  expectedVersion: string
+  spawnFn?: () => Promise<void>
+  expectedVersion?: string
   isAlive?: (pid: number) => boolean
   /** Async connect-probe; default uses real net.connect attempt against UDS path. */
   isSocketConnectable?: () => Promise<boolean>
@@ -67,7 +74,11 @@ async function waitForExistingDaemonReady(
   throw new Error(`cnk daemon (owned by another process) failed to become ready within timeout (${diag})`)
 }
 
-export async function ensureDaemonRunning(opts: EnsureOptions): Promise<void> {
+async function spawnDaemon(): Promise<void> {
+  spawnBunDetached([resolveCnkCliEntrypoint(), 'daemon', 'start', '--detach'])
+}
+
+export async function ensureDaemonRunning(opts: EnsureOptions = {}): Promise<void> {
   if (inflight) return inflight
   inflight = (async () => {
     try {
@@ -80,17 +91,20 @@ export async function ensureDaemonRunning(opts: EnsureOptions): Promise<void> {
       const sockOk = opts.isSocketConnectable ?? probeSockConnectable
       const readyTimeoutMs = opts.readyTimeoutMs ?? 60_000
       const { acquired } = await acquireSingletonLock(singletonLockDir())
+
+      const version = opts.expectedVersion ?? expectedCnkVersion
+
       if (!acquired) {
         // Another process is spawning the daemon. Wait for it to become
         // ready instead of returning immediately (pre-fix bug: caller then
         // raced ahead to UDS connect against a half-spawned daemon).
-        await waitForExistingDaemonReady(readyTimeoutMs, opts.expectedVersion, isAlive, sockOk)
+        await waitForExistingDaemonReady(readyTimeoutMs, version, isAlive, sockOk)
         return
       }
       try {
         const rec = readCnkdJson()
-        if (rec && isAlive(rec.pid) && isVersionMatch(rec, opts.expectedVersion) && (await sockOk())) return
-        if (rec && isAlive(rec.pid) && !isVersionMatch(rec, opts.expectedVersion)) {
+        if (rec && isAlive(rec.pid) && isVersionMatch(rec, version) && (await sockOk())) return
+        if (rec && isAlive(rec.pid) && !isVersionMatch(rec, version)) {
           try { process.kill(rec.pid, 'SIGTERM') } catch { /* ignore */ }
           const start = Date.now()
           while (Date.now() - start < 30_000 && isAlive(rec.pid)) await new Promise((r) => setTimeout(r, 50))
@@ -105,12 +119,13 @@ export async function ensureDaemonRunning(opts: EnsureOptions): Promise<void> {
           unlinkCnkdJson()
           try { fs.unlinkSync(sockPath()) } catch { /* already gone */ }
         }
-        await opts.spawnFn()
+        // Use the centralized Bun runtime launcher if no spawnFn is provided.
+        await (opts.spawnFn ?? spawnDaemon)()
         if (!opts.isSocketConnectable) {
           // 60s timeout: cold-start with large JSONL state (1k+ subagent
           // records) routinely takes 15-30s on macOS. Daemon writes cnkd.json
           // up-front so most of the wait is for sockOk to flip true.
-          const ready = await waitForReady(readyTimeoutMs, opts.expectedVersion, isAlive)
+          const ready = await waitForReady(readyTimeoutMs, version, isAlive)
           if (!ready) {
             const lastRec = readCnkdJson()
             const diag = lastRec

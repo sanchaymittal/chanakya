@@ -84,6 +84,15 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
 
 export const PREFERRED_SUBAGENT_ADAPTERS: readonly AdapterName[] = ['gemini', 'antigravity'] as const
 
+/**
+ * Native child route capability. Start with Codex only; other adapters still
+ * go through the relay path until they have a proven provider-native child
+ * launch.
+ */
+export function supportsNativeChildRoute(agent: AdapterName): boolean {
+  return agent === 'codex'
+}
+
 export function listModelsForAdapter(agent: AdapterName): readonly AdapterModelProfile[] {
   return ADAPTER_MODEL_CATALOG[agent].models
 }

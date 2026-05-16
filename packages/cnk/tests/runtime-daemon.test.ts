@@ -1,0 +1,45 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import fs from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { ensureDaemonRunning } from '../src/runtime/daemon.js'
+import { resolveCnkCliEntrypoint } from '../src/runtime/entrypoints.js'
+
+let home: string
+let prevHome: string | undefined
+let prevCliPath: string | undefined
+
+beforeEach(() => {
+  home = mkdtempSync(path.join(tmpdir(), 'cnk-runtime-daemon-'))
+  prevHome = process.env.CNK_HOME
+  process.env.CNK_HOME = home
+  prevCliPath = process.env.CNK_CLI_PATH
+})
+
+afterEach(() => {
+  if (prevHome === undefined) delete process.env.CNK_HOME
+  else process.env.CNK_HOME = prevHome
+  if (prevCliPath === undefined) delete process.env.CNK_CLI_PATH
+  else process.env.CNK_CLI_PATH = prevCliPath
+  rmSync(home, { recursive: true, force: true })
+})
+
+describe('runtime daemon helpers', () => {
+  it('resolveCnkCliEntrypoint honors CNK_CLI_PATH override', () => {
+    process.env.CNK_CLI_PATH = '/tmp/custom-cnk-cli.js'
+    expect(resolveCnkCliEntrypoint()).toBe('/tmp/custom-cnk-cli.js')
+  })
+
+  it('ensureDaemonRunning calls the injected spawnFn when it owns the singleton lock', async () => {
+    let spawned = false
+    await ensureDaemonRunning({
+      expectedVersion: '0.0.1',
+      spawnFn: async () => { spawned = true },
+      isAlive: () => false,
+      isSocketConnectable: async () => false,
+    })
+    expect(spawned).toBe(true)
+    expect(fs.existsSync(home)).toBe(true)
+  })
+})

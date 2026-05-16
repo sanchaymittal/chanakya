@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { HANDLERS } from '../src/daemon/handlers.js'
 
 let home: string
 let prevHome: string | undefined
@@ -27,63 +28,54 @@ afterEach(() => {
 
 describe('daemon dispatch handler validates trust boundary', () => {
   it('rejects relative cwd', async () => {
-    const { HANDLERS } = await import('../src/daemon/handlers.js')
     await expect(
       HANDLERS.dispatch({ intent: 'x', agent: 'mock', cwd: 'rel/path' }),
     ).rejects.toThrow(/cwd/)
   })
 
   it('rejects path-traversal cwd', async () => {
-    const { HANDLERS } = await import('../src/daemon/handlers.js')
     await expect(
       HANDLERS.dispatch({ intent: 'x', agent: 'mock', cwd: '/abs/../../etc' }),
     ).rejects.toThrow(/cwd/)
   })
 
   it('rejects intent over 256KB', async () => {
-    const { HANDLERS } = await import('../src/daemon/handlers.js')
     await expect(
       HANDLERS.dispatch({ intent: 'x'.repeat(262145), agent: 'mock' }),
     ).rejects.toThrow(/intent/)
   })
 
   it('rejects empty intent', async () => {
-    const { HANDLERS } = await import('../src/daemon/handlers.js')
     await expect(
       HANDLERS.dispatch({ intent: '', agent: 'mock' }),
     ).rejects.toThrow(/intent/)
   })
 
   it('rejects unknown permissionMode', async () => {
-    const { HANDLERS } = await import('../src/daemon/handlers.js')
     await expect(
       HANDLERS.dispatch({ intent: 'x', agent: 'mock', permissionMode: 'evil' }),
     ).rejects.toThrow(/permissionMode/)
   })
 
   it('rejects unknown sandboxMode', async () => {
-    const { HANDLERS } = await import('../src/daemon/handlers.js')
     await expect(
       HANDLERS.dispatch({ intent: 'x', agent: 'mock', sandboxMode: 'evil' }),
     ).rejects.toThrow(/sandboxMode/)
   })
 
   it('rejects unknown agent', async () => {
-    const { HANDLERS } = await import('../src/daemon/handlers.js')
     await expect(
       HANDLERS.dispatch({ intent: 'x', agent: 'not-real' }),
     ).rejects.toThrow(/agent/)
   })
 
   it('rejects missing notify[]', async () => {
-    const { HANDLERS } = await import('../src/daemon/handlers.js')
     await expect(
       HANDLERS.dispatch({ intent: 'x', agent: 'mock' }),
     ).rejects.toThrow(/notify\[\] required/)
   })
 
   it('rejects empty notify: []', async () => {
-    const { HANDLERS } = await import('../src/daemon/handlers.js')
     await expect(
       HANDLERS.dispatch({ intent: 'x', agent: 'mock', notify: [] }),
     ).rejects.toThrow(/notify\[\] required/)

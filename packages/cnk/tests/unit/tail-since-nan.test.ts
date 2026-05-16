@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { appendEvent, _resetForTests } from '../../src/subagent-store.js'
-import { tail } from '../../src/tools/tail.js'
+import { tail } from '../../src/execution/tail.js'
 
 function makeUUID(n: number): string {
   const hex = n.toString(16).padStart(8, '0')

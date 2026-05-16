@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { ensureDaemonRunning } from '../src/client/spawn.js'
+import { ensureDaemonRunning } from '../src/runtime/daemon.js'
 import { writeCnkdJson } from '../src/daemon/cnkd-json.js'
 
 const home = path.join(tmpdir(), `cnk-skew-${Date.now()}`)

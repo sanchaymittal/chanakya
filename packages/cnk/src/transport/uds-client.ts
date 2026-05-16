@@ -1,5 +1,5 @@
 import net from 'node:net'
-import { ndjsonReader, ndjsonWriter } from '../rpc/ndjson-framing.js'
+import { ndjsonReader, ndjsonWriter } from './ndjson-framing.js'
 
 interface Pending { resolve(v: unknown): void; reject(e: Error): void }
 

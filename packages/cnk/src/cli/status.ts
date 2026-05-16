@@ -1,4 +1,4 @@
-import { PidStore } from '../daemon/pid-store-jsonl.js'
+import { PidStore } from '../storage/pid-store-jsonl.js'
 
 export interface StatusCliOptions { writeOut?: (s: string) => void }
 

@@ -2,16 +2,17 @@ import { createRequire } from 'node:module'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { TOOL_DEFS, validateDispatchInput } from './tool-defs.js'
-import { ensureDaemonRunning } from '../client/spawn.js'
-import { UdsClient } from '../client/uds-client.js'
-import { sockPath } from '../client/paths.js'
+import { TOOL_DEFS } from './tool-defs.js'
+import { validateDispatchInput } from '../execution/dispatch-contract.js'
+import { ensureDaemonRunning } from '../runtime/daemon.js'
+import { UdsClient } from '../transport/uds-client.js'
+import { sockPath } from '../runtime/state-paths.js'
 
 const _require = createRequire(import.meta.url)
 const pkg = _require('../../package.json') as { version: string }
 
 export async function startMcpShim(): Promise<void> {
-  await ensureDaemonRunning({ spawnFn: defaultSpawn, expectedVersion: pkg.version })
+  await ensureDaemonRunning({ expectedVersion: pkg.version })
   const client = new UdsClient(sockPath())
   const server = new Server({ name: 'cnk', version: pkg.version }, { capabilities: { tools: {} } })
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOL_DEFS as unknown as never[] }))
@@ -34,10 +35,4 @@ export async function startMcpShim(): Promise<void> {
     process.on('SIGTERM', shutdown)
     process.on('SIGINT', shutdown)
   })
-}
-
-async function defaultSpawn(): Promise<void> {
-  const { spawn } = await import('node:child_process')
-  spawn(process.execPath, [new URL('../cli.js', import.meta.url).pathname, 'daemon', 'start', '--detach'], { detached: true, stdio: 'ignore' }).unref()
-  await new Promise((r) => setTimeout(r, 250))
 }

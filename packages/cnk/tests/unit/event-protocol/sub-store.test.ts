@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { makeCnkHome } from '../../helpers/jsonl-fixture'
-import { SubStore } from '../../../src/event-protocol/sub-store-jsonl'
+import { SubStore } from '../../../src/storage/sub-store-jsonl'
 
 describe('SubStore', () => {
   let fix: Awaited<ReturnType<typeof makeCnkHome>>
@@ -109,7 +109,7 @@ describe('SubStore', () => {
     // firstBootHousekeeping anyway — this just guards against startup crash.
     const { writeFile, mkdir } = await import('node:fs/promises')
     const { dirname } = await import('node:path')
-    const { subsSnapPath } = await import('../../../src/client/paths')
+    const { subsSnapPath } = await import('../../../src/runtime/state-paths.js')
     await mkdir(dirname(subsSnapPath()), { recursive: true })
     // Hand-write a pre-fix snapshot (no `meta` field)
     await writeFile(subsSnapPath(), JSON.stringify({

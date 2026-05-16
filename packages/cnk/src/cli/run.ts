@@ -1,31 +1,15 @@
-/**
- * `cnk run` — sync wrapper around `cnk dispatch`. Blocks until terminal CE
- * envelope arrives, prints to stdout, exits with status code derived from
- * `data.terminal`. UX modeled on `gh pr view` — single-step, no temp-file
- * plumbing exposed to the caller.
- *
- * Internally manages a notify-file in $TMPDIR. Push-wakes via Node's
- * `fs.watch` (kqueue on macOS, inotify on Linux) — no polling, true
- * OS-level event-driven wake-up. The orchestrator's bash call sleeps at
- * the OS level for the full subagent run, burning ~zero CPU and zero
- * tokens until the daemon writes the file.
- *
- * Cancellation contract: SIGINT / SIGTERM and `--timeout` expiry both
- * issue a `cancel` RPC to the daemon before exiting, so the dispatched
- * subagent stops running rather than orphaning. `--timeout` is opt-in
- * (no default — wait forever).
- *
- * Exit codes: 0 done, 1 error, 124 timeout, 130 cancelled (SIGINT),
- * 2 invalid input or unknown terminal.
- */
 import { mkdtempSync, rmSync, watch } from 'node:fs'
 import { stat, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { ulid } from 'ulid'
-import { UdsClient } from '../client/uds-client.js'
-import { ensureDaemonRunning } from '../client/spawn.js'
-import { sockPath } from '../client/paths.js'
+import { UdsClient } from '../transport/uds-client.js'
+import { ensureDaemonRunning } from '../runtime/daemon.js'
+import { sockPath } from '../runtime/state-paths.js'
+import { validateDispatchInput } from '../execution/dispatch-contract.js'
+import { parseSkillManifestJson } from '../harness/skills.js'
+import { buildBurnSummary } from '../harness/burn.js'
+import { selectRouteType } from '../harness/native-route.js'
 import { createRequire } from 'node:module'
 
 const _require = createRequire(import.meta.url)
@@ -62,6 +46,7 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
     writeErr(
       'usage: cnk run --agent <name> [--model <id>] [--effort <tier>] [--cwd <dir>] [--timeout <ms>]\n' +
       '       [--format json|summary|text] [--permission-mode <m>] [--sandbox-mode <m>]\n' +
+      '       [--skills-json <json-array>] [--parent-agent <name>] [--route-preference auto|relay|native]\n' +
       '       [--parent-context-json <json>] <intent>\n' +
       '\n' +
       'Sync wrapper around dispatch — blocks until terminal, prints CE envelope on stdout.\n' +
@@ -100,7 +85,7 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
     try { rmSync(tempDir, { recursive: true, force: true }) } catch { /* best-effort */ }
   }
 
-  const payload: Record<string, unknown> = {
+  let payload: Record<string, unknown> = {
     intent,
     agent,
     notify: [{ kind: 'file', path: notifyPath }],
@@ -110,6 +95,17 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
   if (flags.cwd) payload.cwd = flags.cwd
   if (flags['permission-mode']) payload.permissionMode = flags['permission-mode']
   if (flags['sandbox-mode']) payload.sandboxMode = flags['sandbox-mode']
+  if (flags['parent-agent']) payload.parentAgent = flags['parent-agent']
+  if (flags['route-preference']) payload.routePreference = flags['route-preference']
+  if (flags['skills-json']) {
+    try {
+      payload.skillManifest = parseSkillManifestJson(flags['skills-json'])
+    } catch (err) {
+      cleanup()
+      writeErr(`invalid --skills-json: ${err instanceof Error ? err.message : String(err)}\n`)
+      return 2
+    }
+  }
   if (flags['parent-context-json']) {
     try { payload.parentContext = JSON.parse(flags['parent-context-json']) }
     catch (err) {
@@ -117,6 +113,15 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
       writeErr(`invalid --parent-context-json: ${err instanceof Error ? err.message : String(err)}\n`)
       return 2
     }
+  }
+
+  let validatedPayload: ReturnType<typeof validateDispatchInput>
+  try {
+    validatedPayload = validateDispatchInput(payload)
+  } catch (err) {
+    cleanup()
+    writeErr(`invalid dispatch payload: ${err instanceof Error ? err.message : String(err)}\n`)
+    return 2
   }
 
   let subagentId: string | null = null
@@ -144,11 +149,11 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
 
   let envelopeStr: string
   try {
-    await ensureDaemonRunning({ spawnFn: opts.spawnFn ?? defaultSpawn, expectedVersion: expected })
+    await ensureDaemonRunning({ spawnFn: opts.spawnFn, expectedVersion: expected })
     client = new UdsClient(sockPath())
-    const dispatchResult = await client.call<{ subagentId: string }>('dispatch', payload)
+    const dispatchResult = await client.call<{ subagentId: string }>('dispatch', validatedPayload)
     subagentId = dispatchResult.subagentId
-    envelopeStr = await waitForTerminal(notifyPath, timeoutMs, subagentId, client)
+    envelopeStr = await waitForTerminal(notifyPath, timeoutMs, subagentId, client, validatedPayload)
   } catch (err) {
     if (client) { try { await client.close() } catch { /* ignore */ } }
     cleanup()
@@ -203,6 +208,7 @@ async function waitForTerminal(
   timeoutMs: number | undefined,
   subagentId: string,
   client: UdsClient,
+  dispatchInput: ReturnType<typeof validateDispatchInput>,
 ): Promise<string> {
   const dir = dirname(notifyPath)
   const filename = basename(notifyPath)
@@ -248,11 +254,30 @@ async function waitForTerminal(
         // cancel-error envelope the daemon later writes is dropped by the
         // `resolved` guard.
         client.call('cancel', { subagentId }).catch(() => { /* daemon already terminal or unreachable */ })
+        const routeType = selectRouteType({
+          agent: dispatchInput.agent,
+          parentAgent: dispatchInput.parentAgent,
+          routePreference: dispatchInput.routePreference,
+        }).routeType
         finish(JSON.stringify({
           specversion: '1.0',
           type: 'dev.cnk.subagent.terminal.v1',
           subject: subagentId,
-          data: { terminal: 'timeout', summary: `cnk run timeout after ${timeoutMs}ms`, wallMs: timeoutMs },
+          data: {
+            terminal: 'timeout',
+            summary: `cnk run timeout after ${timeoutMs}ms`,
+            tokenUsage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreate5m: 0, cacheCreate1h: 0 },
+            burn: buildBurnSummary({
+              adapter: dispatchInput.agent,
+              model: dispatchInput.model ?? 'claude-sonnet-4-6',
+              effort: dispatchInput.effort ?? null,
+              routeType,
+              terminalKind: 'timeout',
+              wallMs: timeoutMs,
+              tokenUsage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreate5m: 0, cacheCreate1h: 0 },
+            }),
+            wallMs: timeoutMs,
+          },
         }))
       }, timeoutMs)
     }
@@ -264,10 +289,4 @@ async function waitForTerminal(
       if (data !== null) finish(data)
     })()
   })
-}
-
-async function defaultSpawn(): Promise<void> {
-  const { spawn } = await import('node:child_process')
-  spawn(process.execPath, [new URL('../cli.js', import.meta.url).pathname, 'daemon', 'start', '--detach'], { detached: true, stdio: 'ignore' }).unref()
-  await new Promise((r) => setTimeout(r, 250))
 }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { Readable } from 'node:stream'
-import { ndjsonReader, ndjsonWriter, NdjsonParseError } from '../src/rpc/ndjson-framing.js'
+import { ndjsonReader, ndjsonWriter, NdjsonParseError } from '../src/transport/ndjson-framing.js'
 
 describe('ndjson framing', () => {
   it('reads one JSON value per line', async () => {

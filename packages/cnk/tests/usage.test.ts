@@ -84,6 +84,17 @@ describe('computeUsage', () => {
     expect(result.turns).toBe(2)
     expect(result.tokens).toEqual({ input: 110, output: 220, cacheCreate5m: 55, cacheCreate1h: 66, cacheRead: 1100 })
     expect(result.model).toBe('claude-sonnet-4-6')
+    expect(result.burn).toMatchObject({
+      adapter: 'claude-code',
+      model: 'claude-sonnet-4-6',
+      effort: null,
+      routeType: 'usage',
+      terminalKind: 'usage',
+      wallMs: 0,
+      inputTokens: 110,
+      outputTokens: 220,
+      cacheTokens: { readTokens: 1100, create5m: 55, create1h: 66, total: 1221 },
+    })
     // Sonnet rates: 110*3/M + 220*15/M + 55*3.75/M + 66*6/M + 1100*0.3/M
     expect(result.cost.total).toBeCloseTo((110 * 3 + 220 * 15 + 55 * 3.75 + 66 * 6 + 1100 * 0.3) / 1_000_000, 8)
   })
@@ -334,7 +345,9 @@ describe('formatters', () => {
     writeJsonl(sessionPath, [makeAssistantLine('m', { input_tokens: 100, output_tokens: 50 })])
     const result = computeUsage('run-2', { subagentJsonlPath: subagentPath, sessionJsonlPath: sessionPath })
     const json = formatJson(result)
-    const parsed = JSON.parse(json) as { cost: { total: number } }
+    const parsed = JSON.parse(json) as { cost: { total: number }; burn: { routeType: string; terminalKind: string | null; adapter: string } }
     expect(parsed.cost.total).toBeCloseTo(result.cost.total, 8)
+    expect(parsed.burn).toMatchObject({ routeType: 'usage', terminalKind: 'usage' })
+    expect(parsed.burn.adapter).toBe('unknown')
   })
 })

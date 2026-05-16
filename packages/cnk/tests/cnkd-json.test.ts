@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { writeCnkdJson, readCnkdJson, isVersionMatch, unlinkCnkdJson } from '../src/daemon/cnkd-json.js'
-import { registryPath } from '../src/client/paths.js'
+import { registryPath } from '../src/runtime/state-paths.js'
 
 let prev: string | undefined
 const home = path.join(tmpdir(), `cnk-test-${Date.now()}`)

@@ -4,7 +4,7 @@ import { fileDriver } from './drivers/file.js'
 import { execDriver } from './drivers/exec.js'
 import { signEnvelope } from './hmac.js'
 import type { CEEnvelope } from './types.js'
-import type { SubscriptionState } from './sub-store-jsonl.js'
+import type { SubscriptionState } from '../storage/sub-store-jsonl.js'
 
 const FAILURE_QUARANTINE_THRESHOLD = 3
 const PER_DRIVER_TIMEOUT_MS = 10_000

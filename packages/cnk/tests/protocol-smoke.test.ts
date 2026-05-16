@@ -11,9 +11,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { dispatch } from '../src/tools/dispatch.js'
-import { tail } from '../src/tools/tail.js'
-import { cancel } from '../src/tools/cancel.js'
+import { dispatch } from '../src/execution/dispatch.js'
+import { tail } from '../src/execution/tail.js'
+import { cancel } from '../src/execution/cancel.js'
 import { _resetForTests } from '../src/subagent-store.js'
 import { bootStores, closeStores } from '../src/event-protocol/registry.js'
 import { MockAdapter } from '../src/adapters/mock.js'
@@ -114,6 +114,7 @@ describe('protocol smoke — cancel', () => {
   it('cancel after terminal returns alreadyTerminal=true (race-safe)', async () => {
     const { subagentId } = dispatch({ intent: 'fast mock', agent: 'mock', notify: makeNotifyForTest(tmpHome, '-cancel') })
     await waitForTerminal(subagentId)
+    await new Promise((r) => setTimeout(r, 1000))
     const r = cancel({ subagentId })
     expect(r.ok).toBe(false)
     expect(r.alreadyTerminal).toBe(true)

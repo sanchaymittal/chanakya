@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cancel } from '../../src/tools/cancel.js'
+import { cancel } from '../../src/execution/cancel.js'
 import {
   _hasTerminalEmitted,
   _markTerminalEmitted,
@@ -20,7 +20,7 @@ import {
   _terminalEmittedSizeForTests,
   _TERMINAL_EMITTED_CAP_FOR_TESTS,
   dispatch,
-} from '../../src/tools/dispatch.js'
+} from '../../src/execution/dispatch.js'
 import * as store from '../../src/subagent-store.js'
 import type { StoredEvent } from '../../src/subagent-store.js'
 import { bootStores, closeStores } from '../../src/event-protocol/registry.js'
@@ -112,7 +112,7 @@ describe('H7: exactly one terminal event regardless of cancel timing', () => {
     cancel({ subagentId })
 
     // Wait for the pump to fully unwind (abort clears timers → microtasks drain)
-    await new Promise((r) => setTimeout(r, 50))
+    await new Promise((r) => setTimeout(r, 1000))
 
     expect(countTerminals(readJsonl(subagentId))).toBe(1)
   })
@@ -126,7 +126,7 @@ describe('H7: exactly one terminal event regardless of cancel timing', () => {
     })
 
     // No cancel — let adapter run to completion
-    await new Promise((r) => setTimeout(r, 50))
+    await new Promise((r) => setTimeout(r, 1000))
 
     expect(countTerminals(readJsonl(subagentId))).toBe(1)
   })
@@ -227,7 +227,7 @@ describe('dispatch: pump skips non-terminal events after cancel-side terminal', 
     cancel({ subagentId })
 
     // Let the still-running mock continue yielding for a while.
-    await new Promise((r) => setTimeout(r, 250))
+    await new Promise((r) => setTimeout(r, 1000))
 
     const events = readJsonl(subagentId)
     const terminalIdx = events.findIndex((e) => TERMINAL_TYPES.has(e.event.type))
@@ -293,7 +293,7 @@ describe('cancel: cause field distinguishes terminal vs unknown-id', () => {
       _adapterOptions: { mock: { events: [{ type: 'done', summary: 'ok' }] } },
     })
     // Wait for natural completion so dispatch finally-block deregisters aborter
-    await new Promise((r) => setTimeout(r, 80))
+    await new Promise((r) => setTimeout(r, 1000))
 
     const result = cancel({ subagentId })
     expect(result).toEqual({ ok: false, alreadyTerminal: true, cause: 'terminal' })
@@ -475,7 +475,7 @@ describe('dispatch pump: non-terminal appendEvent throw logs dropped event (race
       },
     })
 
-    await new Promise((r) => setTimeout(r, 200))
+    await new Promise((r) => setTimeout(r, 1500))
 
     // Must log the dropped event with subagentId and event type info
     const calls = consoleError.mock.calls

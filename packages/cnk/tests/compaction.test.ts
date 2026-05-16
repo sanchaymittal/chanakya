@@ -4,10 +4,10 @@ import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, stat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { AppendLog, Compactor, Snapshot } from '../src/event-protocol/jsonl-store'
+import { AppendLog, Compactor, Snapshot } from '../src/storage/jsonl-store'
 import { makeCnkHome } from './helpers/jsonl-fixture'
-import { SubStore } from '../src/event-protocol/sub-store-jsonl'
-import { subsLogPath, subsSnapPath } from '../src/client/paths'
+import { SubStore } from '../src/storage/sub-store-jsonl'
+import { subsLogPath, subsSnapPath } from '../src/runtime/state-paths.js'
 
 // ─── helpers ───────────────────────────────────────────────────────────────
 

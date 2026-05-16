@@ -1,65 +1,28 @@
-import path from 'node:path'
-import { type DispatchInput } from '../tools/dispatch.js'
 import { SUPPORTED_ADAPTERS } from '../adapters/index.js'
 import { EFFORT_ORDER } from '../adapters/catalog.js'
 
-const VALID_PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'bypassPermissions'] as const
-const VALID_SANDBOX_MODES = ['read-only', 'workspace-write', 'danger-full-access'] as const
-const INTENT_MAX_BYTES = 262144 // 256 KB
-
-export function validateDispatchInput(args: Record<string, unknown>): DispatchInput {
-  if (typeof args['intent'] !== 'string' || args['intent'].length === 0) {
-    throw new Error('intent must be a non-empty string')
-  }
-  if (args['intent'].length > INTENT_MAX_BYTES) {
-    throw new Error(`intent exceeds maximum length of ${INTENT_MAX_BYTES} characters`)
-  }
-  if (typeof args['agent'] !== 'string' || !(SUPPORTED_ADAPTERS as readonly string[]).includes(args['agent'])) {
-    throw new Error(`agent must be one of: ${SUPPORTED_ADAPTERS.join(', ')}`)
-  }
-  if (args['cwd'] !== undefined) {
-    if (typeof args['cwd'] !== 'string') {
-      throw new Error('cwd must be a string')
-    }
-    if (args['cwd'].includes('..') || !path.isAbsolute(args['cwd'])) {
-      throw new Error('cwd must be an absolute path and must not contain ".."')
-    }
-  }
-  if (args['permissionMode'] !== undefined) {
-    if (!(VALID_PERMISSION_MODES as readonly string[]).includes(args['permissionMode'] as string)) {
-      throw new Error(`permissionMode must be one of: ${VALID_PERMISSION_MODES.join(', ')}`)
-    }
-  }
-  if (args['sandboxMode'] !== undefined) {
-    if (!(VALID_SANDBOX_MODES as readonly string[]).includes(args['sandboxMode'] as string)) {
-      throw new Error(`sandboxMode must be one of: ${VALID_SANDBOX_MODES.join(', ')}`)
-    }
-  }
-  if (args['effort'] !== undefined) {
-    if (!(EFFORT_ORDER as readonly string[]).includes(args['effort'] as string)) {
-      throw new Error(`effort must be one of: ${EFFORT_ORDER.join(', ')}`)
-    }
-  }
-  // Trust boundary — strip ALL underscore-prefixed fields. These are
-  // internal flags (e.g. _subagentId, _skipSetup, _inProcess, _adapterOptions)
-  // used by trusted internal callers (spawn-runner spawning a child, tests
-  // injecting mock options). Untrusted UDS/CLI/MCP callers must not be able
-  // to set them — _subagentId would let them target another subagent's
-  // JSONL, _skipSetup would skip audit-trail events, _inProcess would
-  // bypass spec §6.2 detached spawn.
-  const cleaned: Record<string, unknown> = {}
-  for (const k of Object.keys(args)) {
-    if (!k.startsWith('_')) cleaned[k] = args[k]
-  }
-  // Notify is required at the trust boundary — orchestrators MUST commit to a
-  // push-delivery target so the inbound channel is owned by the harness/OS,
-  // not a polling loop burning model tokens.
-  if (!Array.isArray(cleaned.notify) || cleaned.notify.length === 0) {
-    throw new Error(
-      'notify[] required: pass at least one NotifyTarget {kind:"exec",cmd} | {kind:"file",path} — orchestrators MUST use push delivery (zero-token-burn architecture). Prefer exec for true push.',
-    )
-  }
-  return cleaned as unknown as DispatchInput
+const SKILL_MANIFEST_ITEM_SCHEMA = {
+  type: 'object' as const,
+  properties: {
+    name: {
+      type: 'string' as const,
+      description: 'Stable skill name.',
+    },
+    path: {
+      type: 'string' as const,
+      description: 'Optional absolute local path to the skill file.',
+    },
+    note: {
+      type: 'string' as const,
+      description: 'Optional short usage note.',
+    },
+    contentHash: {
+      type: 'string' as const,
+      description: 'Optional content hash for the skill file.',
+    },
+  },
+  required: ['name'],
+  additionalProperties: false,
 }
 
 export const TOOL_DEFS = [
@@ -69,6 +32,7 @@ export const TOOL_DEFS = [
       'Spawn a subagent in the named coding-agent. Non-blocking: returns {subagentId} immediately; the daemon runs the worker in a detached pump. ' +
       'TERMINAL DELIVERY: caller MUST pass at least one NotifyTarget in `notify[]` (push). The daemon writes a CloudEvents terminal envelope to each on `done`/`error`. ' +
       'Caller burns ZERO model tokens between dispatch and terminal — the inbound channel is owned by the harness/OS (file write or exec spawn). ' +
+      'Optional `skills` propagates a compact skill manifest to the child adapter intent and metadata. ' +
       'Echo `parentContext` ({harness,sessionId,callId,...}) so the terminal envelope can be correlated by the harness wake-hook. ' +
       'Use `tail` ONLY for human/CLI debugging or when streaming progress to a TTY — orchestrators MUST NOT poll.',
     inputSchema: {
@@ -128,6 +92,12 @@ export const TOOL_DEFS = [
           description:
             'Opaque metadata echoed verbatim in the terminal CE envelope so the harness can correlate the wake-up to the originating session/call. ' +
             'Conventionally `{harness, sessionId, callId}`; harness-specific fields allowed.',
+        },
+        skills: {
+          type: 'array',
+          description:
+            'Optional compact skill manifest propagated into the child adapter intent and terminal metadata. Keep entries short; the daemon applies a hard byte cap when rendering the child prelude.',
+          items: SKILL_MANIFEST_ITEM_SCHEMA,
         },
       },
       required: ['intent', 'agent', 'notify'],

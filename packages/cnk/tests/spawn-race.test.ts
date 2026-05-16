@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { ensureDaemonRunning } from '../src/client/spawn.js'
+import { ensureDaemonRunning } from '../src/runtime/daemon.js'
 
 const home = path.join(tmpdir(), `cnk-spawn-${Date.now()}`)
 let prev: string | undefined

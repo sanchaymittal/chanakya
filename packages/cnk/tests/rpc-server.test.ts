@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { startRpcServer } from '../src/rpc/server.js'
+import { startRpcServer } from '../src/transport/uds-server.js'
 import { connect } from 'node:net'
-import { ndjsonReader, ndjsonWriter } from '../src/rpc/ndjson-framing.js'
+import { ndjsonReader, ndjsonWriter } from '../src/transport/ndjson-framing.js'
 
 function tmpSock(): string {
   return path.join(tmpdir(), `cnk-test-${Date.now()}-${Math.random().toString(36).slice(2)}.sock`)

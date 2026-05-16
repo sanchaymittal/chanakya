@@ -7,8 +7,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { ensureDaemonRunning } from '../src/client/spawn.js'
-import { homeCnk, singletonLockDir, sockPath } from '../src/client/paths.js'
+import { ensureDaemonRunning } from '../src/runtime/daemon.js'
+import { homeCnk, singletonLockDir, sockPath } from '../src/runtime/state-paths.js'
 
 const home = path.join(tmpdir(), `cnk-statedir-${Date.now()}-${Math.random().toString(36).slice(2)}`)
 let prev: string | undefined

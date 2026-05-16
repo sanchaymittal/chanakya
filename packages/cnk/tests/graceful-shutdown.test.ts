@@ -3,7 +3,7 @@ import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { drainAndExit, gracefulShutdown, _resetGracefulShutdownForTests } from '../src/daemon/graceful-shutdown.js'
 import { bootStores, closeStores, _resetStoresForTests } from '../src/event-protocol/registry.js'
 import { acquireSingletonLock } from '../src/daemon/singleton-lock.js'
-import { singletonLockDir, sockPath, registryPath } from '../src/client/paths.js'
+import { singletonLockDir, sockPath, registryPath } from '../src/runtime/state-paths.js'
 import { makeCnkHome } from './helpers/jsonl-fixture.js'
 
 describe('graceful-shutdown drainAndExit', () => {
