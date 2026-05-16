@@ -1,4 +1,6 @@
 import { v4 as uuidv4 } from 'uuid'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import {
   getAdapter,
   type AdapterName,
@@ -21,6 +23,7 @@ import { resolveDispatchModel, type ModelEffort } from '../adapters/catalog.js'
 import { applySkillPrelude, type SkillManifestEntry } from '../harness/skills.js'
 import { selectRouteType, type RoutePreference } from '../harness/native-route.js'
 import type { BurnRouteType } from '../harness/burn.js'
+import { homeCnk } from '../runtime/state-paths.js'
 
 export interface DispatchInput {
   intent: string
@@ -59,6 +62,11 @@ export interface DispatchInput {
    * daemon when it has already done setup before spawning child.
    */
   _skipSetup?: boolean
+  /**
+   * Internal — out-of-process worker waits for this file before starting the
+   * adapter pump. The daemon creates it only after pid persistence succeeds.
+   */
+  _startGatePath?: string
 }
 
 export interface DispatchOutput {
@@ -71,6 +79,19 @@ export interface DispatchOutput {
 export interface SpawnRunnerOptions {
   /** Path to compiled cli.js. Defaults to env CNK_CLI_PATH or computed from import.meta.url. */
   cliPath?: string
+}
+
+function workerStartGatePath(subagentId: string): string {
+  return join(homeCnk(), 'worker-gates', `${subagentId}.ready`)
+}
+
+function openWorkerStartGate(path: string): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  writeFileSync(path, 'ready\n', { mode: 0o600 })
+}
+
+function cleanupWorkerStartGate(path: string): void {
+  rmSync(path, { force: true })
 }
 
 /**
@@ -436,6 +457,7 @@ export async function dispatchOutOfProcess(
     model: resolvedModel,
     _subagentId: subagentId,
     _skipSetup: true,
+    _startGatePath: workerStartGatePath(subagentId),
     notify: undefined, // already created above; child must not duplicate
   }
   const cliPath = opts.cliPath
@@ -451,8 +473,10 @@ export async function dispatchOutOfProcess(
       throw new Error('failed to spawn run-subagent child (no pid)')
     }
     await getPidStore().record(subagentId, child.pid, input.agent)
+    openWorkerStartGate(childPayload._startGatePath!)
     child.unref()
   } catch (err) {
+    cleanupWorkerStartGate(childPayload._startGatePath!)
     if (child?.pid) {
       try { child.kill('SIGTERM') } catch { /* best-effort cleanup */ }
     }

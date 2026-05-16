@@ -6,10 +6,41 @@
  * then boots stores, runs the adapter pump, handles SIGTERM/SIGINT, and
  * removes its own pid row on clean exit.
  */
+import { existsSync, unlinkSync } from 'node:fs'
 import { getAborter } from '../subagent-store.js'
 import { PidStore } from '../storage/pid-store-jsonl.js'
 import { bootStores, closeStores } from '../event-protocol/registry.js'
 import { dispatch, type DispatchInput } from './dispatch.js'
+
+async function waitForStartGate(path: string | undefined, timeoutMs = 30_000): Promise<boolean> {
+  if (!path) return true
+  if (existsSync(path)) {
+    try { unlinkSync(path) } catch { /* best-effort cleanup */ }
+    return true
+  }
+  return await new Promise<boolean>((resolve) => {
+    let done = false
+    const finish = (ok: boolean): void => {
+      if (done) return
+      done = true
+      clearInterval(interval)
+      clearTimeout(timeout)
+      process.off('SIGTERM', onSignal)
+      process.off('SIGINT', onSignal)
+      if (ok) {
+        try { unlinkSync(path) } catch { /* best-effort cleanup */ }
+      }
+      resolve(ok)
+    }
+    const onSignal = (): void => finish(false)
+    const interval = setInterval(() => {
+      if (existsSync(path)) finish(true)
+    }, 10)
+    const timeout = setTimeout(() => finish(false), timeoutMs)
+    process.once('SIGTERM', onSignal)
+    process.once('SIGINT', onSignal)
+  })
+}
 
 export async function runWorkerEntrypointCli(argv: string[]): Promise<number> {
   const idx = argv.indexOf('--json')
@@ -28,6 +59,10 @@ export async function runWorkerEntrypointCli(argv: string[]): Promise<number> {
 
   if (!input._subagentId) {
     process.stderr.write('--json must include _subagentId (set by daemon spawner)\n')
+    return 1
+  }
+
+  if (!(await waitForStartGate(input._startGatePath))) {
     return 1
   }
 
