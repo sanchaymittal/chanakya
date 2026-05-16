@@ -1,11 +1,5 @@
-/**
- * Tests for DispatchInput validation in stdio-server.ts
- * Covers: empty intent, oversized intent, path-traversal cwd,
- * invalid agent enum, missing required fields, valid input passes.
- */
-
 import { describe, expect, it } from 'vitest'
-import { validateDispatchInput } from '../src/mcp/tool-defs.js'
+import { validateDispatchInput } from '../src/execution/dispatch-contract.js'
 
 describe('validateDispatchInput', () => {
   it('throws on empty intent', () => {

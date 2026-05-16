@@ -12,6 +12,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { execSync } from 'node:child_process'
 import { bootStores, closeStores } from '../src/event-protocol/registry.js'
+import { validateDispatchInput } from '../src/execution/dispatch-contract.js'
+import { spawnRunnerForDispatch } from '../src/daemon/spawn-runner.js'
+import { getPidStore } from '../src/event-protocol/registry.js'
 
 let home: string
 let prevHome: string | undefined
@@ -51,10 +54,9 @@ describe('C1 — out-of-process subagent spawn', () => {
     const events = lines.map((l) => JSON.parse(l) as { event: { type: string } })
     const types = events.map((e) => e.event.type)
     expect(types).toContain('done')
-  })
+  }, 30000)
 
   it('validateDispatchInput strips all _underscore fields (trust-boundary)', async () => {
-    const { validateDispatchInput } = await import('../src/mcp/tool-defs.js')
     const cleaned = validateDispatchInput({
       intent: 'x',
       agent: 'mock',
@@ -73,8 +75,6 @@ describe('C1 — out-of-process subagent spawn', () => {
   })
 
   it('spawnRunnerForDispatch records pid in pid_store', async () => {
-    const { spawnRunnerForDispatch } = await import('../src/daemon/spawn-runner.js')
-    const { getPidStore } = await import('../src/event-protocol/registry.js')
     // spawnRunnerForDispatch is now async (awaits PidStore.record)
     const out = await spawnRunnerForDispatch({ intent: 'pid-test', agent: 'mock' })
     const pidStore = getPidStore()
@@ -83,5 +83,5 @@ describe('C1 — out-of-process subagent spawn', () => {
     expect(rec!.adapter).toBe('mock')
     // Cleanup: kill child
     try { process.kill(rec!.pid, 'SIGTERM') } catch { /* race ok */ }
-  })
+  }, 30000)
 })

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { bootStores, closeStores, getSubStore } from '../../../src/event-protocol/registry.js'
 import { dispatch, _resetTerminalEmittedForTests } from '../../../src/tools/dispatch.js'
 import { _resetForTests as resetSubagentStore } from '../../../src/subagent-store.js'
-import { validateDispatchInput } from '../../../src/mcp/tool-defs.js'
+import { validateDispatchInput } from '../../../src/execution/dispatch-contract.js'
 import { validateTarget } from '../../../src/mcp-tools/subscribe.js'
 import { makeCnkHome } from '../../helpers/jsonl-fixture.js'
 
