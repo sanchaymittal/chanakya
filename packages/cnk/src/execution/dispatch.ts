@@ -163,6 +163,50 @@ async function emitTerminalEnvelope(
   }
 }
 
+async function emitOutOfProcessSetupFailure(
+  subagentId: string,
+  input: DispatchInput,
+  resolvedModel: string | undefined,
+  routeType: BurnRouteType,
+  startedAt: number,
+  err: unknown,
+): Promise<void> {
+  const message = err instanceof Error ? err.message : String(err)
+  const tokenUsage: TokenUsage = {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheCreate5m: 0,
+    cacheCreate1h: 0,
+  }
+  try {
+    appendEvent(subagentId, {
+      type: 'error',
+      kind: 'unknown',
+      message,
+      retryable: false,
+    })
+    await emitTerminalEnvelope(
+      subagentId,
+      input.agent,
+      resolvedModel ?? input.model ?? 'claude-sonnet-4-6',
+      input.effort,
+      routeType,
+      { type: 'error', kind: 'unknown', message, retryable: false },
+      tokenUsage,
+      startedAt,
+      input.parentContext,
+      input.skillManifest,
+    )
+  } catch (setupErr) {
+    console.error(
+      'dispatch out-of-process setup failed to append terminal error event',
+      err,
+      setupErr,
+    )
+  }
+}
+
 /**
  * Spawn a subagent. Returns immediately with an id. The adapter runs in a
  * detached promise; events stream into the JSONL store. Terminal delivery is
@@ -360,6 +404,7 @@ export async function dispatchOutOfProcess(
     parentAgent: input.parentAgent,
     routePreference: input.routePreference,
   }).routeType
+  const startedAt = Date.now()
 
   // Setup: subagent_started + transient subs run in the daemon BEFORE the
   // child spawns so:
@@ -375,8 +420,13 @@ export async function dispatchOutOfProcess(
     ...(input.skillManifest && input.skillManifest.length > 0 ? { skillManifest: input.skillManifest } : {}),
     ...(input.parentContext ? { parentContext: input.parentContext } : {}),
   })
-  if (input.notify !== undefined && input.notify.length > 0) {
-    await createTransientSubs(subagentId, input.notify)
+  try {
+    if (input.notify !== undefined && input.notify.length > 0) {
+      await createTransientSubs(subagentId, input.notify)
+    }
+  } catch (err) {
+    await emitOutOfProcessSetupFailure(subagentId, input, resolvedModel, routeType, startedAt, err)
+    throw err
   }
 
   // Spawn detached child. Child does its own pump + writes JSONL + emits CE
@@ -391,15 +441,24 @@ export async function dispatchOutOfProcess(
   const cliPath = opts.cliPath
     ?? process.env.CNK_CLI_PATH
     ?? new URL('../cli.js', import.meta.url).pathname
-  const child = spawnSubagent('bun', [cliPath, 'run-subagent', '--json', JSON.stringify(childPayload)], {
-    stdio: 'ignore',
-    env: { ...process.env },
-  })
-  child.unref()
-  if (!child.pid) {
-    throw new Error('failed to spawn run-subagent child (no pid)')
+  let child: ReturnType<typeof spawnSubagent> | null = null
+  try {
+    child = spawnSubagent('bun', [cliPath, 'run-subagent', '--json', JSON.stringify(childPayload)], {
+      stdio: 'ignore',
+      env: { ...process.env },
+    })
+    if (!child.pid) {
+      throw new Error('failed to spawn run-subagent child (no pid)')
+    }
+    await getPidStore().record(subagentId, child.pid, input.agent)
+    child.unref()
+  } catch (err) {
+    if (child?.pid) {
+      try { child.kill('SIGTERM') } catch { /* best-effort cleanup */ }
+    }
+    await emitOutOfProcessSetupFailure(subagentId, input, resolvedModel, routeType, startedAt, err)
+    throw err
   }
-  await getPidStore().record(subagentId, child.pid, input.agent)
 
   return { subagentId }
 }
