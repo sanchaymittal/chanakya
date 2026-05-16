@@ -1,6 +1,7 @@
 import { ulid } from 'ulid'
 import type { AgentEvent } from '../adapter.js'
 import type { CEEnvelope } from './types.js'
+import type { SkillManifestEntry } from '../harness/skills.js'
 
 export interface TokenUsage {
   inputTokens: number
@@ -25,6 +26,7 @@ export interface BuildTerminalArgs {
   tokenUsage: TokenUsage
   wallMs: number
   parentContext: ParentContext
+  skillManifest?: SkillManifestEntry[]
   sequence: number
   resultRef?: string
 }
@@ -55,6 +57,7 @@ export function buildTerminalEnvelope(a: BuildTerminalArgs): CEEnvelope {
   if (errorMessage !== undefined) data['errorMessage'] = errorMessage
   if (a.resultRef !== undefined) data['resultRef'] = a.resultRef
   if (Object.keys(a.parentContext).length > 0) data['parentContext'] = a.parentContext
+  if (a.skillManifest !== undefined && a.skillManifest.length > 0) data['skillManifest'] = a.skillManifest
 
   return {
     specversion: '1.0',

@@ -37,6 +37,7 @@ export async function spawnRunnerForDispatch(input: DispatchInput, opts: SpawnRu
     model: resolvedModel,
     cwd: input.cwd ?? process.cwd(),
     intent: input.intent,
+    ...(input.skillManifest && input.skillManifest.length > 0 ? { skillManifest: input.skillManifest } : {}),
     ...(input.parentContext ? { parentContext: input.parentContext } : {}),
   })
   if (input.notify !== undefined && input.notify.length > 0) {

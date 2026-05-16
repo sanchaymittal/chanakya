@@ -7,6 +7,7 @@ import { UdsClient } from '../transport/uds-client.js'
 import { ensureDaemonRunning } from '../runtime/daemon.js'
 import { sockPath } from '../runtime/state-paths.js'
 import { validateDispatchInput } from '../execution/dispatch-contract.js'
+import { parseSkillManifestJson } from '../harness/skills.js'
 import { createRequire } from 'node:module'
 
 const _require = createRequire(import.meta.url)
@@ -43,6 +44,7 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
     writeErr(
       'usage: cnk run --agent <name> [--model <id>] [--effort <tier>] [--cwd <dir>] [--timeout <ms>]\n' +
       '       [--format json|summary|text] [--permission-mode <m>] [--sandbox-mode <m>]\n' +
+      '       [--skills-json <json-array>]\n' +
       '       [--parent-context-json <json>] <intent>\n' +
       '\n' +
       'Sync wrapper around dispatch — blocks until terminal, prints CE envelope on stdout.\n' +
@@ -91,6 +93,15 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
   if (flags.cwd) payload.cwd = flags.cwd
   if (flags['permission-mode']) payload.permissionMode = flags['permission-mode']
   if (flags['sandbox-mode']) payload.sandboxMode = flags['sandbox-mode']
+  if (flags['skills-json']) {
+    try {
+      payload.skillManifest = parseSkillManifestJson(flags['skills-json'])
+    } catch (err) {
+      cleanup()
+      writeErr(`invalid --skills-json: ${err instanceof Error ? err.message : String(err)}\n`)
+      return 2
+    }
+  }
   if (flags['parent-context-json']) {
     try { payload.parentContext = JSON.parse(flags['parent-context-json']) }
     catch (err) {

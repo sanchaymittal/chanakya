@@ -17,6 +17,7 @@ import { getSeqStore } from '../event-protocol/registry.js'
 import { emit } from '../event-protocol/broker.js'
 import type { NotifyTarget } from '../event-protocol/types.js'
 import { resolveDispatchModel, type ModelEffort } from '../adapters/catalog.js'
+import { buildSkillPrelude, type SkillManifestEntry } from '../harness/skills.js'
 
 export interface DispatchInput {
   intent: string
@@ -40,6 +41,8 @@ export interface DispatchInput {
   notify?: NotifyTarget[]
   /** Opaque object echoed back into terminal envelope; spec §3.2. */
   parentContext?: ParentContext
+  /** Compact list of parent skills to propagate into the child adapter intent. */
+  skillManifest?: SkillManifestEntry[]
   /**
    * Internal — pre-supplied subagentId. Used by `cnk run-subagent` (the
    * out-of-process pump child) so the daemon's dispatchHandler can return
@@ -125,6 +128,7 @@ async function emitTerminalEnvelope(
   tokenUsage: TokenUsage,
   startedAt: number,
   parentContext: ParentContext | undefined,
+  skillManifest: SkillManifestEntry[] | undefined,
 ): Promise<void> {
   const env = buildTerminalEnvelope({
     subagentId,
@@ -133,6 +137,7 @@ async function emitTerminalEnvelope(
     tokenUsage,
     wallMs: Date.now() - startedAt,
     parentContext: parentContext ?? {},
+    skillManifest,
     sequence: await getSeqStore().nextSubjectSeq(subagentId),
   })
   try {
@@ -163,6 +168,8 @@ export function dispatch(
 
   const subagentId = input._subagentId ?? uuidv4()
   const resolvedModel = resolveDispatchModel(input)
+  const skillPrelude = buildSkillPrelude(input.skillManifest)
+  const childIntent = skillPrelude.length > 0 ? `${skillPrelude}\n\n${input.intent}` : input.intent
   // Top-level permissionMode/sandboxMode win over _adapterOptions fields.
   const adapterOpts: GetAdapterOptions = {
     ...(input._adapterOptions ?? {}),
@@ -186,6 +193,7 @@ export function dispatch(
         model: resolvedModel,
         cwd: input.cwd ?? process.cwd(),
         intent: input.intent,
+        ...(input.skillManifest && input.skillManifest.length > 0 ? { skillManifest: input.skillManifest } : {}),
         ...(input.parentContext ? { parentContext: input.parentContext } : {}),
       })
     }
@@ -217,7 +225,7 @@ export function dispatch(
     await subsReady
     try {
       for await (const evt of adapter.start({
-        intent: input.intent,
+        intent: childIntent,
         model: resolvedModel,
         cwd: input.cwd ?? process.cwd(),
         signal: ac.signal,
@@ -255,7 +263,7 @@ export function dispatch(
               // never throw out of the pump
             }
           }
-          await emitTerminalEnvelope(subagentId, input.agent, evt, tokenUsage, startedAt, input.parentContext)
+          await emitTerminalEnvelope(subagentId, input.agent, evt, tokenUsage, startedAt, input.parentContext, input.skillManifest)
           break
         }
         let stored: ReturnType<typeof appendEvent>
@@ -290,14 +298,7 @@ export function dispatch(
             message: err instanceof Error ? err.message : String(err),
             retryable: false,
           })
-          await emitTerminalEnvelope(
-            subagentId,
-            input.agent,
-            { type: 'error', kind: 'unknown', message: err instanceof Error ? err.message : String(err), retryable: false },
-            tokenUsage,
-            startedAt,
-            input.parentContext,
-          )
+          await emitTerminalEnvelope(subagentId, input.agent, { type: 'error', kind: 'unknown', message: err instanceof Error ? err.message : String(err), retryable: false }, tokenUsage, startedAt, input.parentContext, input.skillManifest)
         }
       } catch (appendErr: unknown) {
         console.error(

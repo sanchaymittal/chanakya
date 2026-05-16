@@ -33,6 +33,8 @@ interface MockDaemonOpts {
   writeDelayMs?: number
   /** captures cancel RPC calls observed by the mock daemon */
   cancelCalls?: Array<{ subagentId: string }>
+  /** capture-only hook for the payload passed to dispatch */
+  captureDispatch?: (p: unknown) => void
 }
 
 async function withMockDaemon<T>(opts: MockDaemonOpts, fn: (sock: string) => Promise<T>): Promise<T> {
@@ -44,6 +46,7 @@ async function withMockDaemon<T>(opts: MockDaemonOpts, fn: (sock: string) => Pro
   fs.writeFileSync(path.join(home, 'cnkd.json'), JSON.stringify({ pid: process.pid, version: 'test', sockPath: sock, startedAt: 0 }))
   const stop = await startRpcServer(sock, {
     dispatch: async (p) => {
+      if (opts.captureDispatch) opts.captureDispatch(p)
       const notifyTargets = (p as { notify?: Array<{ kind: string; path: string }> }).notify ?? []
       const fileTarget = notifyTargets.find(t => t.kind === 'file')
       if (fileTarget) {
@@ -131,6 +134,23 @@ describe('cnk run CLI', () => {
       const printed = JSON.parse(out.join('').trim())
       expect(printed.data.terminal).toBe('timeout')
     })
+  })
+
+  it('forwards --skills-json as skillManifest', async () => {
+    let captured: any
+    await withMockDaemon({
+      envelope: SAMPLE_DONE_ENVELOPE,
+      captureDispatch: (p) => { captured = p },
+    }, async () => {
+      const code = await runRunCli(
+        ['--agent', 'mock', '--skills-json', '[{"name":"improve-codebase-architecture","path":"/tmp/skills/improve.md","contentHash":"sha256:abcd"}]', 'hello world'],
+        { expectedVersion: 'test', writeOut: () => {}, writeErr: () => {}, spawnFn: async () => {} },
+      )
+      expect(code).toBe(0)
+    })
+    expect(captured.skillManifest).toEqual([
+      { name: 'improve-codebase-architecture', path: '/tmp/skills/improve.md', contentHash: 'sha256:abcd' },
+    ])
   })
 
   it('--timeout fires cancel RPC against daemon (no orphan worker)', async () => {

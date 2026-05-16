@@ -12,7 +12,8 @@
     "wallMs":       { "type": "integer", "minimum": 0 },
     "errorMessage": { "type": "string" },
     "resultRef":    { "type": "string", "format": "uri" },
-    "parentContext":{ "$ref": "#/$defs/parentContext" }
+    "parentContext":{ "$ref": "#/$defs/parentContext" },
+    "skillManifest":{ "$ref": "#/$defs/skillManifest" }
   },
   "$defs": {
     "tokenUsage": {
@@ -35,6 +36,21 @@
         "callId":    { "type": "string", "maxLength": 128 }
       },
       "additionalProperties": true
+    },
+    "skillManifest": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "maxLength": 128 },
+          "path": { "type": "string", "pattern": "^/" },
+          "note": { "type": "string", "maxLength": 256 },
+          "contentHash": { "type": "string", "maxLength": 256 }
+        }
+      }
     }
   }
 }

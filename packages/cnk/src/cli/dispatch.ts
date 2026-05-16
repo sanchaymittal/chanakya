@@ -2,6 +2,7 @@ import { UdsClient } from '../transport/uds-client.js'
 import { ensureDaemonRunning } from '../runtime/daemon.js'
 import { sockPath } from '../runtime/state-paths.js'
 import { validateDispatchInput } from '../execution/dispatch-contract.js'
+import { parseSkillManifestJson } from '../harness/skills.js'
 import { createRequire } from 'node:module'
 
 const _require = createRequire(import.meta.url)
@@ -32,6 +33,7 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
         'usage: cnk dispatch --intent <txt> --agent <name> [--model <id>] [--effort <tier>] [--cwd <dir>]\n' +
         '  [--permission-mode default|plan|acceptEdits|bypassPermissions]\n' +
         '  [--sandbox-mode read-only|workspace-write|danger-full-access]\n' +
+        '  [--skills-json <json-array>]\n' +
         '  --notify-exec <cmd> [--notify-exec-args <json-array>] | --notify-file <path>  (required)\n' +
         '  [--parent-context-json <json>]\n' +
         '  [--input-json <full-payload-json>]\n',
@@ -71,6 +73,14 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
     if (args.cwd) payload.cwd = args.cwd
     if (args['permission-mode']) payload.permissionMode = args['permission-mode']
     if (args['sandbox-mode']) payload.sandboxMode = args['sandbox-mode']
+    if (args['skills-json']) {
+      try {
+        payload.skillManifest = parseSkillManifestJson(args['skills-json'])
+      } catch (err) {
+        process.stderr.write(`invalid --skills-json: ${err instanceof Error ? err.message : String(err)}\n`)
+        return 1
+      }
+    }
     // validateTarget (mcp-tools/subscribe.ts) requires flat
     // {kind:'file', path} / {kind:'exec', cmd, args?} — not nested under `target`.
     const notify: Array<{ kind: 'file'; path: string } | { kind: 'exec'; cmd: string; args?: string[] }> = []

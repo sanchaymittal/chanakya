@@ -93,6 +93,24 @@ describe('cnk dispatch CLI fields', () => {
     restore()
   })
 
+  it('forwards --skills-json as skillManifest', async () => {
+    const { sock, restore } = setupHome()
+    let captured: any
+    const stop = await startRpcServer(sock, {
+      dispatch: async (p) => { captured = p; return { subagentId: 'X' } },
+    })
+    const code = await runDispatchCli(
+      ['--intent', 'hi', '--agent', 'mock', '--skills-json', '[{"name":"diagnose","path":"/tmp/skills/diagnose.md","note":"debug bugs"}]', '--notify-file', '/tmp/x.json'],
+      { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
+    )
+    expect(code).toBe(0)
+    expect(captured.skillManifest).toEqual([
+      { name: 'diagnose', path: '/tmp/skills/diagnose.md', note: 'debug bugs' },
+    ])
+    await stop()
+    restore()
+  })
+
   it('rejects --notify-exec-args that is not a JSON array of strings', async () => {
     const { sock, restore } = setupHome()
     const stop = await startRpcServer(sock, { dispatch: async () => ({ subagentId: 'X' }) })

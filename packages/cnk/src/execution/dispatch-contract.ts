@@ -2,6 +2,7 @@ import path from 'node:path'
 import { SUPPORTED_ADAPTERS } from '../adapters/index.js'
 import { EFFORT_ORDER } from '../adapters/catalog.js'
 import { type DispatchInput } from '../tools/dispatch.js'
+import { normalizeSkillManifest } from '../harness/skills.js'
 
 const VALID_PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'bypassPermissions'] as const
 const VALID_SANDBOX_MODES = ['read-only', 'workspace-write', 'danger-full-access'] as const
@@ -40,6 +41,7 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
       throw new Error(`effort must be one of: ${EFFORT_ORDER.join(', ')}`)
     }
   }
+  const skillManifestInput = args['skillManifest'] ?? args['skills']
   // Trust boundary — strip ALL underscore-prefixed fields. These are
   // internal flags (e.g. _subagentId, _skipSetup, _inProcess, _adapterOptions)
   // used by trusted internal callers (spawn-runner spawning a child, tests
@@ -49,7 +51,13 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
   // bypass spec §6.2 detached spawn.
   const cleaned: Record<string, unknown> = {}
   for (const k of Object.keys(args)) {
-    if (!k.startsWith('_')) cleaned[k] = args[k]
+    if (!k.startsWith('_') && k !== 'skillManifest' && k !== 'skills') cleaned[k] = args[k]
+  }
+  if (skillManifestInput !== undefined) {
+    const normalized = normalizeSkillManifest(skillManifestInput)
+    if (normalized.length > 0) {
+      cleaned.skillManifest = normalized
+    }
   }
   // Notify is required at the trust boundary — orchestrators MUST commit to a
   // push-delivery target so the inbound channel is owned by the harness/OS,

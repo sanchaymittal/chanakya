@@ -43,4 +43,40 @@ describe('dispatch contract', () => {
     })
     expect(result.permissionMode).toBe('bypassPermissions')
   })
+
+  it('normalizes skills[] into internal skillManifest[]', () => {
+    const result = validateDispatchInput({
+      intent: 'task',
+      agent: 'mock',
+      skills: [
+        {
+          name: 'improve-codebase-architecture',
+          path: '/tmp/skills/improve-codebase-architecture.md',
+          note: 'use for deep refactors',
+          contentHash: 'sha256:deadbeef',
+        },
+      ],
+      notify: [{ kind: 'file', path: '/tmp/x.json' }],
+    })
+    expect(result.skillManifest).toEqual([
+      {
+        name: 'improve-codebase-architecture',
+        path: '/tmp/skills/improve-codebase-architecture.md',
+        note: 'use for deep refactors',
+        contentHash: 'sha256:deadbeef',
+      },
+    ])
+    expect((result as Record<string, unknown>).skills).toBeUndefined()
+  })
+
+  it('rejects non-absolute skill paths', () => {
+    expect(() =>
+      validateDispatchInput({
+        intent: 'task',
+        agent: 'mock',
+        skills: [{ name: 'diagnose', path: 'relative/skill.md' }],
+        notify: [{ kind: 'file', path: '/tmp/x.json' }],
+      }),
+    ).toThrow(/absolute local path/)
+  })
 })

@@ -12,6 +12,9 @@ describe('buildTerminalEnvelope', () => {
       tokenUsage: { inputTokens: 6, outputTokens: 28951, cacheReadTokens: 51435, cacheCreate5m: 88244, cacheCreate1h: 0 },
       wallMs: 600000,
       parentContext: { harness: 'claude-code', sessionId: '55eb86d4-c830-4070-b153-045e51d04e79', callId: 'toolu_01ABC' },
+      skillManifest: [
+        { name: 'improve-codebase-architecture', path: '/tmp/skills/improve-codebase-architecture.md', note: 'propagate architecture context' },
+      ],
       sequence: 47,
     })
     expect(env.specversion).toBe('1.0')
@@ -33,6 +36,9 @@ describe('buildTerminalEnvelope', () => {
       inputTokens: 6, outputTokens: 28951, cacheReadTokens: 51435, cacheCreate5m: 88244, cacheCreate1h: 0,
     })
     expect(env.data['parentContext']).toMatchObject({ harness: 'claude-code', sessionId: '55eb86d4-c830-4070-b153-045e51d04e79' })
+    expect(env.data['skillManifest']).toEqual([
+      { name: 'improve-codebase-architecture', path: '/tmp/skills/improve-codebase-architecture.md', note: 'propagate architecture context' },
+    ])
   })
 
   it('error event maps to terminal:"error" + errorMessage', () => {

@@ -22,10 +22,19 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentEvent } from './adapter.js'
 import type { ParentContext } from './event-protocol/envelope.js'
+import type { SkillManifestEntry } from './harness/skills.js'
 
 export type StoredPayload =
   | AgentEvent
-  | { type: 'subagent_started'; agent: string; model?: string; cwd: string; intent?: string; parentContext?: ParentContext }
+  | {
+      type: 'subagent_started'
+      agent: string
+      model?: string
+      cwd: string
+      intent?: string
+      parentContext?: ParentContext
+      skillManifest?: SkillManifestEntry[]
+    }
 
 export interface StoredEvent {
   id: number
