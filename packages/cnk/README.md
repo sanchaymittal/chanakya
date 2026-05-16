@@ -55,9 +55,9 @@ atomicity).
 
 ### Upgrade / migration note
 
-First daemon boot after this change deletes `~/.cnk/cnk.db` (and WAL/SHM
-side-files if present) and reinitialises the control plane from empty JSONLs.
-Existing persistent subscriptions are lost — re-subscribe after the upgrade.
+The old SQLite control plane is gone. Fresh boots now initialise the JSONL
+stores under `~/.cnk/`, and the daemon heals any stale lock or registry files
+from prior runs.
 
 ## Runtime requirements
 
