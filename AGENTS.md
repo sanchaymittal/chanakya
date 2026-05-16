@@ -163,6 +163,20 @@ base64-encoded in `subs.jsonl` records — there are no sidecar key files.
   `chore/<short>` for refactors and cleanup.
 - Open PRs against `main`. Do not push directly to `main`.
 
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues via `gh` for this repo. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use the default canonical labels for triage state. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context repo: root `CONTEXT.md` plus `docs/adr/` for architectural decisions. See `docs/agents/domain.md`.
+
 ## Subagent dispatch (this repo's own dogfood path)
 
 When working on cnk inside an agent harness, you can dispatch sibling
