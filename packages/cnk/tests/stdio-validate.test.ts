@@ -83,6 +83,17 @@ describe('validateDispatchInput', () => {
     ).toThrow(/sandboxMode/)
   })
 
+  it('accepts valid effort', () => {
+    const result = validateDispatchInput({ intent: 'task', agent: 'mock', effort: 'xhigh', notify: [{ kind: 'file', path: '/tmp/x.json' }] })
+    expect(result.effort).toBe('xhigh')
+  })
+
+  it('throws on invalid effort', () => {
+    expect(() =>
+      validateDispatchInput({ intent: 'task', agent: 'mock', effort: 'turbo', notify: [{ kind: 'file', path: '/tmp/x.json' }] }),
+    ).toThrow(/effort/)
+  })
+
   it('accepts all valid agent values', () => {
     const agents = ['antigravity', 'claude-code', 'codex', 'gemini', 'mock', 'opencode']
     for (const agent of agents) {

@@ -75,14 +75,14 @@ describe('listHistorySubagents', () => {
     expect(listHistorySubagents()[0].phase).toBe('unknown')
   })
 
-  it('caps to limit (default 20)', async () => {
-    for (let i = 0; i < 25; i++) {
+  it('caps to local-history default and explicit limit', async () => {
+    for (let i = 0; i < 205; i++) {
       const seq = String(i + 1).padStart(12, '0')
       const id = `00000000-0000-4000-8000-${seq}`
       seed(id, [{ type: 'subagent_started', agent: 'claude-code', cwd: '/x' }, { type: 'done' }], 1_000_000 + i)
     }
     const { listHistorySubagents } = await import('../../src/render/history.js')
-    expect(listHistorySubagents().length).toBe(20)
+    expect(listHistorySubagents().length).toBe(200)
     expect(listHistorySubagents(5).length).toBe(5)
   })
 
@@ -153,6 +153,49 @@ describe('listHistorySubagents', () => {
       const row = rows.find((r) => r.subagentId === idIntent)
       expect(row).toBeDefined()
       expect(row!.intent).toBe('review pr 422')
+    })
+
+    it('falls back to user prompt as history title when started intent is missing', async () => {
+      const idPrompt = '00000000-0000-4000-8000-000000000006'
+      seed(idPrompt, [
+        { type: 'subagent_started', agent: 'gemini', cwd: '/x' },
+        { type: 'user_prompt', text: 'audit storage layout' },
+        { type: 'done' },
+      ], 1_000_000)
+      const { listHistorySubagents } = await import('../../src/render/history.js')
+      const row = listHistorySubagents().find((r) => r.subagentId === idPrompt)
+      expect(row).toBeDefined()
+      expect(row!.intent).toBe('audit storage layout')
+    })
+
+    it('attaches parent context from subagent_started event', async () => {
+      const idParent = '00000000-0000-4000-8000-000000000007'
+      seed(idParent, [
+        {
+          type: 'subagent_started',
+          agent: 'gemini',
+          cwd: '/x',
+          intent: 'child task',
+          parentContext: { harness: 'codex', sessionId: 'parent-session-1234567890' },
+        },
+        { type: 'done' },
+      ], 1_000_000)
+      const { listHistorySubagents } = await import('../../src/render/history.js')
+      const row = listHistorySubagents().find((r) => r.subagentId === idParent)
+      expect(row).toBeDefined()
+      expect(row!.parentContext).toEqual({ harness: 'codex', sessionId: 'parent-session-1234567890' })
+    })
+
+    it('attaches model from subagent_started event', async () => {
+      const idModel = '00000000-0000-4000-8000-000000000008'
+      seed(idModel, [
+        { type: 'subagent_started', agent: 'gemini', model: 'gemini-2.5-flash', cwd: '/x', intent: 'model task' },
+        { type: 'done' },
+      ], 1_000_000)
+      const { listHistorySubagents } = await import('../../src/render/history.js')
+      const row = listHistorySubagents().find((r) => r.subagentId === idModel)
+      expect(row).toBeDefined()
+      expect(row!.model).toBe('gemini-2.5-flash')
     })
 
     it('intent undefined when subagent_started has no intent', async () => {

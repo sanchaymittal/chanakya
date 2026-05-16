@@ -10,6 +10,7 @@ export interface SubRow extends SubagentPid {
   phase: Phase
   wallSec: number
   ageSec: number
+  model?: string
   intent?: string
   tokensIn: number
   tokensOut: number
@@ -23,6 +24,7 @@ export function loadSubagents(
   const live = listLiveSubagents(isAlive)
   return live.map((r) => {
     const events = tailEvents(r.subagentId)
+    const startedEvt = events.find((e) => e.type === 'subagent_started')
     const ts = lastEventTs(r.subagentId)
     const ageMs = ts !== null ? now() - Date.parse(ts) : 0
     let intent: string | undefined
@@ -43,6 +45,7 @@ export function loadSubagents(
       phase: classifyPhase(events),
       wallSec: Math.max(0, Math.floor((now() - r.startedAt) / 1000)),
       ageSec: Math.max(0, Math.floor(ageMs / 1000)),
+      ...(startedEvt?.type === 'subagent_started' && startedEvt.model ? { model: startedEvt.model } : {}),
       intent,
       tokensIn,
       tokensOut,

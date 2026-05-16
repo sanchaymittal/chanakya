@@ -11,7 +11,6 @@ const MASCOT = [
 
 export interface BannerHeaderProps {
   version: string
-  bunVersion: string
   adapters: string[]
   cwd: string
 }
@@ -22,7 +21,7 @@ function collapseHome(p: string): string {
   return p
 }
 
-export function BannerHeader({ version, bunVersion, adapters, cwd }: BannerHeaderProps): React.ReactNode {
+export function BannerHeader({ version, adapters, cwd }: BannerHeaderProps): React.ReactNode {
   const { width } = useTerminalDimensions()
   if (width < 80) {
     return (
@@ -40,7 +39,7 @@ export function BannerHeader({ version, bunVersion, adapters, cwd }: BannerHeade
       </box>
       <box flexDirection="column" paddingLeft={2}>
         <text fg={theme.fg}>{`cnkcli  v${version}`}</text>
-        <text fg={theme.dim}>{`bun ${bunVersion}  · adapters: ${adapters.join(' ')}`}</text>
+        <text fg={theme.dim}>{`adapters: ${adapters.join(' ')}`}</text>
         <text fg={theme.accent}>{collapseHome(cwd)}</text>
       </box>
     </box>

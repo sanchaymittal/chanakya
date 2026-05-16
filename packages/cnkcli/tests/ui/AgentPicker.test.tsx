@@ -12,17 +12,18 @@ describe('AgentPicker (opentui)', () => {
     )
     await renderOnce()
     const frame = captureCharFrame()
+    expect(frame).toContain('ADAPTER')
     for (const name of ADAPTER_NAMES) {
       expect(frame).toContain(name)
     }
   })
 
-  it('marks the currently active adapter with a glyph', async () => {
+  it('marks the currently active adapter with a filled bullet', async () => {
     const { renderOnce, captureCharFrame } = await testRender(
       <AgentPicker selected="codex" onSelect={vi.fn()} onCancel={vi.fn()} />
     )
     await renderOnce()
-    expect(captureCharFrame()).toMatch(/►\s*\S*\s*codex/)
+    expect(captureCharFrame()).toContain('● codex')
   })
 
   it('calls onSelect(name) when Enter pressed on highlighted row', async () => {

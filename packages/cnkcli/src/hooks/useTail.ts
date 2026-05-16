@@ -9,12 +9,19 @@ export function loadTailEvents(subagentId: string): AgentEvent[] {
 }
 
 export function useTail(subagentId: string | null): AgentEvent[] {
-  const [events, setEvents] = useState<AgentEvent[]>(() =>
-    subagentId ? loadTailEvents(subagentId) : [],
-  )
+  const [state, setState] = useState<{ subagentId: string | null; events: AgentEvent[] }>(() => ({
+    subagentId,
+    events: subagentId ? loadTailEvents(subagentId) : [],
+  }))
+  const events = state.subagentId === subagentId
+    ? state.events
+    : subagentId ? loadTailEvents(subagentId) : []
   useEffect(() => {
-    if (!subagentId) { setEvents([]); return }
-    const refresh = (): void => setEvents(loadTailEvents(subagentId))
+    if (!subagentId) {
+      setState({ subagentId: null, events: [] })
+      return
+    }
+    const refresh = (): void => setState({ subagentId, events: loadTailEvents(subagentId) })
     // Install watcher BEFORE refresh to close the race window where the daemon
     // could append between read and watch attach. Same anti-pattern as PR #405.
     // If file doesn't exist yet (subagent just dispatched), retry once after 200ms.

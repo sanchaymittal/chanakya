@@ -42,8 +42,8 @@ const MAX_TURNS_AG = 50
 const DEFAULT_MODEL_KEY = 'antigravity-gemini-3-flash'
 const SUPPORTED_MODELS = [
   'antigravity-gemini-3-flash',
-  'antigravity-gemini-3.1-pro-high',
   'antigravity-gemini-3.1-pro-low',
+  'antigravity-gemini-3.1-pro-high',
   'antigravity-claude-sonnet-4-6',
   'antigravity-claude-opus-4-6-thinking',
   'antigravity-gpt-oss-120b',
@@ -152,7 +152,10 @@ export class AntigravityAgentAdapter implements AgentAdapter {
     const modelKey = args.model ?? DEFAULT_MODEL_KEY
     let resolved: { value: number } | undefined
     try {
-      await ag.discoverSidecar(ctx)
+      const sidecar = await ag.discoverSidecar(ctx)
+      if (sidecar === null) {
+        throw new Error('Antigravity sidecar not discovered. Start the Antigravity app/sidecar, then retry cnk.')
+      }
       mcpData = await ag.initMcpServers({ cwd: args.cwd })
       // fix-list antigravity.ts:103 (HIGH, seen 6×) + :134 (HIGH, seen 2×):
       // resolveModel was called OUTSIDE this try block. If it threw (unknown

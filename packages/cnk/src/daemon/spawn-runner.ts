@@ -10,6 +10,7 @@ import { getPidStore } from '../event-protocol/registry.js'
 import { appendEvent } from '../subagent-store.js'
 import { type DispatchInput, type DispatchOutput } from '../tools/dispatch.js'
 import { createTransientSubs } from '../event-protocol/transient-subs.js'
+import { resolveDispatchModel } from '../adapters/catalog.js'
 
 export interface SpawnRunnerOptions {
   /** Path to compiled cli.js. Defaults to env CNK_CLI_PATH or computed from import.meta.url. */
@@ -24,6 +25,7 @@ export interface SpawnRunnerOptions {
  */
 export async function spawnRunnerForDispatch(input: DispatchInput, opts: SpawnRunnerOptions = {}): Promise<DispatchOutput> {
   const subagentId = uuidv4()
+  const resolvedModel = resolveDispatchModel(input)
 
   // Setup: subagent_started + transient subs run in the daemon BEFORE the
   // child spawns so:
@@ -32,8 +34,10 @@ export async function spawnRunnerForDispatch(input: DispatchInput, opts: SpawnRu
   appendEvent(subagentId, {
     type: 'subagent_started',
     agent: input.agent,
-    model: input.model,
+    model: resolvedModel,
     cwd: input.cwd ?? process.cwd(),
+    intent: input.intent,
+    ...(input.parentContext ? { parentContext: input.parentContext } : {}),
   })
   if (input.notify !== undefined && input.notify.length > 0) {
     createTransientSubs(subagentId, input.notify)
@@ -43,6 +47,7 @@ export async function spawnRunnerForDispatch(input: DispatchInput, opts: SpawnRu
   // emits CE envelope on terminal (broker reads sub-store SQLite).
   const childPayload: DispatchInput = {
     ...input,
+    model: resolvedModel,
     _subagentId: subagentId,
     _skipSetup: true,
     notify: undefined, // already created above; child must not duplicate

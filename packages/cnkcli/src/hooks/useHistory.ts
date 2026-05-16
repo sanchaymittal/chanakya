@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { watch } from 'node:fs'
-import { listHistorySubagents } from '../render/history.js'
+import { DEFAULT_HISTORY_LIMIT, listHistorySubagents } from '../render/history.js'
 import { jsonlDir } from '../render/paths.js'
 import type { HistoryRow } from '../render/types.js'
 
-export function useHistory(limit = 20): HistoryRow[] {
+export function useHistory(limit = DEFAULT_HISTORY_LIMIT): HistoryRow[] {
   const [rows, setRows] = useState<HistoryRow[]>(() => listHistorySubagents(limit))
   useEffect(() => {
     const refresh = (): void => setRows(listHistorySubagents(limit))

@@ -481,6 +481,28 @@ describe('AntigravityAgentAdapter — §7.4 no usage on init fail', () => {
     expect(usageEvents.length).toBe(0)
     expect(events.some(e => e.type === 'agent_init_failed')).toBe(true)
   })
+
+  it('does not emit usage event when discoverSidecar returns null', async () => {
+    const adapter = new AntigravityAgentAdapter()
+    adapter._loadAgModules = async () => ({
+      resolveModel: (_key: string) => ({ value: 1 }),
+      discoverSidecar: async (_ctx: unknown) => null,
+      initMcpServers: async (_opts: unknown) => ({ tools: [], clients: new Map() }),
+      shutdownMcpServers: async (_clients: unknown) => {},
+      runAgent: async () => ({ done: true }),
+    } as any)
+
+    const events: AgentEvent[] = []
+    for await (const e of adapter.start({ intent: 'test', cwd: '/tmp' })) {
+      events.push(e)
+    }
+
+    expect(events.filter(e => e.type === 'usage')).toHaveLength(0)
+    expect(events).toContainEqual({
+      type: 'agent_init_failed',
+      reason: 'Antigravity sidecar not discovered. Start the Antigravity app/sidecar, then retry cnk.',
+    })
+  })
 })
 
 // ─── §7.5 concurrent dispatches get independent attribution ──────────────────

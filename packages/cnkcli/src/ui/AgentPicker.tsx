@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { useKeyboard } from '@opentui/react'
-import { ADAPTER_NAMES, type AdapterName } from '../daemon/adapters.js'
+import { ADAPTER_NAMES, listModelsForAdapter, type AdapterName } from '../daemon/adapters.js'
+import { theme } from './theme.js'
 
 export interface AgentPickerProps {
   selected: AdapterName | null
@@ -32,16 +33,15 @@ export function AgentPicker({ selected, onSelect, onCancel }: AgentPickerProps):
 
   return (
     <box flexDirection="column" padding={1}>
-      <text>select adapter (j/k or ↑/↓, Enter to pick, Esc to cancel):</text>
+      <text fg={theme.accent}>ADAPTER</text>
       {ADAPTER_NAMES.map((name, i) => {
         const isHighlighted = i === idx
         const isActive = name === selected
-        const cursor = isHighlighted ? '►' : ' '
-        const activeMark = isActive ? '·' : ' '
+        const cursor = isHighlighted ? '●' : '○'
+        const state = isActive ? 'current' : listModelsForAdapter(name).length > 0 ? 'available' : 'unavailable'
+        const count = listModelsForAdapter(name).length
         return (
-          <text key={name}>
-            {cursor} {activeMark} {name}
-          </text>
+          <text key={name}>{`${cursor} ${name.padEnd(14)} ${state}${count > 0 ? ` (${count})` : ''}`}</text>
         )
       })}
     </box>

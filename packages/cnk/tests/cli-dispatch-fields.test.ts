@@ -156,6 +156,22 @@ describe('cnk dispatch CLI fields', () => {
     restore()
   })
 
+  it('forwards --effort for dispatch-time model selection', async () => {
+    const { sock, restore } = setupHome()
+    let captured: any
+    const stop = await startRpcServer(sock, {
+      dispatch: async (p) => { captured = p; return { subagentId: 'X' } },
+    })
+    const code = await runDispatchCli(
+      ['--intent', 'hi', '--agent', 'gemini', '--effort', 'high', '--notify-file', '/tmp/x.json'],
+      { expectedVersion: 'test', writeOut: () => {}, spawnFn: async () => {} },
+    )
+    expect(code).toBe(0)
+    expect(captured.effort).toBe('high')
+    await stop()
+    restore()
+  })
+
   it('forwards --parent-context-json parsed', async () => {
     const { sock, restore } = setupHome()
     let captured: any

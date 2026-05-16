@@ -60,7 +60,7 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
 
   if (!intent || !agent) {
     writeErr(
-      'usage: cnk run --agent <name> [--model <id>] [--cwd <dir>] [--timeout <ms>]\n' +
+      'usage: cnk run --agent <name> [--model <id>] [--effort <tier>] [--cwd <dir>] [--timeout <ms>]\n' +
       '       [--format json|summary|text] [--permission-mode <m>] [--sandbox-mode <m>]\n' +
       '       [--parent-context-json <json>] <intent>\n' +
       '\n' +
@@ -106,6 +106,7 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
     notify: [{ kind: 'file', path: notifyPath }],
   }
   if (flags.model) payload.model = flags.model
+  if (flags.effort) payload.effort = flags.effort
   if (flags.cwd) payload.cwd = flags.cwd
   if (flags['permission-mode']) payload.permissionMode = flags['permission-mode']
   if (flags['sandbox-mode']) payload.sandboxMode = flags['sandbox-mode']

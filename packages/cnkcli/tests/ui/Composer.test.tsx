@@ -75,6 +75,21 @@ describe('Composer (opentui)', () => {
     expect(frame).toContain('>')
   })
 
+  it('renders active model beside adapter label', async () => {
+    const { captureCharFrame, renderOnce } = await testRender(
+      <Composer
+        activeAgent="gemini"
+        activeModel="gemini-2.5-flash"
+        history={[]}
+        onSubmit={() => {}}
+        disabled={false}
+      />,
+      { width: 120, height: 5 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).toContain('@gemini/gemini-2.5-flash')
+  })
+
   it('appends keypresses to buffer + fires onSubmit on Enter', async () => {
     const onSubmit = vi.fn()
     const { captureCharFrame, renderOnce, mockInput } = await testRender(

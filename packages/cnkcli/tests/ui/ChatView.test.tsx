@@ -1,17 +1,21 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { testRender } from '@opentui/react/test-utils'
 import { act } from 'react'
 import React, { useState } from 'react'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, utimesSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { ChatView } from '../../src/ui/ChatView.js'
 import type { AgentEvent } from '../../src/render/types.js'
 
 describe('ChatView', () => {
   it('renders LiveTail empty-state when no subagent selected', async () => {
     const { captureCharFrame, renderOnce } = await testRender(
-      <ChatView events={[]} subagentId={null} active={[]} history={[]} selectedId={null} />,
+      <ChatView
+        events={[]}
+        subagentId={null}
+        active={[]}
+        history={[]}
+        selectedActiveId={null}
+        selectedHistoryId={null}
+      />,
       { width: 120, height: 10 },
     )
     await renderOnce()
@@ -23,7 +27,14 @@ describe('ChatView', () => {
       { type: 'thought', text: 'thinking about it' },
     ] as const as unknown as AgentEvent[]
     const { captureCharFrame, renderOnce } = await testRender(
-      <ChatView events={events} subagentId="uuid-1" active={[]} history={[]} selectedId={null} />,
+      <ChatView
+        events={events}
+        subagentId="uuid-1"
+        active={[]}
+        history={[]}
+        selectedActiveId={null}
+        selectedHistoryId={null}
+      />,
       { width: 120, height: 10 },
     )
     await renderOnce()
@@ -38,7 +49,14 @@ describe('ChatView', () => {
       { type: 'message', text: 'committed message' },      // commit
     ] as const as unknown as AgentEvent[]
     const { captureCharFrame, renderOnce } = await testRender(
-      <ChatView events={events as never} subagentId="uuid-1" active={[]} history={[]} selectedId={null} />,
+      <ChatView
+        events={events as never}
+        subagentId="uuid-1"
+        active={[]}
+        history={[]}
+        selectedActiveId={null}
+        selectedHistoryId={null}
+      />,
       { width: 120, height: 10 },
     )
     await renderOnce()
@@ -81,7 +99,24 @@ describe('ChatView', () => {
       const [sid, setSid] = useState<string>(initialId)
       setEventsRef = setEvs
       setIdRef = setSid
-      return <ChatView events={evs} subagentId={sid} active={[]} history={[]} selectedId={null} _emitter={mockEmitter} />
+      return (
+        <ChatView
+          events={evs}
+          subagentId={sid}
+          active={[]}
+          history={[{
+            subagentId: 'hist-1',
+            adapter: 'gemini',
+            phase: 'error',
+            startedAt: Date.now() - 120_000,
+            lastEventTs: new Date(Date.now() - 60_000).toISOString(),
+            wallSec: 60,
+          }]}
+          selectedActiveId={null}
+          selectedHistoryId={null}
+          _emitter={mockEmitter}
+        />
+      )
     }
 
     const { renderOnce } = await testRender(
@@ -109,7 +144,47 @@ describe('ChatView', () => {
     expect(commitRow).toHaveBeenCalledTimes(4)
   })
 
-  it('renders ActiveHistoryPanel below LiveTail', async () => {
+  it('does not commit history preview events into terminal scrollback', async () => {
+    const commitRow = vi.fn()
+    const mockEmitter = {
+      commitRow,
+      resize: vi.fn(),
+      dispose: vi.fn(),
+    }
+    const events = [
+      { type: 'subagent_started', agent: 'gemini', cwd: '/repo', intent: 'audit history' },
+      { type: 'tool_call', name: 'ls', callId: 'c1' },
+      { type: 'message', text: 'history output' },
+      { type: 'error', message: 'failed' },
+    ] as AgentEvent[]
+
+    const { renderOnce, captureCharFrame } = await testRender(
+      <ChatView
+        events={events}
+        subagentId="hist-1"
+        active={[]}
+        history={[{
+          subagentId: 'hist-1',
+          adapter: 'gemini',
+          phase: 'error',
+          startedAt: Date.now() - 120_000,
+          lastEventTs: new Date(Date.now() - 60_000).toISOString(),
+          wallSec: 60,
+        }]}
+        selectedActiveId={null}
+        selectedHistoryId="hist-1"
+        viewingHistory={true}
+        panelFocus="history"
+        _emitter={mockEmitter}
+      />,
+      { width: 120, height: 24 },
+    )
+    await renderOnce()
+    expect(captureCharFrame()).toContain('history output')
+    expect(commitRow).not.toHaveBeenCalled()
+  })
+
+  it('renders composer below LiveTail, then statusline above ActiveHistoryPanel', async () => {
     const events = [
       { type: 'thought', text: 'one' },
     ] as const
@@ -119,7 +194,10 @@ describe('ChatView', () => {
         subagentId="uuid-1"
         active={[]}
         history={[]}
-        selectedId={null}
+        selectedActiveId={null}
+        selectedHistoryId={null}
+        composer={<text>input prompt</text>}
+        statusline={<text>statusline row</text>}
       />,
       { width: 120, height: 20 },
     )
@@ -127,66 +205,49 @@ describe('ChatView', () => {
     const frame = captureCharFrame()
     const lines = frame.split('\n')
     const thoughtLine = lines.findIndex((l) => l.includes('thought: one'))
+    const composerLine = lines.findIndex((l) => l.includes('input prompt'))
+    const statuslineLine = lines.findIndex((l) => l.includes('statusline row'))
     const panelLine = lines.findIndex((l) => l.includes('no subagents'))
     expect(thoughtLine).toBeGreaterThanOrEqual(0)
+    expect(composerLine).toBeGreaterThan(thoughtLine)
+    expect(statuslineLine).toBeGreaterThan(composerLine)
     expect(panelLine).toBeGreaterThan(thoughtLine)
+    expect(panelLine).toBeGreaterThan(statuslineLine)
   })
 
-  describe('focus=modal renders DetailModal', () => {
-    let tmpHome: string
-    let originalCnkHome: string | undefined
-    const idA = '00000000-0000-4000-8000-000000000001'
-
-    beforeEach(() => {
-      vi.resetModules()
-      tmpHome = mkdtempSync(join(tmpdir(), 'cnkcli-cv-modal-'))
-      originalCnkHome = process.env.CNK_HOME
-      process.env.CNK_HOME = tmpHome
-      mkdirSync(join(tmpHome, 'subagents'), { recursive: true })
-    })
-
-    afterEach(() => {
-      rmSync(tmpHome, { recursive: true, force: true })
-      if (originalCnkHome !== undefined) process.env.CNK_HOME = originalCnkHome
-      else delete process.env.CNK_HOME
-    })
-
-    function seed(events: object[]): void {
-      const path = join(tmpHome, 'subagents', `${idA}.jsonl`)
-      const lines = events.map((e, i) =>
-        JSON.stringify({ ts: new Date(1_000_000_000 + i * 1000).toISOString(), event: e }),
-      ).join('\n')
-      writeFileSync(path, lines + '\n')
-      utimesSync(path, 1_000_000, 1_000_000)
-    }
-
-    it('renders DetailModal when focus=modal and modalSubagentId set', async () => {
-      seed([
-        { type: 'subagent_started', agent: 'claude-code', cwd: '/x', intent: 'review pr' },
-        { type: 'tool_call', name: 'ls', callId: 'c1' },
-      ])
-      const { ChatView: ChatViewDyn } = await import('../../src/ui/ChatView.js')
+  describe('viewingHistory renders preview in the main pane', () => {
+    it('renders history event summaries above the selector', async () => {
+      const events = [
+        { type: 'subagent_started', agent: 'gemini', cwd: '/x', intent: 'review pr' },
+        { type: 'error', message: 'failed' },
+      ] as AgentEvent[]
       const { captureCharFrame, renderOnce } = await testRender(
-        <ChatViewDyn
-          events={[]}
-          subagentId={null}
+        <ChatView
+          events={events}
+          subagentId="hist-1"
           active={[]}
-          history={[]}
-          selectedId={idA}
-          focus="modal"
-          panelFocus="active"
-          modalSubagentId={idA}
-          modalScroll={0}
+          history={[{
+            subagentId: 'hist-1',
+            adapter: 'gemini',
+            phase: 'error',
+            startedAt: Date.now() - 120_000,
+            lastEventTs: new Date(Date.now() - 60_000).toISOString(),
+            wallSec: 60,
+          }]}
+          selectedActiveId={null}
+          selectedHistoryId="hist-1"
+          focus="panel"
+          panelFocus="history"
+          viewingHistory={true}
         />,
         { width: 120, height: 24 },
       )
       await renderOnce()
       const frame = captureCharFrame()
-      // ActiveHistoryPanel should NOT render
-      expect(frame).not.toContain('ACTIVE (')
-      expect(frame).not.toContain('HISTORY (')
-      // Modal hint line should be visible (rendered by HintLine)
-      expect(frame).toContain('Esc close')
+      expect(frame).toContain('history session hist-1')
+      expect(frame).toContain('gemini: subagent_started')
+      expect(frame).toContain('error: failed')
+      expect(frame).toContain('HISTORY')
     })
   })
 
@@ -197,11 +258,10 @@ describe('ChatView', () => {
         subagentId={null}
         active={[]}
         history={[]}
-        selectedId={null}
+        selectedActiveId={null}
+        selectedHistoryId={null}
         focus="panel"
         panelFocus="active"
-        modalSubagentId={null}
-        modalScroll={0}
       />,
       { width: 120, height: 24 },
     )
@@ -209,6 +269,6 @@ describe('ChatView', () => {
     const frame = captureCharFrame()
     // Panel renders (empty state), modal doesn't
     expect(frame).toContain('no subagents')
-    expect(frame).toContain('Esc back')  // HintLine panel hint
+    expect(frame).toContain('Esc chat')  // HintLine panel hint
   })
 })

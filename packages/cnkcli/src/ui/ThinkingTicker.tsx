@@ -25,7 +25,7 @@ export function ThinkingTicker({
 }: ThinkingTickerProps): React.ReactNode {
   if (phase !== 'init' && phase !== 'tool' && phase !== 'thinking') return null
   const verb = VERBS[hash(subagentId) % VERBS.length]
-  const totalK = ((tokensIn + tokensOut) / 1000).toFixed(1)
+  const totalK = (((tokensIn ?? 0) + (tokensOut ?? 0)) / 1000).toFixed(1)
   return (
     <text fg={theme.accent}>{`${verb}… (${wallSec}s · ↓${totalK}k tokens · ${phase})`}</text>
   )

@@ -8,6 +8,8 @@ import type { DaemonClient } from '../../src/daemon/client.js'
 // Mutable state for per-test control of hook return values
 let __mockRows: unknown[] = []
 let __mockHistory: unknown[] = []
+let __mockActiveAgent: string | null = null
+const __mockModels = new Map<string, string>()
 
 // Mock filesystem-touching hooks and state helpers so tests are hermetic
 vi.mock('../../src/hooks/useSubagents.js', () => ({
@@ -20,8 +22,12 @@ vi.mock('../../src/hooks/useHistory.js', () => ({
   useHistory: () => __mockHistory,
 }))
 vi.mock('../../src/state/active-agent.js', () => ({
-  readActiveAgent: () => null,
+  readActiveAgent: () => __mockActiveAgent,
   writeActiveAgent: vi.fn(),
+  readActiveModel: (adapter: string) => __mockModels.get(adapter) ?? null,
+  writeActiveModel: vi.fn((adapter: string, model: string) => {
+    __mockModels.set(adapter, model)
+  }),
 }))
 vi.mock('../../src/state/history.js', () => ({
   readHistory: () => [],
@@ -45,9 +51,11 @@ describe('App composition (opentui)', () => {
     vi.clearAllMocks()
     __mockRows = []
     __mockHistory = []
+    __mockActiveAgent = null
+    __mockModels.clear()
   })
 
-  it('Composer pinned to last row + Statusline second-to-last (bottom-anchored)', async () => {
+  it('places composer under chat, then statusline above the active/history panel', async () => {
     const { renderOnce, captureCharFrame } = await testRender(
       <App daemon={fakeDaemon()} />,
       { width: 120, height: 24 },
@@ -56,13 +64,13 @@ describe('App composition (opentui)', () => {
     const frame = captureCharFrame()
     // Trim trailing newline that may result from opentui padding
     const lines = frame.trimEnd().split('\n')
-    // Composer must be the last non-empty line (or last line, opentui pads)
     const composerLine = lines.findIndex((l) => l.includes('>'))
-    // Row 2 of the 2-row Statusline has 'daemon ✓ · N active · [mode]'
-    // Use findLastIndex because row 1 also contains the word 'daemon'
     const statuslineLine = lines.findLastIndex((l) => l.includes('daemon'))
-    expect(composerLine).toBe(lines.length - 1)
-    expect(statuslineLine).toBe(lines.length - 2)
+    const panelLine = lines.findIndex((l) => l.includes('dispatch one to begin') || l.includes('(none running)'))
+    expect(composerLine).toBeGreaterThanOrEqual(0)
+    expect(statuslineLine).toBeGreaterThanOrEqual(0)
+    expect(statuslineLine).toBeGreaterThan(composerLine)
+    expect(panelLine).toBeGreaterThan(statuslineLine)
   })
 
   it('opens AgentPicker on Tab', async () => {
@@ -75,7 +83,73 @@ describe('App composition (opentui)', () => {
       mockInput.pressTab()
     })
     await renderOnce()
-    expect(captureCharFrame()).toContain('select adapter')
+    expect(captureCharFrame()).toContain('ADAPTER')
+  })
+
+  it('opens ModelPicker on m and selected model appears in composer/statusline', async () => {
+    __mockActiveAgent = 'gemini'
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 160, height: 30 },
+    )
+    await renderOnce()
+
+    expect(captureCharFrame()).toContain('@gemini/gemini-2.5-flash')
+    expect(captureCharFrame()).toContain('gemini:gemini-2.5-flash')
+
+    await act(async () => {
+      mockInput.pressKey('m')
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+
+    expect(captureCharFrame()).toContain('MODEL — gemini')
+    expect(captureCharFrame()).toContain('gemini-2.5-flash')
+  })
+
+  it('opens Adapter switcher on Shift+A', async () => {
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 24 },
+    )
+    await renderOnce()
+    await act(async () => {
+      mockInput.pressKey('a', { shift: true })
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('ADAPTER')
+  })
+
+  it('/model changes the active adapter model used for dispatch', async () => {
+    __mockActiveAgent = 'gemini'
+    const daemon = fakeDaemon()
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={daemon} />,
+      { width: 180, height: 30 },
+    )
+    await renderOnce()
+
+    await act(async () => {
+      await mockInput.typeText('/model gemini-2.5-flash')
+      await mockInput.pressKeys(['\r'])
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('model for gemini: gemini-2.5-flash')
+    expect(captureCharFrame()).toContain('@gemini/gemini-2.5-flash')
+
+    await act(async () => {
+      await mockInput.typeText('use selected model')
+      await mockInput.pressKeys(['\r'])
+    })
+    await new Promise((r) => setTimeout(r, 30))
+    await renderOnce()
+
+    expect(daemon.dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      agent: 'gemini',
+      intent: 'use selected model',
+      model: 'gemini-2.5-flash',
+    }))
   })
 
   it('closes AgentPicker on Esc', async () => {
@@ -93,7 +167,7 @@ describe('App composition (opentui)', () => {
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
-    expect(captureCharFrame()).not.toContain('select adapter')
+    expect(captureCharFrame()).not.toContain('ADAPTER')
   })
 
   it('does NOT render a persistent Sidebar (structural fix)', async () => {
@@ -127,12 +201,7 @@ describe('App composition (opentui)', () => {
     expect(captureCharFrame()).not.toContain('cnkcli — keybinds')
   })
 
-  it('App does NOT consume bare ↑/↓ — only Ctrl-N/Ctrl-P navigate subagents (broadcast fix)', async () => {
-    // Regression: PR #420 review caught that App.tsx + Composer.tsx both handled
-    // bare ↑/↓ → double-dispatch on every keypress when no modal open. App now
-    // uses Ctrl-N/Ctrl-P; Composer keeps ↑/↓ for history cycle. This test
-    // exercises bare ↑/↓ on the App level and asserts no AgentPicker opens
-    // (the old wrong handler-set could plausibly mis-route).
+  it('bare arrow keys do not mis-route into AgentPicker', async () => {
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
       <App daemon={fakeDaemon()} />,
       { width: 120, height: 24 },
@@ -143,7 +212,36 @@ describe('App composition (opentui)', () => {
       await mockInput.pressKeys(['\x1B[B']) // bare ↓
     })
     await renderOnce()
-    expect(captureCharFrame()).not.toContain('select adapter')
+    expect(captureCharFrame()).not.toContain('ADAPTER')
+  })
+
+  it('/adapter opens the adapter switcher and /model opens the model switcher', async () => {
+    __mockActiveAgent = 'gemini'
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 160, height: 30 },
+    )
+    await renderOnce()
+
+    await act(async () => {
+      await mockInput.typeText('/adapter')
+      await mockInput.pressKeys(['\r'])
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('ADAPTER')
+
+    await act(async () => {
+      await mockInput.pressEscape()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+
+    await act(async () => {
+      await mockInput.typeText('/model')
+      await mockInput.pressKeys(['\r'])
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('MODEL — gemini')
   })
 
   it('quits via /quit slash command', async () => {
@@ -162,7 +260,7 @@ describe('App composition (opentui)', () => {
     expect(daemon.close).toHaveBeenCalled()
   })
 
-  it('log box renders above Statusline (not below Composer) when populated', async () => {
+  it('log box renders as chat output above Composer when populated', async () => {
     // Submit a non-slash prompt with no active agent — triggers ctx.log('no active agent. Tab to pick one.')
     // readActiveAgent is mocked to return null in beforeEach mocks above.
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
@@ -213,7 +311,7 @@ describe('App composition (opentui)', () => {
     expect(captureCharFrame()).toContain('[chat]')
   })
 
-  it('Esc from Composer with rows → Panel focus (cursor disappears)', async () => {
+  it('Down from composer with rows enters panel focus on active', async () => {
     __mockRows = [{
       subagentId: '00000000-0000-4000-8000-000000000001',
       pid: 1,
@@ -232,12 +330,68 @@ describe('App composition (opentui)', () => {
     // Composer focused: █ cursor visible
     expect(captureCharFrame()).toContain('█')
     await act(async () => {
+      mockInput.pressArrow('down')
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).not.toContain('█')
+    expect(frame).toContain('[active]')
+    expect(frame).toContain('claude-code')
+  })
+
+  it('panel navigation defaults to active, h opens history, and Esc returns to composer', async () => {
+    __mockRows = [{
+      subagentId: '00000000-0000-4000-8000-0000000000a1',
+      pid: 1,
+      adapter: 'agent-a',
+      startedAt: Date.now(),
+      phase: 'thinking',
+      wallSec: 4,
+      ageSec: 0,
+      intent: 'active row',
+    }] as never
+    __mockHistory = [{
+      subagentId: '00000000-0000-4000-8000-0000000000h1',
+      adapter: 'agent-h',
+      phase: 'done',
+      startedAt: Date.now() - 30_000,
+      lastEventTs: new Date(Date.now() - 5_000).toISOString(),
+      wallSec: 25,
+      intent: 'history row',
+    }] as never
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 30 },
+    )
+    await renderOnce()
+
+    await act(async () => {
+      mockInput.pressArrow('down')
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('[active]')
+    expect(captureCharFrame()).toContain('agent-a')
+    expect(captureCharFrame()).not.toContain('agent-h')
+
+    await act(async () => {
+      await mockInput.pressKeys(['h'])
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+
+    expect(captureCharFrame()).toContain('[history]')
+    expect(captureCharFrame()).toContain('HISTORY')
+    expect(captureCharFrame()).toContain('agent-h')
+    expect(captureCharFrame()).not.toContain('agent-a')
+
+    await act(async () => {
       await mockInput.pressEscape()
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
-    // Composer cursor gone (disabled) — focus shifted to panel
-    expect(captureCharFrame()).not.toContain('█')
+    expect(captureCharFrame()).toContain('█')
   })
 
   it('Esc from Composer with no rows → noop (still composer, cursor remains)', async () => {

@@ -26,7 +26,7 @@ export type AgentEvent =
   | UsageEvent
   | { type: 'done'; summary?: string }
   | { type: 'error'; message?: string }
-  | { type: 'subagent_started'; agent: string; cwd: string; intent?: string }
+  | { type: 'subagent_started'; agent: string; model?: string; cwd: string; intent?: string; parentContext?: ParentContextSummary }
 
 export interface RenderRow {
   adapter: string
@@ -42,12 +42,20 @@ export interface RenderOpts {
 
 export type HistoryPhase = 'done' | 'error' | 'cancelled' | 'running' | 'unknown'
 
+export interface ParentContextSummary {
+  harness?: string
+  sessionId?: string
+  callId?: string
+}
+
 export interface HistoryRow {
   subagentId: string
   adapter: string           // derived from subagent_started.agent in tail; falls back to 'unknown'
+  model?: string
   phase: HistoryPhase
   startedAt: number         // file mtime/ctime in ms (AgentEvent has no .ts field)
   lastEventTs: string | null  // from lastEventTs(), reads JSONL wrapper.ts
   wallSec: number           // (last - started) / 1000 if last else 0
   intent?: string
+  parentContext?: ParentContextSummary
 }
