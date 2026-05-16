@@ -44,6 +44,30 @@ describe('dispatch contract', () => {
     expect(result.permissionMode).toBe('bypassPermissions')
   })
 
+  it('passes through parentAgent + routePreference for native routing', () => {
+    const result = validateDispatchInput({
+      intent: 'task',
+      agent: 'codex',
+      parentAgent: 'codex',
+      routePreference: 'native',
+      notify: [{ kind: 'file', path: '/tmp/x.json' }],
+    })
+    expect(result.parentAgent).toBe('codex')
+    expect(result.routePreference).toBe('native')
+  })
+
+  it('rejects native route preference when parentAgent does not match', () => {
+    expect(() =>
+      validateDispatchInput({
+        intent: 'task',
+        agent: 'codex',
+        parentAgent: 'gemini',
+        routePreference: 'native',
+        notify: [{ kind: 'file', path: '/tmp/x.json' }],
+      }),
+    ).toThrow(/parentAgent to match agent/)
+  })
+
   it('normalizes skills[] into internal skillManifest[]', () => {
     const result = validateDispatchInput({
       intent: 'task',

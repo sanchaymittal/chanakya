@@ -159,6 +159,40 @@ cnk daemon stop
 `--input-json '<full payload>'` on `cnk dispatch` is an escape hatch that
 bypasses individual flags — useful from scripts that already serialize.
 
+Same-provider routing is available through `--parent-agent <name>` and
+`--route-preference auto|relay|native`. `auto` is the default; `relay`
+forces the generic path for parity checks; `native` is currently codex-only
+and requires the parent agent to match.
+
+## Autonomous cnk-via-cnk smoke
+
+If you want to verify that `cnk` can launch real subagents from `cnk` itself,
+run the live smoke matrix:
+
+```bash
+cd packages/cnk
+npm run smoke:autonomous
+```
+
+What it does:
+
+- creates a temporary git worktree for adapters that require one
+- launches real `cnk run` calls at multiple effort tiers
+- uses effort-based routing instead of pinning a model directly
+- verifies the subagent actually wrote the requested file
+- records which adapter won each complexity tier and which adapters failed
+
+Default routing policy in the script:
+
+- `low` → `gemini`
+- `medium` → `gemini`
+- `high` → `antigravity`, fallback `codex`, fallback `gemini`
+- `xhigh` → `antigravity`, fallback `codex`, fallback `gemini`
+- `max` → `antigravity`, fallback `codex`
+
+The script prints JSON so an orchestrator can consume it directly. A non-zero
+exit means at least one requested complexity tier had no working adapter route.
+
 ## Quickstart — MCP shim
 
 For parent agents speaking MCP (Claude Code), wire `cnk serve` as a stdio

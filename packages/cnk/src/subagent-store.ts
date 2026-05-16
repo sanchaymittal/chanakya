@@ -22,6 +22,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentEvent } from './adapter.js'
 import type { ParentContext } from './event-protocol/envelope.js'
+import type { BurnRouteType } from './harness/burn.js'
 import type { SkillManifestEntry } from './harness/skills.js'
 
 export type StoredPayload =
@@ -30,6 +31,7 @@ export type StoredPayload =
       type: 'subagent_started'
       agent: string
       model?: string
+      routeType?: BurnRouteType
       cwd: string
       intent?: string
       parentContext?: ParentContext

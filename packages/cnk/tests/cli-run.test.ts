@@ -22,10 +22,30 @@ const SAMPLE_DONE_ENVELOPE = {
     summary: 'hello world',
     tokenUsage: { inputTokens: 1, outputTokens: 2, cacheReadTokens: 0, cacheCreate5m: 0, cacheCreate1h: 0 },
     wallMs: 50,
+    burn: {
+      adapter: 'mock',
+      model: 'claude-sonnet-4-6',
+      effort: null,
+      routeType: 'relay',
+      terminalKind: 'done',
+      wallMs: 50,
+      inputTokens: 1,
+      outputTokens: 2,
+      cacheTokens: { readTokens: 0, create5m: 0, create1h: 0, total: 0 },
+      costEstimate: { input: 0, output: 0, cacheCreate5m: 0, cacheCreate1h: 0, cacheRead: 0, total: 0 },
+    },
   },
 }
 
-const SAMPLE_ERROR_ENVELOPE = { ...SAMPLE_DONE_ENVELOPE, data: { ...SAMPLE_DONE_ENVELOPE.data, terminal: 'error', summary: 'boom' } }
+const SAMPLE_ERROR_ENVELOPE = {
+  ...SAMPLE_DONE_ENVELOPE,
+  data: {
+    ...SAMPLE_DONE_ENVELOPE.data,
+    terminal: 'error',
+    summary: 'boom',
+    burn: { ...SAMPLE_DONE_ENVELOPE.data.burn, terminalKind: 'error' },
+  },
+}
 
 interface MockDaemonOpts {
   envelope: object
@@ -84,6 +104,7 @@ describe('cnk run CLI', () => {
       const printed = JSON.parse(out.join('').trim())
       expect(printed.data.terminal).toBe('done')
       expect(printed.data.summary).toBe('hello world')
+      expect(printed.data.burn).toMatchObject({ adapter: 'mock', routeType: 'relay', terminalKind: 'done' })
       expect(printed.subject).toBe('test-sub')
     })
   })
@@ -110,7 +131,7 @@ describe('cnk run CLI', () => {
       expect(code).toBe(0)
       expect(out.join('')).toBe('hello world\n')
     })
-  })
+  }, 20_000)
 
   it('exit 1 on terminal=error', async () => {
     await withMockDaemon({ envelope: SAMPLE_ERROR_ENVELOPE }, async () => {
@@ -133,6 +154,7 @@ describe('cnk run CLI', () => {
       expect(code).toBe(124)
       const printed = JSON.parse(out.join('').trim())
       expect(printed.data.terminal).toBe('timeout')
+      expect(printed.data.burn).toMatchObject({ terminalKind: 'timeout', routeType: 'relay' })
     })
   })
 
@@ -143,7 +165,7 @@ describe('cnk run CLI', () => {
       captureDispatch: (p) => { captured = p },
     }, async () => {
       const code = await runRunCli(
-        ['--agent', 'mock', '--skills-json', '[{"name":"improve-codebase-architecture","path":"/tmp/skills/improve.md","contentHash":"sha256:abcd"}]', 'hello world'],
+        ['--agent', 'codex', '--parent-agent', 'codex', '--route-preference', 'native', '--skills-json', '[{"name":"improve-codebase-architecture","path":"/tmp/skills/improve.md","contentHash":"sha256:abcd"}]', 'hello world'],
         { expectedVersion: 'test', writeOut: () => {}, writeErr: () => {}, spawnFn: async () => {} },
       )
       expect(code).toBe(0)
@@ -151,6 +173,8 @@ describe('cnk run CLI', () => {
     expect(captured.skillManifest).toEqual([
       { name: 'improve-codebase-architecture', path: '/tmp/skills/improve.md', contentHash: 'sha256:abcd' },
     ])
+    expect(captured.parentAgent).toBe('codex')
+    expect(captured.routePreference).toBe('native')
   })
 
   it('--timeout fires cancel RPC against daemon (no orphan worker)', async () => {

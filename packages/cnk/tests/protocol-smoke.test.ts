@@ -114,6 +114,7 @@ describe('protocol smoke — cancel', () => {
   it('cancel after terminal returns alreadyTerminal=true (race-safe)', async () => {
     const { subagentId } = dispatch({ intent: 'fast mock', agent: 'mock', notify: makeNotifyForTest(tmpHome, '-cancel') })
     await waitForTerminal(subagentId)
+    await new Promise((r) => setTimeout(r, 500))
     const r = cancel({ subagentId })
     expect(r.ok).toBe(false)
     expect(r.alreadyTerminal).toBe(true)

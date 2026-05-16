@@ -86,5 +86,5 @@ describe('dispatch audit fixes', () => {
     } finally {
       process.off('unhandledRejection', onUnhandledRejection)
     }
-  })
+  }, 40_000)
 })

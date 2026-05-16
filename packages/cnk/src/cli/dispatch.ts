@@ -33,7 +33,7 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
         'usage: cnk dispatch --intent <txt> --agent <name> [--model <id>] [--effort <tier>] [--cwd <dir>]\n' +
         '  [--permission-mode default|plan|acceptEdits|bypassPermissions]\n' +
         '  [--sandbox-mode read-only|workspace-write|danger-full-access]\n' +
-        '  [--skills-json <json-array>]\n' +
+        '  [--skills-json <json-array>] [--parent-agent <name>] [--route-preference auto|relay|native]\n' +
         '  --notify-exec <cmd> [--notify-exec-args <json-array>] | --notify-file <path>  (required)\n' +
         '  [--parent-context-json <json>]\n' +
         '  [--input-json <full-payload-json>]\n',
@@ -73,6 +73,8 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
     if (args.cwd) payload.cwd = args.cwd
     if (args['permission-mode']) payload.permissionMode = args['permission-mode']
     if (args['sandbox-mode']) payload.sandboxMode = args['sandbox-mode']
+    if (args['parent-agent']) payload.parentAgent = args['parent-agent']
+    if (args['route-preference']) payload.routePreference = args['route-preference']
     if (args['skills-json']) {
       try {
         payload.skillManifest = parseSkillManifestJson(args['skills-json'])

@@ -1,11 +1,13 @@
 import path from 'node:path'
-import { SUPPORTED_ADAPTERS } from '../adapters/index.js'
+import { SUPPORTED_ADAPTERS, type AdapterName } from '../adapters/index.js'
 import { EFFORT_ORDER } from '../adapters/catalog.js'
 import { type DispatchInput } from '../tools/dispatch.js'
 import { normalizeSkillManifest } from '../harness/skills.js'
+import { supportsNativeChildRoute } from '../adapters/catalog.js'
 
 const VALID_PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'bypassPermissions'] as const
 const VALID_SANDBOX_MODES = ['read-only', 'workspace-write', 'danger-full-access'] as const
+const VALID_ROUTE_PREFERENCES = ['auto', 'relay', 'native'] as const
 const INTENT_MAX_BYTES = 262144 // 256 KB
 
 export function validateDispatchInput(args: Record<string, unknown>): DispatchInput {
@@ -34,6 +36,24 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
   if (args['sandboxMode'] !== undefined) {
     if (!(VALID_SANDBOX_MODES as readonly string[]).includes(args['sandboxMode'] as string)) {
       throw new Error(`sandboxMode must be one of: ${VALID_SANDBOX_MODES.join(', ')}`)
+    }
+  }
+  if (args['parentAgent'] !== undefined) {
+    if (typeof args['parentAgent'] !== 'string' || !(SUPPORTED_ADAPTERS as readonly string[]).includes(args['parentAgent'])) {
+      throw new Error(`parentAgent must be one of: ${SUPPORTED_ADAPTERS.join(', ')}`)
+    }
+  }
+  if (args['routePreference'] !== undefined) {
+    if (!(VALID_ROUTE_PREFERENCES as readonly string[]).includes(args['routePreference'] as string)) {
+      throw new Error(`routePreference must be one of: ${VALID_ROUTE_PREFERENCES.join(', ')}`)
+    }
+    if (args['routePreference'] === 'native') {
+      if (args['parentAgent'] !== args['agent']) {
+        throw new Error('routePreference native requires parentAgent to match agent')
+      }
+      if (!supportsNativeChildRoute(args['agent'] as AdapterName)) {
+        throw new Error(`routePreference native is not supported for ${String(args['agent'])}`)
+      }
     }
   }
   if (args['effort'] !== undefined) {

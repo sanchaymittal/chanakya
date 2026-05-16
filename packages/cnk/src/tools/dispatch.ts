@@ -18,10 +18,14 @@ import { emit } from '../event-protocol/broker.js'
 import type { NotifyTarget } from '../event-protocol/types.js'
 import { resolveDispatchModel, type ModelEffort } from '../adapters/catalog.js'
 import { applySkillPrelude, type SkillManifestEntry } from '../harness/skills.js'
+import { selectRouteType, type RoutePreference } from '../harness/native-route.js'
+import type { BurnRouteType } from '../harness/burn.js'
 
 export interface DispatchInput {
   intent: string
   agent: AdapterName
+  parentAgent?: AdapterName
+  routePreference?: RoutePreference
   model?: string
   effort?: ModelEffort
   cwd?: string
@@ -124,6 +128,9 @@ export function _resetTerminalEmittedForTests(): void {
 async function emitTerminalEnvelope(
   subagentId: string,
   agent: string,
+  model: string,
+  effort: ModelEffort | undefined,
+  routeType: BurnRouteType,
   terminalEvent: Extract<import('../adapter.js').AgentEvent, { type: 'done' | 'error' | 'agent_init_failed' }>,
   tokenUsage: TokenUsage,
   startedAt: number,
@@ -133,6 +140,9 @@ async function emitTerminalEnvelope(
   const env = buildTerminalEnvelope({
     subagentId,
     agent,
+    model,
+    effort,
+    routeType,
     terminalEvent,
     tokenUsage,
     wallMs: Date.now() - startedAt,
@@ -168,6 +178,11 @@ export function dispatch(
 
   const subagentId = input._subagentId ?? uuidv4()
   const resolvedModel = resolveDispatchModel(input)
+  const routeType = selectRouteType({
+    agent: input.agent,
+    parentAgent: input.parentAgent,
+    routePreference: input.routePreference,
+  }).routeType
   const childIntent = applySkillPrelude(input.intent, input.skillManifest)
   // Top-level permissionMode/sandboxMode win over _adapterOptions fields.
   const adapterOpts: GetAdapterOptions = {
@@ -190,6 +205,7 @@ export function dispatch(
         type: 'subagent_started',
         agent: input.agent,
         model: resolvedModel,
+        routeType,
         cwd: input.cwd ?? process.cwd(),
         intent: input.intent,
         ...(input.skillManifest && input.skillManifest.length > 0 ? { skillManifest: input.skillManifest } : {}),
@@ -262,7 +278,7 @@ export function dispatch(
               // never throw out of the pump
             }
           }
-          await emitTerminalEnvelope(subagentId, input.agent, evt, tokenUsage, startedAt, input.parentContext, input.skillManifest)
+          await emitTerminalEnvelope(subagentId, input.agent, resolvedModel ?? input.model ?? 'claude-sonnet-4-6', input.effort, routeType, evt, tokenUsage, startedAt, input.parentContext, input.skillManifest)
           break
         }
         let stored: ReturnType<typeof appendEvent>
@@ -297,7 +313,7 @@ export function dispatch(
             message: err instanceof Error ? err.message : String(err),
             retryable: false,
           })
-          await emitTerminalEnvelope(subagentId, input.agent, { type: 'error', kind: 'unknown', message: err instanceof Error ? err.message : String(err), retryable: false }, tokenUsage, startedAt, input.parentContext, input.skillManifest)
+          await emitTerminalEnvelope(subagentId, input.agent, resolvedModel ?? input.model ?? 'claude-sonnet-4-6', input.effort, routeType, { type: 'error', kind: 'unknown', message: err instanceof Error ? err.message : String(err), retryable: false }, tokenUsage, startedAt, input.parentContext, input.skillManifest)
         }
       } catch (appendErr: unknown) {
         console.error(

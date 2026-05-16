@@ -11,6 +11,7 @@ import { appendEvent } from '../subagent-store.js'
 import { type DispatchInput, type DispatchOutput } from '../tools/dispatch.js'
 import { createTransientSubs } from '../event-protocol/transient-subs.js'
 import { resolveDispatchModel } from '../adapters/catalog.js'
+import { selectRouteType } from '../harness/native-route.js'
 
 export interface SpawnRunnerOptions {
   /** Path to compiled cli.js. Defaults to env CNK_CLI_PATH or computed from import.meta.url. */
@@ -26,6 +27,11 @@ export interface SpawnRunnerOptions {
 export async function spawnRunnerForDispatch(input: DispatchInput, opts: SpawnRunnerOptions = {}): Promise<DispatchOutput> {
   const subagentId = uuidv4()
   const resolvedModel = resolveDispatchModel(input)
+  const routeType = selectRouteType({
+    agent: input.agent,
+    parentAgent: input.parentAgent,
+    routePreference: input.routePreference,
+  }).routeType
 
   // Setup: subagent_started + transient subs run in the daemon BEFORE the
   // child spawns so:
@@ -35,6 +41,7 @@ export async function spawnRunnerForDispatch(input: DispatchInput, opts: SpawnRu
     type: 'subagent_started',
     agent: input.agent,
     model: resolvedModel,
+    routeType,
     cwd: input.cwd ?? process.cwd(),
     intent: input.intent,
     ...(input.skillManifest && input.skillManifest.length > 0 ? { skillManifest: input.skillManifest } : {}),

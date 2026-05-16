@@ -6,20 +6,8 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, parse as parsePath, resolve } from 'node:path'
-
-interface PricingRow {
-  input: number
-  output: number
-  cacheCreate5m: number
-  cacheCreate1h: number
-  cacheRead: number
-}
-
-const PRICING: Record<string, PricingRow> = {
-  'claude-sonnet-4-6': { input: 3, output: 15, cacheCreate5m: 3.75, cacheCreate1h: 6, cacheRead: 0.3 },
-  'claude-haiku-4-5': { input: 1, output: 5, cacheCreate5m: 1.25, cacheCreate1h: 2, cacheRead: 0.1 },
-  'claude-opus-4-6': { input: 15, output: 75, cacheCreate5m: 18.75, cacheCreate1h: 30, cacheRead: 1.5 },
-}
+import { buildBurnSummary, estimateBurnCost, type BurnSummary } from './harness/burn.js'
+import { TERMINAL_TYPES } from './subagent-store.js'
 
 const DEFAULT_MODEL = 'claude-sonnet-4-6'
 
@@ -43,6 +31,7 @@ interface ClaudeSessionLine {
 }
 
 interface CnkSubagentLine {
+  ts?: string
   event?: {
     type?: string
     cwd?: string
@@ -76,6 +65,12 @@ export interface UsageResult {
   turns: number
   tokens: UsageTokens
   cost: UsageCost
+  burn: BurnSummary
+}
+
+interface CnkRunMetadata {
+  agent: string | null
+  wallMs: number
 }
 
 function cnkHome(): string {
@@ -130,6 +125,36 @@ function findSessionJsonlBySessionId(
   if (!existsSync(projectDir) || !sessionId) return null
   const candidate = join(projectDir, `${sessionId}.jsonl`)
   return existsSync(candidate) ? candidate : null
+}
+
+function readRunMetadataFromCnkJsonl(path: string): CnkRunMetadata {
+  if (!existsSync(path)) return { agent: null, wallMs: 0 }
+  let agent: string | null = null
+  let startedAt = 0
+  let terminalAt = 0
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    try {
+      const parsed = JSON.parse(trimmed) as CnkSubagentLine
+      if (parsed.event?.type === 'subagent_started') {
+        if (agent === null && typeof parsed.event.agent === 'string') {
+          agent = parsed.event.agent
+        }
+        if (startedAt === 0 && typeof parsed.ts === 'string') {
+          startedAt = Date.parse(parsed.ts)
+        }
+      } else if (TERMINAL_TYPES.has(parsed.event?.type ?? '')) {
+        if (typeof parsed.ts === 'string') {
+          terminalAt = Date.parse(parsed.ts)
+        }
+      }
+    } catch {
+      // skip malformed lines
+    }
+  }
+  const wallMs = startedAt > 0 && terminalAt >= startedAt ? terminalAt - startedAt : 0
+  return { agent, wallMs }
 }
 
 interface CnkUsageEvent {
@@ -267,27 +292,14 @@ function computeCostMultiModel(
   return cost
 }
 
-function pickPricing(model: string): { rates: PricingRow; matchedModel: string } {
-  if (PRICING[model]) return { rates: PRICING[model]!, matchedModel: model }
-  for (const key of Object.keys(PRICING)) {
-    if (model.startsWith(key)) return { rates: PRICING[key]!, matchedModel: key }
-  }
-  process.stderr.write(`warn: unknown model "${model}", falling back to ${DEFAULT_MODEL} rates\n`)
-  return { rates: PRICING[DEFAULT_MODEL]!, matchedModel: DEFAULT_MODEL }
-}
-
 export function computeCost(model: string, tokens: UsageTokens): UsageCost {
-  const { rates } = pickPricing(model)
-  const cost = {
-    input: (tokens.input / 1_000_000) * rates.input,
-    output: (tokens.output / 1_000_000) * rates.output,
-    cacheCreate5m: (tokens.cacheCreate5m / 1_000_000) * rates.cacheCreate5m,
-    cacheCreate1h: (tokens.cacheCreate1h / 1_000_000) * rates.cacheCreate1h,
-    cacheRead: (tokens.cacheRead / 1_000_000) * rates.cacheRead,
-    total: 0,
-  }
-  cost.total = cost.input + cost.output + cost.cacheCreate5m + cost.cacheCreate1h + cost.cacheRead
-  return cost
+  return estimateBurnCost(model, {
+    inputTokens: tokens.input,
+    outputTokens: tokens.output,
+    cacheReadTokens: tokens.cacheRead,
+    cacheCreate5m: tokens.cacheCreate5m,
+    cacheCreate1h: tokens.cacheCreate1h,
+  })
 }
 
 /**
@@ -333,6 +345,7 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
     opts.subagentJsonlPath !== undefined
       ? readCwdFromCnkJsonl(opts.subagentJsonlPath)
       : readCnkSubagentCwd(subagentId)
+  const metadata = readRunMetadataFromCnkJsonl(subagentJsonlPath)
 
   // B5: adapter-aware early-error. `cnk usage` derives per-message tokens
   // from the Claude SDK's session JSONL under ~/.claude/projects/. That file
@@ -341,11 +354,10 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
   // far down the call stack. Skip the lookup for sessionJsonlPath overrides
   // (test seam) since callers explicitly point at a file.
   if (opts.sessionJsonlPath === undefined) {
-    const agent = readAgentFromCnkJsonl(subagentJsonlPath)
-    if (agent !== null && !CLAUDE_USAGE_ADAPTERS.has(agent)) {
+    if (metadata.agent !== null && !CLAUDE_USAGE_ADAPTERS.has(metadata.agent)) {
       throw new Error(
         `cnk usage: per-message cost is only computed for the claude-code adapter today; ` +
-        `runId ${subagentId} ran via "${agent}". The session-level token totals are in ` +
+        `runId ${subagentId} ran via "${metadata.agent}". The session-level token totals are in ` +
         `${subagentJsonlPath} as a usage event with sessionLevel:true.`,
       )
     }
@@ -387,6 +399,21 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
   const sessionId = parsePath(sessionPath).name || 'unknown'
   const { perModel, tokens, primaryModel, turns } = readClaudeSession(sessionPath)
   const cost = computeCostMultiModel(perModel)
+  const burn = buildBurnSummary({
+    adapter: metadata.agent ?? 'unknown',
+    model: primaryModel,
+    routeType: 'usage',
+    terminalKind: 'usage',
+    tokenUsage: {
+      inputTokens: tokens.input,
+      outputTokens: tokens.output,
+      cacheReadTokens: tokens.cacheRead,
+      cacheCreate5m: tokens.cacheCreate5m,
+      cacheCreate1h: tokens.cacheCreate1h,
+    },
+    costEstimate: cost,
+    wallMs: metadata.wallMs,
+  })
 
   return {
     runId: subagentId,
@@ -396,6 +423,7 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
     turns,
     tokens,
     cost,
+    burn,
   }
 }
 
@@ -425,23 +453,6 @@ function readCwdFromCnkJsonl(path: string): string {
  * sidecar to derive per-message tokens from. Returns null if the field is
  * absent (older JSONLs pre-dating the agent-recorded shape).
  */
-function readAgentFromCnkJsonl(path: string): string | null {
-  if (!existsSync(path)) return null
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed) continue
-    try {
-      const parsed = JSON.parse(trimmed) as CnkSubagentLine
-      if (parsed.event?.type === 'subagent_started') {
-        return typeof parsed.event.agent === 'string' ? parsed.event.agent : null
-      }
-    } catch {
-      // skip
-    }
-  }
-  return null
-}
-
 const CLAUDE_USAGE_ADAPTERS: ReadonlySet<string> = new Set([
   'claude-code',
   'mock', // tests

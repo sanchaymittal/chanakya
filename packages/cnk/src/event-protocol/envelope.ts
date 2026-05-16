@@ -1,5 +1,7 @@
 import { ulid } from 'ulid'
 import type { AgentEvent } from '../adapter.js'
+import type { ModelEffort } from '../adapters/catalog.js'
+import { buildBurnSummary, type BurnRouteType } from '../harness/burn.js'
 import type { CEEnvelope } from './types.js'
 import type { SkillManifestEntry } from '../harness/skills.js'
 
@@ -22,6 +24,9 @@ export interface ParentContext {
 export interface BuildTerminalArgs {
   subagentId: string
   agent: string
+  model: string
+  effort?: ModelEffort
+  routeType?: BurnRouteType
   terminalEvent: Extract<AgentEvent, { type: 'done' | 'error' | 'agent_init_failed' }>
   tokenUsage: TokenUsage
   wallMs: number
@@ -52,6 +57,15 @@ export function buildTerminalEnvelope(a: BuildTerminalArgs): CEEnvelope {
     terminal,
     summary,
     tokenUsage: a.tokenUsage,
+    burn: buildBurnSummary({
+      adapter: a.agent,
+      model: a.model,
+      effort: a.effort ?? null,
+      routeType: a.routeType ?? 'relay',
+      terminalKind: terminal,
+      wallMs: a.wallMs,
+      tokenUsage: a.tokenUsage,
+    }),
     wallMs: a.wallMs,
   }
   if (errorMessage !== undefined) data['errorMessage'] = errorMessage
