@@ -31,7 +31,7 @@ afterEach(() => {
 describe('ensureDaemonRunning — non-acquirer waits for existing daemon', () => {
   it('waits for cnkd.json + sock to appear when another process owns the lock', async () => {
     const { acquireSingletonLock, releaseSingletonLock } = await import('../src/daemon/singleton-lock.js')
-    const { singletonLockDir, sockPath } = await import('../src/client/paths.js')
+    const { singletonLockDir, sockPath } = await import('../src/runtime/state-paths.js')
     const { writeCnkdJson } = await import('../src/daemon/cnkd-json.js')
 
     // Simulate "another process" by acquiring the singleton lock first.
@@ -69,7 +69,7 @@ describe('ensureDaemonRunning — non-acquirer waits for existing daemon', () =>
 
   it('throws timeout error when daemon never becomes ready', async () => {
     const { acquireSingletonLock, releaseSingletonLock } = await import('../src/daemon/singleton-lock.js')
-    const { singletonLockDir } = await import('../src/client/paths.js')
+    const { singletonLockDir } = await import('../src/runtime/state-paths.js')
 
     const acq = await acquireSingletonLock(singletonLockDir())
     expect(acq.acquired).toBe(true)

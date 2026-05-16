@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { startRpcServer } from '../src/rpc/server.js'
-import { UdsClient } from '../src/client/uds-client.js'
+import { startRpcServer } from '../src/transport/uds-server.js'
+import { UdsClient } from '../src/transport/uds-client.js'
 
 describe('UdsClient', () => {
   it('round-trips a method call', async () => {

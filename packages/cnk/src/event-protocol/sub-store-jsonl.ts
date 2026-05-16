@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { AppendLog, Compactor, Snapshot } from './jsonl-store'
-import { subsLogPath, subsSnapPath } from '../client/paths'
+import { subsLogPath, subsSnapPath } from '../runtime/state-paths.js'
 import type { NotifyTarget } from './types'
 
 export interface SubscriptionState {

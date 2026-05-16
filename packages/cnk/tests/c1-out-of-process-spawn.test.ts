@@ -41,7 +41,7 @@ describe('C1 — out-of-process subagent spawn', () => {
       _subagentId: subagentId,
       _skipSetup: true,
     })
-    execSync(`${process.execPath} ${distCli} run-subagent --json '${payload}'`, {
+    execSync(`bun ${distCli} run-subagent --json '${payload}'`, {
       env: { ...process.env, CNK_HOME: home },
       stdio: 'pipe',
     })

@@ -7,7 +7,7 @@ import { ulid } from 'ulid'
 import { makeCnkHome } from '../../helpers/jsonl-fixture.js'
 import { PidStore } from '../../../src/daemon/pid-store-jsonl.js'
 import { acquireSingletonLock, releaseSingletonLock } from '../../../src/daemon/singleton-lock.js'
-import { singletonLockDir } from '../../../src/client/paths.js'
+import { singletonLockDir } from '../../../src/runtime/state-paths.js'
 
 let fix: Awaited<ReturnType<typeof makeCnkHome>>
 

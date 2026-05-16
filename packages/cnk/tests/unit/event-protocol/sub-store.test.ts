@@ -109,7 +109,7 @@ describe('SubStore', () => {
     // firstBootHousekeeping anyway — this just guards against startup crash.
     const { writeFile, mkdir } = await import('node:fs/promises')
     const { dirname } = await import('node:path')
-    const { subsSnapPath } = await import('../../../src/client/paths')
+    const { subsSnapPath } = await import('../../../src/runtime/state-paths.js')
     await mkdir(dirname(subsSnapPath()), { recursive: true })
     // Hand-write a pre-fix snapshot (no `meta` field)
     await writeFile(subsSnapPath(), JSON.stringify({

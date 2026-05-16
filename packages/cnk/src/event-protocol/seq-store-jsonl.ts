@@ -5,7 +5,7 @@ import { eventsDir } from './jsonl-events.js'
 import {
   subSeqsLogPath, subSeqsSnapPath,
   subjectSeqsLogPath, subjectSeqsSnapPath,
-} from '../client/paths'
+} from '../runtime/state-paths.js'
 
 type SubjectSeqRec = { v: 1; op: 'set'; ts: string; subject: string; last_seq: number }
 type SubSeqRec = { v: 1; op: 'set'; ts: string; sub_id: string; subject: string; last_seq: number }

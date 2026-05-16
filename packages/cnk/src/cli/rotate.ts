@@ -1,6 +1,6 @@
-import { UdsClient } from '../client/uds-client.js'
+import { UdsClient } from '../transport/uds-client.js'
 import { ensureDaemonRunning } from '../runtime/daemon.js'
-import { sockPath } from '../client/paths.js'
+import { sockPath } from '../runtime/state-paths.js'
 import { createRequire } from 'node:module'
 
 const _require = createRequire(import.meta.url)

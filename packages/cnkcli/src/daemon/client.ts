@@ -1,4 +1,4 @@
-import type { UdsClient } from '@sanchaymittal/cnk/dist/client/uds-client.js'
+import type { UdsClient } from '@sanchaymittal/cnk/dist/transport/uds-client.js'
 import type { NotifyTarget } from '@sanchaymittal/cnk/dist/event-protocol/types.js'
 import type { AdapterName } from './adapters.js'
 

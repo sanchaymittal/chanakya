@@ -4,8 +4,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { TOOL_DEFS, validateDispatchInput } from './tool-defs.js'
 import { ensureDaemonRunning } from '../runtime/daemon.js'
-import { UdsClient } from '../client/uds-client.js'
-import { sockPath } from '../client/paths.js'
+import { UdsClient } from '../transport/uds-client.js'
+import { sockPath } from '../runtime/state-paths.js'
 
 const _require = createRequire(import.meta.url)
 const pkg = _require('../../package.json') as { version: string }

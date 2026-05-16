@@ -7,7 +7,7 @@ import {
   subSeqsLogPath, subSeqsSnapPath,
   subjectSeqsLogPath, subjectSeqsSnapPath,
   sockPath, registryPath,
-} from '../src/client/paths'
+} from '../src/runtime/state-paths.js'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 

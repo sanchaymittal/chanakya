@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { connect } from 'node:net'
 import { startDaemon } from '../src/daemon/index.js'
-import { ndjsonReader, ndjsonWriter } from '../src/rpc/ndjson-framing.js'
+import { ndjsonReader, ndjsonWriter } from '../src/transport/ndjson-framing.js'
 import { drainAndExit } from '../src/daemon/graceful-shutdown.js'
 
 function tmpSock(): string {

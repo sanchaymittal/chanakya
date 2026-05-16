@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises'
 import { releaseSingletonLock } from './singleton-lock.js'
-import { singletonLockDir, sockPath, registryPath } from '../client/paths.js'
+import { singletonLockDir, sockPath, registryPath } from '../runtime/state-paths.js'
 import { closeStores } from '../event-protocol/registry.js'
 
 export interface DrainOptions {

@@ -1,5 +1,5 @@
 import { startDaemon } from '../daemon/index.js'
-import { sockPath, daemonLogPath } from '../client/paths.js'
+import { sockPath, daemonLogPath } from '../runtime/state-paths.js'
 import { reAttachSubagents } from '../daemon/re-attach.js'
 import { drainAndExit, gracefulShutdown } from '../daemon/graceful-shutdown.js'
 import fs from 'node:fs'

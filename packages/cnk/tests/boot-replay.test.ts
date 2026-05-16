@@ -5,7 +5,7 @@ import { appendFile, writeFile } from 'node:fs/promises'
 import { makeCnkHome } from './helpers/jsonl-fixture'
 import { SubStore } from '../src/event-protocol/sub-store-jsonl'
 import { SeqStore } from '../src/event-protocol/seq-store-jsonl'
-import { subsLogPath, subjectSeqsLogPath } from '../src/client/paths'
+import { subsLogPath, subjectSeqsLogPath } from '../src/runtime/state-paths.js'
 
 describe('boot replay — crash scenarios (spec §11.1)', () => {
   let fix: Awaited<ReturnType<typeof makeCnkHome>>

@@ -34,7 +34,7 @@ afterEach(() => {
 describe('ensureDaemonRunning — heals stale registry', () => {
   it('unlinks cnkd.json + sockPath when cnkd.json points at a dead pid', async () => {
     const { writeCnkdJson } = await import('../src/daemon/cnkd-json.js')
-    const { registryPath: jsonPath, sockPath } = await import('../src/client/paths.js')
+    const { registryPath: jsonPath, sockPath } = await import('../src/runtime/state-paths.js')
 
     // Seed stale state: pid that won't exist (>1M, well above realistic),
     // plus a touch-file at sockPath to simulate the leftover unix socket.
@@ -68,7 +68,7 @@ describe('ensureDaemonRunning — heals stale registry', () => {
 
   it('does NOT touch state when daemon is healthy (live pid + connectable sock)', async () => {
     const { writeCnkdJson } = await import('../src/daemon/cnkd-json.js')
-    const { registryPath: jsonPath, sockPath } = await import('../src/client/paths.js')
+    const { registryPath: jsonPath, sockPath } = await import('../src/runtime/state-paths.js')
 
     writeCnkdJson({ pid: process.pid, version: '0.0.1', sockPath: sockPath() })
     writeFileSync(sockPath(), '')

@@ -1,7 +1,7 @@
 import chokidar from 'chokidar'
 import fs from 'node:fs'
 import path from 'node:path'
-import { subagentsDir } from '../client/paths.js'
+import { subagentsDir } from '../runtime/state-paths.js'
 import { TERMINAL_TYPES } from '../subagent-store.js'
 
 export type StopFn = () => void
