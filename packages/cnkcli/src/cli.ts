@@ -1,10 +1,9 @@
 import { createCliRenderer } from '@opentui/core'
 import { createRoot } from '@opentui/react'
 import { UdsClient } from '@sanchaymittal/cnk/dist/client/uds-client.js'
-import { ensureDaemonRunning } from '@sanchaymittal/cnk/dist/client/spawn.js'
+import { ensureDaemonRunning } from '@sanchaymittal/cnk/dist/runtime/daemon.js'
 import { sockPath } from '@sanchaymittal/cnk/dist/client/paths.js'
 import { createRequire } from 'node:module'
-import { spawn } from 'node:child_process'
 import React from 'react'
 import { App } from './ui/App.js'
 import { DaemonClient } from './daemon/client.js'
@@ -12,19 +11,8 @@ import { DaemonClient } from './daemon/client.js'
 const _require = createRequire(import.meta.url)
 const cnkPkg = _require('@sanchaymittal/cnk/package.json') as { version: string }
 
-async function defaultSpawn(): Promise<void> {
-  // Daemon is Bun-compatible (Phase 5 storage rearchitecture dropped SQLite).
-  // process.execPath is bun when cnkcli runs under Bun, which is correct.
-  spawn(
-    process.execPath,
-    [_require.resolve('@sanchaymittal/cnk/dist/cli.js'), 'daemon', 'start', '--detach'],
-    { detached: true, stdio: 'ignore' },
-  ).unref()
-  await new Promise((r) => setTimeout(r, 250))
-}
-
 export async function main(): Promise<void> {
-  await ensureDaemonRunning({ spawnFn: defaultSpawn, expectedVersion: cnkPkg.version })
+  await ensureDaemonRunning({ expectedVersion: cnkPkg.version })
   const uds = new UdsClient(sockPath())
   const daemon = new DaemonClient(uds)
 

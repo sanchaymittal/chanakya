@@ -44,7 +44,7 @@ describe('ensureDaemonRunning — heals stale registry', () => {
     expect(existsSync(jsonPath())).toBe(true)
     expect(existsSync(sockPath())).toBe(true)
 
-    const { ensureDaemonRunning } = await import('../src/client/spawn.ts')
+    const { ensureDaemonRunning } = await import('../src/runtime/daemon.js')
     let spawnFnCalled = false
     let registryGoneAtSpawnTime = false
     let sockGoneAtSpawnTime = false
@@ -73,7 +73,7 @@ describe('ensureDaemonRunning — heals stale registry', () => {
     writeCnkdJson({ pid: process.pid, version: '0.0.1', sockPath: sockPath() })
     writeFileSync(sockPath(), '')
 
-    const { ensureDaemonRunning } = await import('../src/client/spawn.ts')
+    const { ensureDaemonRunning } = await import('../src/runtime/daemon.js')
     let spawnFnCalled = false
 
     await ensureDaemonRunning({

@@ -42,7 +42,7 @@ describe('ensureDaemonRunning — non-acquirer waits for existing daemon', () =>
       let sockReady = false
       const spawnFn = vi.fn(async () => { /* should NOT be called — we're not the acquirer */ })
 
-      const { ensureDaemonRunning } = await import('../src/client/spawn.ts')
+      const { ensureDaemonRunning } = await import('../src/runtime/daemon.js')
 
       // Kick off the call — should NOT acquire the lock, must wait for ready.
       const call = ensureDaemonRunning({
@@ -76,7 +76,7 @@ describe('ensureDaemonRunning — non-acquirer waits for existing daemon', () =>
 
     try {
       const spawnFn = vi.fn(async () => { /* won't be called */ })
-      const { ensureDaemonRunning } = await import('../src/client/spawn.ts')
+      const { ensureDaemonRunning } = await import('../src/runtime/daemon.js')
 
       // No cnkd.json ever written, sock never connectable → must timeout.
       await expect(

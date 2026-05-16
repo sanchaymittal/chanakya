@@ -7,7 +7,7 @@ import { listSubscriptions, type ListSubscriptionsInput } from '../mcp-tools/lis
 import { subPing, type SubPingInput } from '../mcp-tools/sub-ping.js'
 import { rotateSigningKey, type RotateSigningKeyInput } from '../mcp-tools/rotate-signing-key.js'
 import { validateDispatchInput } from '../mcp/tool-defs.js'
-import { spawnRunnerForDispatch } from './spawn-runner.js'
+import { spawnRunnerForDispatch } from '../execution/dispatch.js'
 
 // C2 + C1: daemon-side trust boundary AND out-of-process subagent spawn.
 // validateDispatchInput is the canonical boundary for ALL transports (CLI,

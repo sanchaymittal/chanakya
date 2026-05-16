@@ -1,30 +1,10 @@
-/**
- * `cnk run` — sync wrapper around `cnk dispatch`. Blocks until terminal CE
- * envelope arrives, prints to stdout, exits with status code derived from
- * `data.terminal`. UX modeled on `gh pr view` — single-step, no temp-file
- * plumbing exposed to the caller.
- *
- * Internally manages a notify-file in $TMPDIR. Push-wakes via Node's
- * `fs.watch` (kqueue on macOS, inotify on Linux) — no polling, true
- * OS-level event-driven wake-up. The orchestrator's bash call sleeps at
- * the OS level for the full subagent run, burning ~zero CPU and zero
- * tokens until the daemon writes the file.
- *
- * Cancellation contract: SIGINT / SIGTERM and `--timeout` expiry both
- * issue a `cancel` RPC to the daemon before exiting, so the dispatched
- * subagent stops running rather than orphaning. `--timeout` is opt-in
- * (no default — wait forever).
- *
- * Exit codes: 0 done, 1 error, 124 timeout, 130 cancelled (SIGINT),
- * 2 invalid input or unknown terminal.
- */
 import { mkdtempSync, rmSync, watch } from 'node:fs'
 import { stat, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { ulid } from 'ulid'
 import { UdsClient } from '../client/uds-client.js'
-import { ensureDaemonRunning } from '../client/spawn.js'
+import { ensureDaemonRunning } from '../runtime/daemon.js'
 import { sockPath } from '../client/paths.js'
 import { createRequire } from 'node:module'
 
@@ -144,7 +124,7 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
 
   let envelopeStr: string
   try {
-    await ensureDaemonRunning({ spawnFn: opts.spawnFn ?? defaultSpawn, expectedVersion: expected })
+    await ensureDaemonRunning({ spawnFn: opts.spawnFn, expectedVersion: expected })
     client = new UdsClient(sockPath())
     const dispatchResult = await client.call<{ subagentId: string }>('dispatch', payload)
     subagentId = dispatchResult.subagentId
@@ -264,10 +244,4 @@ async function waitForTerminal(
       if (data !== null) finish(data)
     })()
   })
-}
-
-async function defaultSpawn(): Promise<void> {
-  const { spawn } = await import('node:child_process')
-  spawn(process.execPath, [new URL('../cli.js', import.meta.url).pathname, 'daemon', 'start', '--detach'], { detached: true, stdio: 'ignore' }).unref()
-  await new Promise((r) => setTimeout(r, 250))
 }
