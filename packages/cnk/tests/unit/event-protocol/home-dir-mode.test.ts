@@ -5,7 +5,7 @@ import { bootStores, closeStores, getSubStore } from '../../../src/event-protoco
 import { genSigningKey } from '../../../src/event-protocol/hmac.js'
 import { ulid } from 'ulid'
 import { makeCnkHome } from '../../helpers/jsonl-fixture.js'
-import { PidStore } from '../../../src/daemon/pid-store-jsonl.js'
+import { PidStore } from '../../../src/storage/pid-store-jsonl.js'
 import { acquireSingletonLock, releaseSingletonLock } from '../../../src/daemon/singleton-lock.js'
 import { singletonLockDir } from '../../../src/runtime/state-paths.js'
 

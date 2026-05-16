@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PidStore } from '../../../src/daemon/pid-store-jsonl.js'
+import { PidStore } from '../../../src/storage/pid-store-jsonl.js'
 
 let cnkHome: string
 

@@ -293,7 +293,7 @@ describe('cancel: cause field distinguishes terminal vs unknown-id', () => {
       _adapterOptions: { mock: { events: [{ type: 'done', summary: 'ok' }] } },
     })
     // Wait for natural completion so dispatch finally-block deregisters aborter
-    await new Promise((r) => setTimeout(r, 250))
+    await new Promise((r) => setTimeout(r, 1000))
 
     const result = cancel({ subagentId })
     expect(result).toEqual({ ok: false, alreadyTerminal: true, cause: 'terminal' })

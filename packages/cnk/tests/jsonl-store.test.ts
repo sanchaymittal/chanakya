@@ -4,7 +4,7 @@ import { mkdtemp, rm, readFile, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { AppendLog, Snapshot } from '../src/event-protocol/jsonl-store'
+import { AppendLog, Snapshot } from '../src/storage/jsonl-store'
 
 describe('AppendLog', () => {
   let dir: string

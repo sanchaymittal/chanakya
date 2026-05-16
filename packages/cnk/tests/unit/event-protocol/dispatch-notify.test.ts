@@ -1,10 +1,10 @@
 // cnk/tests/unit/event-protocol/dispatch-notify.test.ts
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { readFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bootStores, closeStores, getSubStore } from '../../../src/event-protocol/registry.js'
-import { dispatch, _resetTerminalEmittedForTests } from '../../../src/tools/dispatch.js'
+import { dispatch, _resetTerminalEmittedForTests } from '../../../src/execution/dispatch.js'
 import { _resetForTests as resetSubagentStore } from '../../../src/subagent-store.js'
 import { makeCnkHome } from '../../helpers/jsonl-fixture.js'
 
@@ -28,6 +28,15 @@ afterEach(async () => {
 })
 
 describe('dispatch with notify[]', () => {
+  async function waitForFile(path: string, timeoutMs = 2000): Promise<void> {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      if (existsSync(path) && statSync(path).size > 0) return
+      await new Promise((r) => setTimeout(r, 25))
+    }
+    throw new Error(`notify file did not appear within ${timeoutMs}ms: ${path}`)
+  }
+
   it('creates one transient sub per notify[] entry, oneShot:true, filtered to subagentId+terminal', async () => {
     // To observe the transient subs in the projection BEFORE the pump's
     // terminal emit deletes them, we create the subs directly via the
@@ -52,7 +61,7 @@ describe('dispatch with notify[]', () => {
       notify: [{ kind: 'file', path: join(work, 'a.ndjson') }],
       parentContext: { harness: 'claude-code', sessionId: 's1' },
     })
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await waitForFile(join(work, 'a.ndjson'))
     const aOut = readFileSync(join(work, 'a.ndjson'), 'utf8').trim().split('\n')
     expect(aOut.length).toBe(1)
     const env = JSON.parse(aOut[0]!)
@@ -68,10 +77,10 @@ describe('dispatch with notify[]', () => {
       agent: 'mock',
       notify: [{ kind: 'file', path: join(work, 'a.ndjson') }],
     })
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await waitForFile(join(work, 'a.ndjson'))
     // After delivery, broker fires-and-forgets subStore.delete; an extra tick
     // lets that durable append settle so the projection no longer sees the row.
-    await new Promise<void>((r) => setImmediate(r))
+    await new Promise<void>((r) => setTimeout(r, 250))
     expect(getSubStore().all().length).toBe(0)
   })
 
