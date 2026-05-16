@@ -17,7 +17,7 @@ import { getSeqStore } from '../event-protocol/registry.js'
 import { emit } from '../event-protocol/broker.js'
 import type { NotifyTarget } from '../event-protocol/types.js'
 import { resolveDispatchModel, type ModelEffort } from '../adapters/catalog.js'
-import { buildSkillPrelude, type SkillManifestEntry } from '../harness/skills.js'
+import { applySkillPrelude, type SkillManifestEntry } from '../harness/skills.js'
 
 export interface DispatchInput {
   intent: string
@@ -168,8 +168,7 @@ export function dispatch(
 
   const subagentId = input._subagentId ?? uuidv4()
   const resolvedModel = resolveDispatchModel(input)
-  const skillPrelude = buildSkillPrelude(input.skillManifest)
-  const childIntent = skillPrelude.length > 0 ? `${skillPrelude}\n\n${input.intent}` : input.intent
+  const childIntent = applySkillPrelude(input.intent, input.skillManifest)
   // Top-level permissionMode/sandboxMode win over _adapterOptions fields.
   const adapterOpts: GetAdapterOptions = {
     ...(input._adapterOptions ?? {}),
