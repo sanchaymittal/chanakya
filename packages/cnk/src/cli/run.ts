@@ -6,6 +6,7 @@ import { ulid } from 'ulid'
 import { UdsClient } from '../transport/uds-client.js'
 import { ensureDaemonRunning } from '../runtime/daemon.js'
 import { sockPath } from '../runtime/state-paths.js'
+import { validateDispatchInput } from '../execution/dispatch-contract.js'
 import { createRequire } from 'node:module'
 
 const _require = createRequire(import.meta.url)
@@ -80,7 +81,7 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
     try { rmSync(tempDir, { recursive: true, force: true }) } catch { /* best-effort */ }
   }
 
-  const payload: Record<string, unknown> = {
+  let payload: Record<string, unknown> = {
     intent,
     agent,
     notify: [{ kind: 'file', path: notifyPath }],
@@ -97,6 +98,15 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
       writeErr(`invalid --parent-context-json: ${err instanceof Error ? err.message : String(err)}\n`)
       return 2
     }
+  }
+
+  let validatedPayload: ReturnType<typeof validateDispatchInput>
+  try {
+    validatedPayload = validateDispatchInput(payload)
+  } catch (err) {
+    cleanup()
+    writeErr(`invalid dispatch payload: ${err instanceof Error ? err.message : String(err)}\n`)
+    return 2
   }
 
   let subagentId: string | null = null
@@ -126,7 +136,7 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
   try {
     await ensureDaemonRunning({ spawnFn: opts.spawnFn, expectedVersion: expected })
     client = new UdsClient(sockPath())
-    const dispatchResult = await client.call<{ subagentId: string }>('dispatch', payload)
+    const dispatchResult = await client.call<{ subagentId: string }>('dispatch', validatedPayload)
     subagentId = dispatchResult.subagentId
     envelopeStr = await waitForTerminal(notifyPath, timeoutMs, subagentId, client)
   } catch (err) {

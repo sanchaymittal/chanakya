@@ -1,12 +1,18 @@
 import { UdsClient } from '../transport/uds-client.js'
 import { ensureDaemonRunning } from '../runtime/daemon.js'
 import { sockPath } from '../runtime/state-paths.js'
+import { validateDispatchInput } from '../execution/dispatch-contract.js'
 import { createRequire } from 'node:module'
 
 const _require = createRequire(import.meta.url)
 const pkg = _require('../../package.json') as { version: string }
 
 export interface DispatchCliOptions { expectedVersion?: string; writeOut?: (s: string) => void; spawnFn?: () => Promise<void> }
+
+function writeDispatchValidationError(err: unknown): void {
+  const msg = err instanceof Error ? err.message : String(err)
+  process.stderr.write(`invalid dispatch payload: ${msg}\n`)
+}
 
 export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = {}): Promise<number> {
   const expected = opts.expectedVersion ?? pkg.version
@@ -20,7 +26,6 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
   if (args['input-json']) {
     try { payload = JSON.parse(args['input-json']) as Record<string, unknown> }
     catch (err) { process.stderr.write(`invalid --input-json: ${err instanceof Error ? err.message : String(err)}\n`); return 1 }
-    if (!payload.intent || !payload.agent) { process.stderr.write('--input-json must contain intent + agent\n'); return 1 }
   } else {
     if (!args.intent || !args.agent) {
       process.stderr.write(
@@ -82,10 +87,18 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
     }
   }
 
+  let validatedPayload: ReturnType<typeof validateDispatchInput>
+  try {
+    validatedPayload = validateDispatchInput(payload)
+  } catch (err) {
+    writeDispatchValidationError(err)
+    return 1
+  }
+
   await ensureDaemonRunning({ spawnFn: opts.spawnFn, expectedVersion: expected })
   const client = new UdsClient(sockPath())
   try {
-    const r = await client.call<{ subagentId: string }>('dispatch', payload)
+    const r = await client.call<{ subagentId: string }>('dispatch', validatedPayload)
     writeOut(JSON.stringify(r) + '\n')
     return 0
   } finally { await client.close() }
