@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cancel } from '../../src/tools/cancel.js'
+import { cancel } from '../../src/execution/cancel.js'
 import {
   _hasTerminalEmitted,
   _markTerminalEmitted,
@@ -20,7 +20,7 @@ import {
   _terminalEmittedSizeForTests,
   _TERMINAL_EMITTED_CAP_FOR_TESTS,
   dispatch,
-} from '../../src/tools/dispatch.js'
+} from '../../src/execution/dispatch.js'
 import * as store from '../../src/subagent-store.js'
 import type { StoredEvent } from '../../src/subagent-store.js'
 import { bootStores, closeStores } from '../../src/event-protocol/registry.js'

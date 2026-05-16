@@ -1,7 +1,7 @@
 /**
  * createTransientSubs — shared helper used by two dispatch paths:
- *   - daemon/spawn-runner.ts: out-of-process (daemon sets up subs before spawning child)
- *   - tools/dispatch.ts: in-process dispatch (inline mode, tests, mock adapter)
+ *   - execution/dispatch.ts: out-of-process (daemon sets up subs before spawning child)
+ *   - execution/dispatch.ts: in-process dispatch (inline mode, tests, mock adapter)
  *
  * Creates one oneShot subscription per notify target, scoped to the given
  * subagentId's terminal event. Each `SubStore.create()` is its own durable

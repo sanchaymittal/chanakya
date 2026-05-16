@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { SUPPORTED_ADAPTERS, type AdapterName } from '../adapters/index.js'
 import { EFFORT_ORDER } from '../adapters/catalog.js'
-import { type DispatchInput } from '../tools/dispatch.js'
+import { type DispatchInput } from './dispatch.js'
 import { normalizeSkillManifest } from '../harness/skills.js'
 import { supportsNativeChildRoute } from '../adapters/catalog.js'
 
@@ -64,7 +64,7 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
   const skillManifestInput = args['skillManifest'] ?? args['skills']
   // Trust boundary — strip ALL underscore-prefixed fields. These are
   // internal flags (e.g. _subagentId, _skipSetup, _inProcess, _adapterOptions)
-  // used by trusted internal callers (spawn-runner spawning a child, tests
+  // used by trusted internal callers (daemon spawning a child, tests
   // injecting mock options). Untrusted UDS/CLI/MCP callers must not be able
   // to set them — _subagentId would let them target another subagent's
   // JSONL, _skipSetup would skip audit-trail events, _inProcess would

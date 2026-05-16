@@ -87,7 +87,7 @@ const _aborters = new Map<string, AbortController>()
 const _eventCounters = new Map<string, number>()
 const _hotEvents = new Map<string, StoredEvent[]>()
 /** C1 — track disk-file size at last cache reconcile, per subagentId. If
- * an out-of-process writer (spawn-runner child) has appended events,
+ * an out-of-process writer (worker-entrypoint child) has appended events,
  * statSync(disk).size > _cachedDiskSize.get(id) → re-read disk. */
 const _cachedDiskSize = new Map<string, number>()
 const _hotLastAccess = new Map<string, number>()
@@ -296,7 +296,7 @@ export function readEventsAfter(
   }
   const path = subagentPath(subagentId)
   let all: StoredEvent[] | undefined = cached
-  // C1 — out-of-process subagents (spawned via spawn-runner) write events
+      // C1 — out-of-process subagents (spawned via worker-entrypoint) write events
   // directly to JSONL without populating THIS process's _hotEvents cache.
   // If disk has grown beyond what we last cached for this subagent, force
   // a re-read so the daemon's tail handler returns fresh events.

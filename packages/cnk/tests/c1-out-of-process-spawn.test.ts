@@ -1,5 +1,5 @@
 /**
- * C1 — daemon dispatchHandler now spawns a detached child via spawnRunnerForDispatch
+ * C1 — daemon dispatchHandler now spawns a detached child via dispatchOutOfProcess
  * (spec §6.2). This test verifies:
  *  1. Daemon writes subagent_started before spawning (cancel-immediately race).
  *  2. Child writes terminal events to JSONL.
@@ -13,7 +13,7 @@ import path from 'node:path'
 import { execSync } from 'node:child_process'
 import { bootStores, closeStores } from '../src/event-protocol/registry.js'
 import { validateDispatchInput } from '../src/execution/dispatch-contract.js'
-import { spawnRunnerForDispatch } from '../src/daemon/spawn-runner.js'
+import { dispatchOutOfProcess } from '../src/execution/dispatch.js'
 import { getPidStore } from '../src/event-protocol/registry.js'
 
 let home: string
@@ -74,9 +74,9 @@ describe('C1 — out-of-process subagent spawn', () => {
     expect(cleaned.agent).toBe('mock')
   })
 
-  it('spawnRunnerForDispatch records pid in pid_store', async () => {
-    // spawnRunnerForDispatch is now async (awaits PidStore.record)
-    const out = await spawnRunnerForDispatch({ intent: 'pid-test', agent: 'mock' })
+  it('dispatchOutOfProcess records pid in pid_store', async () => {
+    // dispatchOutOfProcess is now async (awaits PidStore.record)
+    const out = await dispatchOutOfProcess({ intent: 'pid-test', agent: 'mock' })
     const pidStore = getPidStore()
     const rec = pidStore.get(out.subagentId)
     expect(rec).toBeDefined()
