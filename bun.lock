@@ -8,7 +8,7 @@
         "ink": "^5.0.1",
       },
     },
-    "packages/cnk": {
+    "packages/daemon": {
       "name": "@sanchaymittal/cnk",
       "version": "0.0.0",
       "bin": {
@@ -39,7 +39,7 @@
         "@openai/codex-sdk",
       ],
     },
-    "packages/cnk-statusline": {
+    "packages/daemon-statusline": {
       "name": "@sanchaymittal/cnk-statusline",
       "version": "0.0.0",
       "bin": {
@@ -51,7 +51,7 @@
         "vitest": "^4.1.0",
       },
     },
-    "packages/cnkcli": {
+    "packages/tui": {
       "name": "@sanchaymittal/cnkcli",
       "version": "0.0.0",
       "bin": {
@@ -135,13 +135,13 @@
 
     "@sanchaymittal/antigravity-cli": ["@sanchaymittal/antigravity-cli@0.1.1", "", { "dependencies": { "chalk": "^4.1.2", "commander": "^14.0.0", "figlet": "^1.11.0", "ink": "^3.2.0", "ink-text-input": "^4.0.3", "marked": "^4.3.0", "marked-terminal": "^5.2.0", "ora": "^5.4.1", "react": "^17.0.2" }, "bin": { "ag": "src/cli.js" } }, ""],
 
-    "@sanchaymittal/cnk": ["@sanchaymittal/cnk@workspace:packages/cnk"],
+    "@sanchaymittal/cnk": ["@sanchaymittal/cnk@workspace:packages/daemon"],
 
     "@sanchaymittal/cnk-notify": ["@sanchaymittal/cnk-notify@workspace:packages/notify"],
 
-    "@sanchaymittal/cnk-statusline": ["@sanchaymittal/cnk-statusline@workspace:packages/cnk-statusline"],
+    "@sanchaymittal/cnk-statusline": ["@sanchaymittal/cnk-statusline@workspace:packages/daemon-statusline"],
 
-    "@sanchaymittal/cnkcli": ["@sanchaymittal/cnkcli@workspace:packages/cnkcli"],
+    "@sanchaymittal/cnkcli": ["@sanchaymittal/cnkcli@workspace:packages/tui"],
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, ""],
 
