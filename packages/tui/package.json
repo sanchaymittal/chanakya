@@ -6,7 +6,6 @@
   "type": "module",
   "main": "./dist/cli.js",
   "types": "./dist/cli.d.ts",
-  "bin": { "cnkcli": "./dist/main.js" },
   "scripts": {
     "build": "tsc",
     "test": "bun --bun run vitest run",
@@ -20,7 +19,6 @@
     "@opentui/react": "^0.2.6",
     "@sanchaymittal/cnk-adapters": "*",
     "@sanchaymittal/cnk-client": "*",
-    "@sanchaymittal/cnk-daemon": "*",
     "@sanchaymittal/cnk-runtime": "*",
     "react": "^19.2.0"
   },

@@ -7,10 +7,10 @@ import { App } from './ui/App.js'
 import { DaemonClient } from './daemon/client.js'
 
 const _require = createRequire(import.meta.url)
-const cnkPkg = _require('@sanchaymittal/cnk-daemon/package.json') as { version: string }
+const tuiPkg = _require('../package.json') as { version: string }
 
 export async function main(): Promise<void> {
-  await ensureDaemonRunning({ expectedVersion: cnkPkg.version })
+  await ensureDaemonRunning({ expectedVersion: tuiPkg.version })
   const uds = new UdsClient(sockPath())
   const daemon = new DaemonClient(uds)
 
