@@ -1,6 +1,6 @@
 import { ulid } from 'ulid'
 import type { AgentEvent, BurnRouteType, ModelEffort, ParentContext, SkillManifestEntry } from '@sanchaymittal/cnk-adapters'
-import { buildBurnSummary } from '@sanchaymittal/cnk-harness'
+import { buildBurnSummary } from './burn.js'
 import type { CEEnvelope } from './types.js'
 
 export type { ParentContext } from '@sanchaymittal/cnk-adapters'

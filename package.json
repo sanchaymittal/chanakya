@@ -9,7 +9,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build --workspace @sanchaymittal/cnk-adapters && npm run build --workspace @sanchaymittal/cnk-runtime && npm run build --workspace @sanchaymittal/cnk-storage && npm run build --workspace @sanchaymittal/cnk-harness && npm run build --workspace @sanchaymittal/cnk-event && npm run build --workspace @sanchaymittal/cnk-client && npm run build --workspace @sanchaymittal/cnk && npm run build --workspace @sanchaymittal/cnkcli && npm run build --workspace @sanchaymittal/cnk-notify",
+    "build": "npm run build --workspace @sanchaymittal/cnk-adapters && npm run build --workspace @sanchaymittal/cnk-runtime && npm run build --workspace @sanchaymittal/cnk-storage && npm run build --workspace @sanchaymittal/cnk-event && npm run build --workspace @sanchaymittal/cnk-client && npm run build --workspace @sanchaymittal/cnk && npm run build --workspace @sanchaymittal/cnkcli && npm run build --workspace @sanchaymittal/cnk-notify",
     "test": "npm run -ws --if-present test",
     "lint": "npm run -ws --if-present lint"
   },

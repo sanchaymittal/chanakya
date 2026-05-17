@@ -22,6 +22,7 @@
     "@modelcontextprotocol/sdk": "^1.0.0",
     "@opencode-ai/sdk": "^1.14.31",
     "@sanchaymittal/antigravity-cli": "^0.1.1",
+    "@sanchaymittal/cnk-event": "*",
     "chokidar": "^4.0.3",
     "ulid": "^2.4.0",
     "uuid": "^11.0.0"
