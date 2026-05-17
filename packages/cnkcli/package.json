@@ -5,6 +5,7 @@
   "description": "cnk interactive TUI — k9s-for-cnk persistent shell",
   "type": "module",
   "main": "./dist/cli.js",
+  "types": "./dist/cli.d.ts",
   "bin": { "cnkcli": "./dist/main.js" },
   "scripts": {
     "build": "tsc",

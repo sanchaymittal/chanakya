@@ -1,17 +1,10 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ES2022",
-    "moduleResolution": "bundler",
     "outDir": "./dist",
-    "rootDir": "./src",
-    "strict": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "declaration": false,
+    "types": ["node", "react"],
+    "declaration": true,
     "sourceMap": true,
-    "resolveJsonModule": true,
-    "noEmitOnError": true,
     "jsx": "react-jsx",
     "jsxImportSource": "@opentui/react"
   },

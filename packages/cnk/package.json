@@ -5,6 +5,7 @@
   "description": "Cross-provider subagent relay — daemon + CLI + MCP shim",
   "type": "module",
   "main": "./dist/cli.js",
+  "types": "./dist/cli.d.ts",
   "bin": {
     "cnk": "./dist/cli.js"
   },

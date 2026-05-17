@@ -191,7 +191,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
     return out
   })
   const activeModel = activeAgent
-    ? activeModelByAdapter[activeAgent] ?? defaultModelForAdapter(activeAgent)
+    ? activeModelByAdapter[activeAgent] ?? defaultModelForAdapter(activeAgent) ?? null
     : null
   const [promptHistory, setPromptHistory] = useState<string[]>(readHistory)
   const [log, setLog] = useState<string[]>([])
@@ -471,7 +471,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
       writeActiveModel(adapter, model)
     },
     activeAgent: () => activeAgent,
-    activeModel: (adapter) => activeModelByAdapter[adapter] ?? defaultModelForAdapter(adapter),
+    activeModel: (adapter) => activeModelByAdapter[adapter] ?? defaultModelForAdapter(adapter) ?? null,
     dispatch: async (agent, intent) =>
       daemon.dispatch({
         agent,

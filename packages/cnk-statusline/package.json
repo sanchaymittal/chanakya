@@ -5,6 +5,7 @@
   "description": "Claude Code statusline integration for cnk live subagent activity",
   "type": "module",
   "main": "./dist/cli.js",
+  "types": "./dist/cli.d.ts",
   "bin": { "cnk-statusline": "./dist/main.js" },
   "scripts": {
     "build": "tsc",
