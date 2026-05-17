@@ -6,11 +6,11 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bootStores, closeStores, getSubStore } from '@sanchaymittal/cnk-event'
-import { dispatch, _resetTerminalEmittedForTests } from '../../../../cnk/src/execution/dispatch.js'
-import { _resetForTests as resetSubagentStore } from '../../../../cnk/src/subagent-store.js'
-import { validateDispatchInput } from '../../../../cnk/src/execution/dispatch-contract.js'
-import { validateTarget } from '../../../../cnk/src/mcp-tools/subscribe.js'
-import { makeCnkHome } from '../../../../cnk/tests/helpers/jsonl-fixture.js'
+import { dispatch, _resetTerminalEmittedForTests } from '../../../../daemon/src/execution/dispatch.js'
+import { _resetForTests as resetSubagentStore } from '../../../../daemon/src/subagent-store.js'
+import { validateDispatchInput } from '../../../../daemon/src/execution/dispatch-contract.js'
+import { validateTarget } from '../../../../daemon/src/mcp-tools/subscribe.js'
+import { makeCnkHome } from '../../../../daemon/tests/helpers/jsonl-fixture.js'
 
 let fix: Awaited<ReturnType<typeof makeCnkHome>>
 let work: string

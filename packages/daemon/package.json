@@ -1,0 +1,53 @@
+{
+  "name": "@sanchaymittal/cnk-daemon",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Cross-provider subagent relay — daemon + CLI + MCP shim",
+  "type": "module",
+  "main": "./dist/cli.js",
+  "types": "./dist/cli.d.ts",
+  "bin": {
+    "cnk": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "bun --bun run vitest run",
+    "test:watch": "bun --bun run vitest"
+  },
+  "files": [
+    "dist",
+    "schemas"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@opencode-ai/sdk": "^1.14.31",
+    "@sanchaymittal/cnk-adapters": "*",
+    "@sanchaymittal/cnk-event": "*",
+    "@sanchaymittal/cnk-runtime": "*",
+    "@sanchaymittal/cnk-storage": "*",
+    "@sanchaymittal/antigravity-cli": "^0.1.1",
+    "chokidar": "^4.0.3",
+    "ulid": "^2.4.0",
+    "uuid": "^11.0.0"
+  },
+  "devDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.2.126",
+    "@openai/codex-sdk": "^0.128.0",
+    "@types/node": "^22.0.0",
+    "@types/uuid": "^10.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^4.1.0"
+  },
+  "peerDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "*",
+    "@openai/codex-sdk": "*"
+  },
+  "peerDependenciesMeta": {
+    "@anthropic-ai/claude-agent-sdk": {
+      "optional": true
+    },
+    "@openai/codex-sdk": {
+      "optional": true
+    }
+  }
+}

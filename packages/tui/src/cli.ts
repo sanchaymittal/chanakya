@@ -1,0 +1,44 @@
+import { createCliRenderer } from '@opentui/core'
+import { createRoot } from '@opentui/react'
+import { UdsClient, ensureDaemonRunning, sockPath } from '@sanchaymittal/cnk-runtime'
+import { createRequire } from 'node:module'
+import React from 'react'
+import { App } from './ui/App.js'
+import { DaemonClient } from './daemon/client.js'
+
+const _require = createRequire(import.meta.url)
+const cnkPkg = _require('@sanchaymittal/cnk-daemon/package.json') as { version: string }
+
+export async function main(): Promise<void> {
+  await ensureDaemonRunning({ expectedVersion: cnkPkg.version })
+  const uds = new UdsClient(sockPath())
+  const daemon = new DaemonClient(uds)
+
+  const renderer = await createCliRenderer({
+    exitOnCtrlC: false,
+    useMouse: false,
+  })
+
+  // opentui owns terminal setup/teardown — alt-screen, raw mode, restore on exit.
+  // The Ink-era alt-screen-buffer manual escape writes (PR #416) are now redundant.
+  createRoot(renderer).render(React.createElement(App, { daemon }))
+
+  // Fallback signal handler: opentui's exitOnCtrlC:false defers Ctrl-C to the
+  // App component's quit wiring. Until App handles SIGINT explicitly, trigger
+  // renderer.destroy() so the lifecycle promise below still resolves and the
+  // process can exit cleanly. Idempotent — destroy() handles repeat calls.
+  const onSignal = (): void => {
+    renderer.destroy?.()
+  }
+  process.once('SIGINT', onSignal)
+  process.once('SIGTERM', onSignal)
+  process.once('SIGHUP', onSignal)
+
+  // opentui emits 'destroy' when the renderer is torn down (CliRenderEvents.DESTROY
+  // = "destroy"). App's quit handler calls renderer.destroy() which resolves this.
+  await new Promise<void>((resolve) => {
+    renderer.on('destroy', resolve)
+  })
+
+  await daemon.close()
+}

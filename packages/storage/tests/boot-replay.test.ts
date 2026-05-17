@@ -1,4 +1,4 @@
-// packages/cnk/tests/boot-replay.test.ts
+// packages/daemon/tests/boot-replay.test.ts
 // Crash-safety boot-replay scenarios per spec §11.1.
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest'
 import { appendFile, writeFile } from 'node:fs/promises'

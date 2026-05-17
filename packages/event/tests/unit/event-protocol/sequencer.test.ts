@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
-import { makeCnkHome } from '../../../../cnk/tests/helpers/jsonl-fixture.js'
-import { SeqStore } from '../../../../cnk/src/storage/seq-store-jsonl.js'
+import { makeCnkHome } from '../../../../daemon/tests/helpers/jsonl-fixture.js'
+import { SeqStore } from '../../../../daemon/src/storage/seq-store-jsonl.js'
 
 describe('SeqStore', () => {
   let fix: Awaited<ReturnType<typeof makeCnkHome>>

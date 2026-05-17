@@ -1,4 +1,4 @@
-// packages/cnk/src/daemon/singleton-lock.ts
+// packages/daemon/src/daemon/singleton-lock.ts
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 

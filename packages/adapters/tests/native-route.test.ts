@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { selectRouteType, isNativeRouteCandidate } from '../../harness/src/harness/native-route.js'
+import { selectRouteType, isNativeRouteCandidate } from '../src/native-route.js'
 
 describe('native route selection', () => {
   it('selects native for codex parent-to-child pairs under auto', () => {

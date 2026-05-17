@@ -1,5 +1,6 @@
 export * from './event-protocol/types.js'
 export * from './event-protocol/envelope.js'
+export * from './event-protocol/burn.js'
 export * from './event-protocol/hmac.js'
 export * from './event-protocol/jsonl-events.js'
 export * from './event-protocol/pubsub.js'
