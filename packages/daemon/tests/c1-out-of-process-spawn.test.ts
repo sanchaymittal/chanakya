@@ -11,10 +11,9 @@ import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { execSync } from 'node:child_process'
-import { bootStores, closeStores } from '../src/event-protocol/registry.js'
+import { bootStores, closeStores, getPidStore } from '@sanchaymittal/cnk-event'
 import { validateDispatchInput } from '../src/execution/dispatch-contract.js'
 import { dispatchOutOfProcess } from '../src/execution/dispatch.js'
-import { getPidStore } from '../src/event-protocol/registry.js'
 
 let home: string
 let prevHome: string | undefined

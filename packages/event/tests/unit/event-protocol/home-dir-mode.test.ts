@@ -5,9 +5,8 @@ import { bootStores, closeStores, getSubStore } from '@sanchaymittal/cnk-event'
 import { genSigningKey } from '@sanchaymittal/cnk-event'
 import { ulid } from 'ulid'
 import { makeCnkHome } from '../../../../daemon/tests/helpers/jsonl-fixture.js'
-import { PidStore } from '../../../../daemon/src/storage/pid-store-jsonl.js'
-import { acquireSingletonLock, releaseSingletonLock } from '../../../../daemon/src/daemon/singleton-lock.js'
-import { singletonLockDir } from '../../../../daemon/src/runtime/state-paths.js'
+import { PidStore } from '@sanchaymittal/cnk-storage'
+import { acquireSingletonLock, releaseSingletonLock, singletonLockDir } from '@sanchaymittal/cnk-runtime'
 
 let fix: Awaited<ReturnType<typeof makeCnkHome>>
 

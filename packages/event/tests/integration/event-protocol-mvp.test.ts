@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bootStores, closeStores, _resetStoresForTests } from '@sanchaymittal/cnk-event'
 import { dispatch, _resetTerminalEmittedForTests } from '../../../daemon/src/execution/dispatch.js'
-import { _resetForTests as resetSubagentStore } from '../../../daemon/src/subagent-store.js'
+import { _resetForTests as resetSubagentStore } from '@sanchaymittal/cnk-storage'
 
 let cnkHome: string
 let work: string

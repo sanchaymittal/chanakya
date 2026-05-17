@@ -1,7 +1,7 @@
 import { startDaemon } from '../daemon/index.js'
-import { sockPath, daemonLogPath } from '../runtime/state-paths.js'
+import { daemonLogPath, sockPath } from '@sanchaymittal/cnk-runtime'
 import { reAttachSubagents } from '../daemon/re-attach.js'
-import { drainAndExit, gracefulShutdown } from '../daemon/graceful-shutdown.js'
+import { drainAndExit, gracefulShutdown } from '@sanchaymittal/cnk-runtime'
 import { closeStores } from '@sanchaymittal/cnk-event'
 import fs from 'node:fs'
 
@@ -51,14 +51,14 @@ export async function runDaemonCli(argv: string[]): Promise<number> {
     return 0
   }
   if (sub === 'stop') {
-    const { readCnkdJson } = await import('../daemon/cnkd-json.js')
+    const { readCnkdJson } = await import('@sanchaymittal/cnk-runtime')
     const rec = readCnkdJson()
     if (!rec) { process.stderr.write('no daemon running\n'); return 1 }
     try { process.kill(rec.pid, 'SIGTERM') } catch { /* already dead */ }
     return 0
   }
   if (sub === 'status') {
-    const { readCnkdJson } = await import('../daemon/cnkd-json.js')
+    const { readCnkdJson } = await import('@sanchaymittal/cnk-runtime')
     const rec = readCnkdJson()
     process.stdout.write(rec ? JSON.stringify(rec) + '\n' : 'not running\n')
     return 0

@@ -4,10 +4,9 @@ describe('dispatch audit fixes', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.resetModules()
-    vi.doUnmock('../src/adapters/index.js')
-    vi.doUnmock('../src/subagent-store.js')
-    vi.doUnmock('../src/event-protocol/transient-subs.js')
-    vi.doUnmock('../src/event-protocol/registry.js')
+    vi.doUnmock('@sanchaymittal/cnk-adapters')
+    vi.doUnmock('@sanchaymittal/cnk-storage')
+    vi.doUnmock('@sanchaymittal/cnk-event')
   })
 
   it('logs both errors and avoids an unhandled rejection when the terminal append fails', async () => {
@@ -32,14 +31,16 @@ describe('dispatch audit fixes', () => {
     const registerAborter = vi.fn()
     const deregisterAborter = vi.fn()
 
-    vi.doMock('../src/subagent-store.js', () => ({
+    vi.doMock('@sanchaymittal/cnk-storage', () => ({
       appendEvent,
       registerAborter,
       deregisterAborter,
     }))
 
-    vi.doMock('../src/adapters/index.js', () => ({
+    vi.doMock('@sanchaymittal/cnk-adapters', () => ({
       SUPPORTED_ADAPTERS: ['mock'],
+      resolveDispatchModel: vi.fn(() => 'mock-model'),
+      selectRouteType: vi.fn(() => ({ routeType: 'relay' })),
       getAdapter: vi.fn(() => ({
         start: async function*() {
           throw originalError
@@ -50,13 +51,13 @@ describe('dispatch audit fixes', () => {
     // Mock transient-subs and registry so createTransientSubs resolves immediately
     // without needing bootStores(). The test verifies the error-logging path when
     // the adapter throws, not the sub-creation path.
-    vi.doMock('../src/event-protocol/transient-subs.js', () => ({
+    vi.doMock('@sanchaymittal/cnk-event', () => ({
       createTransientSubs: vi.fn().mockResolvedValue(undefined),
-    }))
-    vi.doMock('../src/event-protocol/registry.js', () => ({
       getSeqStore: vi.fn(() => ({
         nextSubjectSeq: vi.fn().mockResolvedValue(1),
       })),
+      buildTerminalEnvelope: vi.fn(() => ({ specversion: '1.0', data: {} })),
+      emit: vi.fn().mockResolvedValue(undefined),
     }))
 
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})

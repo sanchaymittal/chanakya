@@ -1,6 +1,4 @@
-import { UdsClient } from '../transport/uds-client.js'
-import { ensureDaemonRunning } from '../runtime/daemon.js'
-import { sockPath } from '../runtime/state-paths.js'
+import { ensureDaemonRunning, sockPath, UdsClient } from '@sanchaymittal/cnk-runtime'
 import { validateDispatchInput } from '../execution/dispatch-contract.js'
 import { parseSkillManifestJson } from '../harness/skills.js'
 import { createRequire } from 'node:module'

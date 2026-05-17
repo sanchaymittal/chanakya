@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bootStores, closeStores, getSubStore } from '@sanchaymittal/cnk-event'
 import { dispatch, _resetTerminalEmittedForTests } from '../../../../daemon/src/execution/dispatch.js'
-import { _resetForTests as resetSubagentStore } from '../../../../daemon/src/subagent-store.js'
+import { _resetForTests as resetSubagentStore } from '@sanchaymittal/cnk-storage'
 import { makeCnkHome } from '../../../../daemon/tests/helpers/jsonl-fixture.js'
 
 let fix: Awaited<ReturnType<typeof makeCnkHome>>

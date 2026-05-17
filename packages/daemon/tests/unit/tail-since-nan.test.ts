@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { appendEvent, _resetForTests } from '../../src/subagent-store.js'
+import { appendEvent, _resetForTests } from '@sanchaymittal/cnk-storage'
 import { tail } from '../../src/execution/tail.js'
 
 function makeUUID(n: number): string {

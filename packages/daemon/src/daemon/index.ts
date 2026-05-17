@@ -1,11 +1,13 @@
 import { createRequire } from 'node:module'
-import { startGcTick, stopGcTick } from '../event-protocol/gc.js'
-import { bootStores, closeStores } from '../event-protocol/registry.js'
-import { SUPPORTED_ADAPTERS } from '../adapters/index.js'
-import { startRpcServer, type HandlerMap } from '../transport/uds-server.js'
+import { SUPPORTED_ADAPTERS } from '@sanchaymittal/cnk-adapters'
+import { bootStores, closeStores, startGcTick, stopGcTick } from '@sanchaymittal/cnk-event'
+import {
+  sockPath as defaultSockPath,
+  startRpcServer,
+  writeCnkdJson,
+  type HandlerMap,
+} from '@sanchaymittal/cnk-runtime'
 import { HANDLERS } from './handlers.js'
-import { writeCnkdJson } from './cnkd-json.js'
-import { sockPath as defaultSockPath } from '../runtime/state-paths.js'
 
 const _require = createRequire(import.meta.url)
 const pkg = _require('../../package.json') as { version: string }

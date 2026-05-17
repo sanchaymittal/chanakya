@@ -1,5 +1,4 @@
-import { SUPPORTED_ADAPTERS } from '../adapters/index.js'
-import { EFFORT_ORDER } from '../adapters/catalog.js'
+import { EFFORT_ORDER, SUPPORTED_ADAPTERS } from '@sanchaymittal/cnk-adapters'
 
 const SKILL_MANIFEST_ITEM_SCHEMA = {
   type: 'object' as const,

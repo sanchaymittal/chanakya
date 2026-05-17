@@ -1,4 +1,4 @@
-import { readEventsAfter, type TailResult } from '../subagent-store.js'
+import { readEventsAfter, type TailResult } from '@sanchaymittal/cnk-storage'
 
 export interface TailInput {
   subagentId: string

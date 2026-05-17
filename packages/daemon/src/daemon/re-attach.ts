@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { getPidStore } from '../event-protocol/registry.js'
-import { subagentsDir } from '../runtime/state-paths.js'
-import { appendEvent, TERMINAL_TYPES } from '../subagent-store.js'
+import { getPidStore } from '@sanchaymittal/cnk-event'
+import { subagentsDir } from '@sanchaymittal/cnk-runtime'
+import { appendEvent, TERMINAL_TYPES } from '@sanchaymittal/cnk-storage'
 
 export interface ReAttachOptions {
   isAlive?: (pid: number) => boolean

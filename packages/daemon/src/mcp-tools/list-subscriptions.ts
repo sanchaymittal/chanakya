@@ -1,5 +1,4 @@
-import { getSubStore } from '../event-protocol/registry.js'
-import type { NotifyTarget } from '../event-protocol/types.js'
+import { getSubStore, type NotifyTarget } from '@sanchaymittal/cnk-event'
 
 export interface ListSubscriptionsInput {
   // future: filter on metadata; v1 ignores any input

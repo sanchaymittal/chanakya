@@ -1,9 +1,6 @@
 import { ulid } from 'ulid'
 import { isAbsolute } from 'node:path'
-import { parse } from '../event-protocol/cesql/parser.js'
-import { getSubStore } from '../event-protocol/registry.js'
-import { genSigningKey } from '../event-protocol/hmac.js'
-import type { NotifyTarget } from '../event-protocol/types.js'
+import { genSigningKey, getSubStore, parse, type NotifyTarget } from '@sanchaymittal/cnk-event'
 
 export interface SubscribeInput {
   filter: string

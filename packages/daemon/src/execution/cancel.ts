@@ -2,13 +2,13 @@ import {
   appendEvent,
   deregisterAborter,
   getAborter,
-} from '../subagent-store.js'
+} from '@sanchaymittal/cnk-storage'
 import {
   _hasTerminalEmitted,
   _markTerminalEmitted,
   _unmarkTerminalEmittedForCancelRollback,
 } from './dispatch.js'
-import { getPidStore } from '../event-protocol/registry.js'
+import { getPidStore } from '@sanchaymittal/cnk-event'
 
 export interface CancelInput {
   subagentId: string

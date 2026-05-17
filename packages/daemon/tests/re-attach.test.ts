@@ -2,9 +2,9 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { PidStore } from '../src/storage/pid-store-jsonl.js'
+import { PidStore } from '@sanchaymittal/cnk-storage'
 import { reAttachSubagents } from '../src/daemon/re-attach.js'
-import { bootStores, closeStores } from '../src/event-protocol/registry.js'
+import { bootStores, closeStores } from '@sanchaymittal/cnk-event'
 
 const home = path.join(tmpdir(), `cnk-reattach-${Date.now()}`)
 let prev: string | undefined

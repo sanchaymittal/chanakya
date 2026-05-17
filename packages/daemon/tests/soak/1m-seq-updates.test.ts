@@ -3,7 +3,7 @@
 // Run via: bun --bun run vitest run tests/soak/1m-seq-updates.test.ts
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { makeCnkHome } from '../helpers/jsonl-fixture'
-import { SeqStore } from '../../src/storage/seq-store-jsonl'
+import { SeqStore } from '@sanchaymittal/cnk-storage'
 
 describe('nightly soak — 1M seq updates (skipped in merge-gate CI)', { timeout: 600_000 }, () => {
   let fix: Awaited<ReturnType<typeof makeCnkHome>>

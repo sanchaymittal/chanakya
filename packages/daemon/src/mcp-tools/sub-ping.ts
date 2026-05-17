@@ -1,4 +1,4 @@
-import { getSubStore } from '../event-protocol/registry.js'
+import { getSubStore } from '@sanchaymittal/cnk-event'
 
 export interface SubPingInput { subId: string }
 export interface SubPingOutput { ok: boolean; lastSeenAt: string }

@@ -21,9 +21,9 @@ import {
   _TERMINAL_EMITTED_CAP_FOR_TESTS,
   dispatch,
 } from '../../src/execution/dispatch.js'
-import * as store from '../../src/subagent-store.js'
-import type { StoredEvent } from '../../src/subagent-store.js'
-import { bootStores, closeStores } from '../../src/event-protocol/registry.js'
+import * as store from '@sanchaymittal/cnk-storage'
+import type { StoredEvent } from '@sanchaymittal/cnk-storage'
+import { bootStores, closeStores } from '@sanchaymittal/cnk-event'
 import { makeNotifyForTest } from '../helpers/notify.js'
 
 let tmpHome: string

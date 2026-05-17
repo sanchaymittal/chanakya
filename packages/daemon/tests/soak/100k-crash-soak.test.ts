@@ -5,7 +5,7 @@
 // not POSIX crash safety (ungraceful kill — that requires a separate multi-process test).
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { makeCnkHome } from '../helpers/jsonl-fixture'
-import { SeqStore } from '../../src/storage/seq-store-jsonl'
+import { SeqStore } from '@sanchaymittal/cnk-storage'
 
 describe('soak — 100k seq updates × 5 graceful restarts (merge-gate)', () => {
   let fix: Awaited<ReturnType<typeof makeCnkHome>>

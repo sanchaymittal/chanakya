@@ -6,23 +6,32 @@ import {
   type AdapterName,
   type GetAdapterOptions,
   SUPPORTED_ADAPTERS,
-} from '../adapters/index.js'
+  resolveDispatchModel,
+  selectRouteType,
+  type AgentEvent,
+  type BurnRouteType,
+  type ModelEffort,
+  type RoutePreference,
+} from '@sanchaymittal/cnk-adapters'
 import {
   appendEvent,
   deregisterAborter,
   registerAborter,
   type StoredEvent,
-} from '../subagent-store.js'
+} from '@sanchaymittal/cnk-storage'
 import { spawnSubagent } from '../daemon/spawn-subagent.js'
-import { createTransientSubs } from '../event-protocol/transient-subs.js'
-import { buildTerminalEnvelope, type ParentContext, type TokenUsage } from '../event-protocol/envelope.js'
-import { getPidStore, getSeqStore } from '../event-protocol/registry.js'
-import { emit } from '../event-protocol/broker.js'
-import type { NotifyTarget } from '../event-protocol/types.js'
-import { resolveDispatchModel, type ModelEffort } from '../adapters/catalog.js'
+import {
+  buildTerminalEnvelope,
+  createTransientSubs,
+  emit,
+  getPidStore,
+  getSeqStore,
+  type NotifyTarget,
+  type ParentContext,
+  type TokenUsage,
+} from '@sanchaymittal/cnk-event'
 import { applySkillPrelude, type SkillManifestEntry } from '../harness/skills.js'
-import { selectRouteType, type RoutePreference, type BurnRouteType } from '@sanchaymittal/cnk-adapters'
-import { homeCnk } from '../runtime/state-paths.js'
+import { homeCnk } from '@sanchaymittal/cnk-runtime'
 
 export interface DispatchInput {
   intent: string
@@ -157,7 +166,7 @@ async function emitTerminalEnvelope(
   model: string,
   effort: ModelEffort | undefined,
   routeType: BurnRouteType,
-  terminalEvent: Extract<import('../adapter.js').AgentEvent, { type: 'done' | 'error' | 'agent_init_failed' }>,
+  terminalEvent: Extract<AgentEvent, { type: 'done' | 'error' | 'agent_init_failed' }>,
   tokenUsage: TokenUsage,
   startedAt: number,
   parentContext: ParentContext | undefined,

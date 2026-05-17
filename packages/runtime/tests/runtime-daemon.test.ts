@@ -31,6 +31,13 @@ describe('runtime daemon helpers', () => {
     expect(resolveCnkCliEntrypoint()).toBe('/tmp/custom-cnk-cli.js')
   })
 
+  it('resolveCnkCliEntrypoint defaults to the daemon package CLI', () => {
+    delete process.env.CNK_CLI_PATH
+    expect(path.normalize(resolveCnkCliEntrypoint())).toMatch(
+      new RegExp(`${path.sep}packages${path.sep}daemon${path.sep}dist${path.sep}cli\\.js$`),
+    )
+  })
+
   it('ensureDaemonRunning calls the injected spawnFn when it owns the singleton lock', async () => {
     let spawned = false
     await ensureDaemonRunning({

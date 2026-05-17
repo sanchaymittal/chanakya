@@ -2,9 +2,9 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bootStores, closeStores, _resetStoresForTests } from '../../src/event-protocol/registry.js'
+import { bootStores, closeStores, _resetStoresForTests } from '@sanchaymittal/cnk-event'
 import { dispatch, _resetTerminalEmittedForTests } from '../../src/execution/dispatch.js'
-import { _resetForTests as resetSubagentStore } from '../../src/subagent-store.js'
+import { _resetForTests as resetSubagentStore } from '@sanchaymittal/cnk-storage'
 
 let cnkHome: string
 let work: string

@@ -1,4 +1,4 @@
-import { PidStore } from '../storage/pid-store-jsonl.js'
+import { PidStore } from '@sanchaymittal/cnk-storage'
 
 export interface StatusCliOptions { writeOut?: (s: string) => void }
 

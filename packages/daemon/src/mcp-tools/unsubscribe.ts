@@ -1,4 +1,4 @@
-import { getSubStore } from '../event-protocol/registry.js'
+import { getSubStore } from '@sanchaymittal/cnk-event'
 
 export interface UnsubscribeInput { subId: string }
 export interface UnsubscribeOutput { ok: boolean }

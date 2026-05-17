@@ -1,8 +1,8 @@
 import chokidar from 'chokidar'
 import fs from 'node:fs'
 import path from 'node:path'
-import { subagentsDir } from '../runtime/state-paths.js'
-import { TERMINAL_TYPES } from '../subagent-store.js'
+import { subagentsDir } from '@sanchaymittal/cnk-runtime'
+import { TERMINAL_TYPES } from '@sanchaymittal/cnk-storage'
 
 export type StopFn = () => void
 

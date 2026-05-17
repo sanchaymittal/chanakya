@@ -19,20 +19,19 @@ afterEach(() => {
 
 describe('dispatchOutOfProcess setup failures', () => {
   it('writes a terminal error if transient subscription setup fails', async () => {
-    vi.doMock('../src/subagent-store.js', () => ({
+    vi.doMock('@sanchaymittal/cnk-storage', () => ({
       appendEvent: vi.fn().mockReturnValue({}),
       registerAborter: vi.fn(),
       deregisterAborter: vi.fn(),
     }))
-    vi.doMock('../src/event-protocol/transient-subs.js', () => ({
+    const emit = vi.fn().mockResolvedValue(undefined)
+    vi.doMock('@sanchaymittal/cnk-event', () => ({
+      buildTerminalEnvelope: vi.fn(() => ({ specversion: '1.0', data: {} })),
       createTransientSubs: vi.fn().mockRejectedValue(new Error('notify setup failed')),
-    }))
-    vi.doMock('../src/event-protocol/registry.js', () => ({
+      emit,
       getPidStore: vi.fn(),
       getSeqStore: vi.fn(() => ({ nextSubjectSeq: vi.fn().mockResolvedValue(2) })),
     }))
-    const emit = vi.fn().mockResolvedValue(undefined)
-    vi.doMock('../src/event-protocol/broker.js', () => ({ emit }))
     const spawnSubagent = vi.fn()
     vi.doMock('../src/daemon/spawn-subagent.js', () => ({ spawnSubagent }))
 
@@ -53,22 +52,21 @@ describe('dispatchOutOfProcess setup failures', () => {
     const kill = vi.fn(() => true)
     const unref = vi.fn()
     const spawnSubagent = vi.fn(() => ({ pid: 1234, kill, unref }))
-    vi.doMock('../src/subagent-store.js', () => ({
+    vi.doMock('@sanchaymittal/cnk-storage', () => ({
       appendEvent: vi.fn().mockReturnValue({}),
       registerAborter: vi.fn(),
       deregisterAborter: vi.fn(),
     }))
-    vi.doMock('../src/event-protocol/transient-subs.js', () => ({
+    const emit = vi.fn().mockResolvedValue(undefined)
+    vi.doMock('@sanchaymittal/cnk-event', () => ({
+      buildTerminalEnvelope: vi.fn(() => ({ specversion: '1.0', data: {} })),
       createTransientSubs: vi.fn().mockResolvedValue(undefined),
-    }))
-    vi.doMock('../src/event-protocol/registry.js', () => ({
+      emit,
       getPidStore: vi.fn(() => ({
         record: vi.fn().mockRejectedValue(new Error('pid store write failed')),
       })),
       getSeqStore: vi.fn(() => ({ nextSubjectSeq: vi.fn().mockResolvedValue(2) })),
     }))
-    const emit = vi.fn().mockResolvedValue(undefined)
-    vi.doMock('../src/event-protocol/broker.js', () => ({ emit }))
     vi.doMock('../src/daemon/spawn-subagent.js', () => ({
       spawnSubagent,
     }))

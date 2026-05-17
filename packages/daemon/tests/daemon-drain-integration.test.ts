@@ -9,8 +9,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { connect } from 'node:net'
 import { startDaemon } from '../src/daemon/index.js'
-import { ndjsonReader, ndjsonWriter } from '../src/transport/ndjson-framing.js'
-import { drainAndExit } from '../src/daemon/graceful-shutdown.js'
+import { drainAndExit, ndjsonReader, ndjsonWriter } from '@sanchaymittal/cnk-runtime'
 
 function tmpSock(): string {
   return path.join(tmpdir(), `cnk-drain-${Date.now()}-${Math.random().toString(36).slice(2)}.sock`)

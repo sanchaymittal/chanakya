@@ -1,9 +1,12 @@
 import path from 'node:path'
-import { SUPPORTED_ADAPTERS, type AdapterName } from '../adapters/index.js'
-import { EFFORT_ORDER } from '../adapters/catalog.js'
+import {
+  EFFORT_ORDER,
+  SUPPORTED_ADAPTERS,
+  supportsNativeChildRoute,
+  type AdapterName,
+} from '@sanchaymittal/cnk-adapters'
 import { type DispatchInput } from './dispatch.js'
 import { normalizeSkillManifest } from '../harness/skills.js'
-import { supportsNativeChildRoute } from '../adapters/catalog.js'
 
 const VALID_PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'bypassPermissions'] as const
 const VALID_SANDBOX_MODES = ['read-only', 'workspace-write', 'danger-full-access'] as const

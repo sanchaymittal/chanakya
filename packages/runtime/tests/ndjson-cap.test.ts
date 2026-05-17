@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { PassThrough } from 'node:stream'
-import { ndjsonReader, NdjsonParseError } from '../../../src/transport/ndjson-framing.js'
+import { ndjsonReader, NdjsonParseError } from '../src/transport/ndjson-framing.js'
 
 describe('ndjson buffer line-length cap (T2-5)', () => {
   it('yields NdjsonParseError for 5 MiB input with no newline — no hang, no OOM', async () => {

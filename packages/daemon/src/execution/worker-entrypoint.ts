@@ -7,9 +7,9 @@
  * removes its own pid row on clean exit.
  */
 import { existsSync, unlinkSync } from 'node:fs'
-import { getAborter } from '../subagent-store.js'
-import { PidStore } from '../storage/pid-store-jsonl.js'
-import { bootStores, closeStores } from '../event-protocol/registry.js'
+import { getAborter } from '@sanchaymittal/cnk-storage'
+import { bootStores, closeStores } from '@sanchaymittal/cnk-event'
+import { PidStore } from '@sanchaymittal/cnk-storage'
 import { dispatch, type DispatchInput } from './dispatch.js'
 
 async function waitForStartGate(path: string | undefined, timeoutMs = 30_000): Promise<boolean> {

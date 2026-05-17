@@ -3,9 +3,9 @@ import fs from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { startDaemon } from '../src/daemon/index.js'
-import { getSubStore } from '../src/event-protocol/registry.js'
-import { SUPPORTED_ADAPTERS } from '../src/adapters/index.js'
+import { startDaemon } from '../../daemon/src/daemon/index.js'
+import { SUPPORTED_ADAPTERS } from '@sanchaymittal/cnk-adapters'
+import { getSubStore } from '@sanchaymittal/cnk-event'
 import { readCnkdJson } from '../src/daemon/cnkd-json.js'
 
 describe('startDaemon', () => {
@@ -73,7 +73,7 @@ describe('startDaemon boot order', () => {
   it('writes cnkd.json before bootStores completes', async () => {
     const sock = path.join(home, 'cnkd.sock')
     let cnkdJsonAtBootStart: ReturnType<typeof readCnkdJson> = null
-    const registry = await import('../src/event-protocol/registry.js')
+    const registry = await import('@sanchaymittal/cnk-event')
     const realBoot = registry.bootStores
     vi.spyOn(registry, 'bootStores').mockImplementation(async () => {
       // Snapshot whether cnkd.json exists at the moment bootStores BEGINS.

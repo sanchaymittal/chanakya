@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
-import { startRpcServer } from '../src/transport/uds-server.js'
+import { startRpcServer } from '@sanchaymittal/cnk-runtime'
 import { runDispatchCli } from '../src/cli/dispatch.js'
 
 describe('cnk dispatch CLI', () => {

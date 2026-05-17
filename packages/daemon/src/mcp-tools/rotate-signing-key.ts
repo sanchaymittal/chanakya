@@ -1,5 +1,4 @@
-import { getSubStore } from '../event-protocol/registry.js'
-import { genSigningKey } from '../event-protocol/hmac.js'
+import { genSigningKey, getSubStore } from '@sanchaymittal/cnk-event'
 
 const GRACE_MS = 5 * 60_000
 

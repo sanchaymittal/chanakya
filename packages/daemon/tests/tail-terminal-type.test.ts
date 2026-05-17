@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { tailFile } from '../src/cli/tail.js'
-import { subagentsDir } from '../src/runtime/state-paths.js'
+import { subagentsDir } from '@sanchaymittal/cnk-runtime'
 
 let home: string
 let prev: string | undefined

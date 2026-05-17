@@ -33,7 +33,7 @@ test('Node atomic mkdir parity (cross-runtime semantics)', async () => {
 
 test('AppendLog file mode 0o600 round-trip under test runtime', async () => {
   const { mkdtemp, rm, stat } = await import('node:fs/promises')
-  const { AppendLog } = await import('../src/storage/jsonl-store')
+  const { AppendLog } = await import('@sanchaymittal/cnk-storage')
   const dir = await mkdtemp(join(tmpdir(), 'cnk-al-mode-'))
   try {
     const log = new AppendLog(join(dir, 'test.jsonl'))
