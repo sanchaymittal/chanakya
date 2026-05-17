@@ -65,7 +65,7 @@ export class SeqStore {
 
   private async crossRecoverFromEventLogs(): Promise<void> {
     // §8.2 — CEEnvelope is the TOP-LEVEL JSON object per
-    // `packages/cnk/src/event-protocol/types.ts` (verified pre-impl):
+    // `packages/daemon/src/event-protocol/types.ts` (verified pre-impl):
     //   { specversion: '1.0', id, source, type, subject, time, sequence: STRING, ... }
     // Written by `appendCEEvent(env)` to `~/.cnk/events/<subject>.jsonl`.
     // `env.subject` is the SUBAGENT UUID (also the filename). `env.sequence` is a STRING.

@@ -1,6 +1,6 @@
 import { ulid } from 'ulid'
 import type { AgentEvent, BurnRouteType, ModelEffort, ParentContext, SkillManifestEntry } from '@sanchaymittal/cnk-adapters'
-import { buildBurnSummary } from '@sanchaymittal/cnk-harness'
+import { buildBurnSummary } from './burn.js'
 import type { CEEnvelope } from './types.js'
 
 export type { ParentContext } from '@sanchaymittal/cnk-adapters'
@@ -68,7 +68,7 @@ export function buildTerminalEnvelope(a: BuildTerminalArgs): CEEnvelope {
   return {
     specversion: '1.0',
     id: ulid(),
-    source: `cnk://localhost/runtime/cnk/subagent/${a.subagentId}`,
+    source: `cnk://localhost/runtime/daemon/subagent/${a.subagentId}`,
     type: 'dev.cnk.subagent.terminal.v1',
     subject: a.subagentId,
     time: new Date().toISOString(),

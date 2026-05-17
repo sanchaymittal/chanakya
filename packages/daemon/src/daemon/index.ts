@@ -1,0 +1,67 @@
+import { createRequire } from 'node:module'
+import { startGcTick, stopGcTick } from '../event-protocol/gc.js'
+import { bootStores, closeStores } from '../event-protocol/registry.js'
+import { SUPPORTED_ADAPTERS } from '../adapters/index.js'
+import { startRpcServer, type HandlerMap } from '../transport/uds-server.js'
+import { HANDLERS } from './handlers.js'
+import { writeCnkdJson } from './cnkd-json.js'
+import { sockPath as defaultSockPath } from '../runtime/state-paths.js'
+
+const _require = createRequire(import.meta.url)
+const pkg = _require('../../package.json') as { version: string }
+
+export interface StartDaemonOptions {
+  inProcess?: boolean
+  socketPath?: string
+  registerPing?: boolean
+}
+
+export interface DaemonHandle {
+  close(): Promise<void>
+  inProcess: boolean
+  socketPath?: string
+  adapters: typeof SUPPORTED_ADAPTERS
+  /** Number of UDS handler invocations currently awaiting a result. Used by
+   * graceful drain on SIGTERM. Returns 0 in inProcess mode (no RPC server). */
+  inFlightCount(): number
+}
+
+export async function startDaemon(opts: StartDaemonOptions = {}): Promise<DaemonHandle> {
+  let stopRpc: (Awaited<ReturnType<typeof startRpcServer>>) | null = null
+  let socketPath: string | undefined
+
+  // Write cnkd.json BEFORE bootStores so concurrent clients see the daemon
+  // process is alive even while stores hydrate (can take 10-60s on large
+  // JSONL state — 1k+ subagent records). Client's waitForReady gates on
+  // cnkd.json AND a sock-connect probe, so it waits for sock binding before
+  // declaring ready. If bootStores throws, the process dies and isAlive(pid)
+  // returns false → client's heal-stale path cleans up cnkd.json + sock.
+  if (opts.socketPath || !opts.inProcess) {
+    socketPath = opts.socketPath ?? defaultSockPath()
+    writeCnkdJson({ pid: process.pid, version: pkg.version, sockPath: socketPath })
+  }
+
+  await bootStores()
+  startGcTick()
+
+  if (socketPath) {
+    // Each HANDLERS entry has a specific input type; HandlerMap accepts
+    // (params: any). Two-step cast (unknown → HandlerMap) widens without
+    // losing route-name keys.
+    const handlers: HandlerMap = { ...HANDLERS } as unknown as HandlerMap
+    if (opts.registerPing) handlers.ping = async (p: { msg: string }) => ({ pong: p.msg })
+    stopRpc = await startRpcServer(socketPath, handlers)
+  }
+
+  return {
+    inProcess: opts.inProcess ?? false,
+    socketPath,
+    adapters: SUPPORTED_ADAPTERS,
+    inFlightCount(): number { return stopRpc ? stopRpc.inFlightCount() : 0 },
+    async close(): Promise<void> {
+      if (stopRpc) await stopRpc()
+      stopGcTick()
+      await closeStores()
+    },
+  }
+}

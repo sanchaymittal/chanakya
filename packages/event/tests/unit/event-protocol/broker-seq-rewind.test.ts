@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { bootStores, closeStores, getSeqStore } from '../../../src/event-protocol/registry.js'
 import { emit } from '../../../src/event-protocol/broker.js'
-import { makeCnkHome } from '../../../../cnk/tests/helpers/jsonl-fixture.js'
+import { makeCnkHome } from '../../../../daemon/tests/helpers/jsonl-fixture.js'
 import type { CEEnvelope } from '../../../src/event-protocol/types.js'
 
 // Mock the jsonl-events module so appendCEEvent can be made to throw.
@@ -33,7 +33,7 @@ function envFor(subject: string, seq: number): CEEnvelope {
   return {
     specversion: '1.0',
     id: `id-${seq}`,
-    source: `cnk://localhost/runtime/cnk/subagent/${subject}`,
+    source: `cnk://localhost/runtime/daemon/subagent/${subject}`,
     type: 'dev.cnk.subagent.terminal.v1',
     subject,
     time: '2026-05-08T00:00:00.000Z',

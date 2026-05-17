@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildTerminalEnvelope } from '@sanchaymittal/cnk-event'
-import type { AgentEvent } from '../../../../cnk/src/adapter.js'
+import type { AgentEvent } from '../../../../daemon/src/adapter.js'
 
 describe('buildTerminalEnvelope', () => {
   it('builds CE 1.0 envelope for `done` event', () => {
@@ -22,7 +22,7 @@ describe('buildTerminalEnvelope', () => {
     })
     expect(env.specversion).toBe('1.0')
     expect(env.id).toMatch(/^[0-9A-Z]{26}$/)
-    expect(env.source).toBe('cnk://localhost/runtime/cnk/subagent/cf8187cc-bc4f-4b71-90b0-2bd922959b88')
+    expect(env.source).toBe('cnk://localhost/runtime/daemon/subagent/cf8187cc-bc4f-4b71-90b0-2bd922959b88')
     expect(env.type).toBe('dev.cnk.subagent.terminal.v1')
     expect(env.subject).toBe('cf8187cc-bc4f-4b71-90b0-2bd922959b88')
     expect(env.dataschema).toBe('https://schemas.cnk.dev/subagent.terminal.v1.json')

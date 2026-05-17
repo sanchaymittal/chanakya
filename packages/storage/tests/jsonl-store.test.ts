@@ -1,4 +1,4 @@
-// packages/cnk/tests/jsonl-store.test.ts
+// packages/daemon/tests/jsonl-store.test.ts
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, readFile, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'

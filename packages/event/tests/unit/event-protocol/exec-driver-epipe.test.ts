@@ -5,7 +5,7 @@ import type { CEEnvelope } from '@sanchaymittal/cnk-event'
 function env(): CEEnvelope {
   return {
     specversion: '1.0', id: 'id-epipe',
-    source: 'cnk://localhost/runtime/cnk/subagent/abc',
+    source: 'cnk://localhost/runtime/daemon/subagent/abc',
     type: 'dev.cnk.subagent.terminal.v1', subject: 'abc',
     time: '2026-05-08T00:00:00.000Z',
     datacontenttype: 'application/json',

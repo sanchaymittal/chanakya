@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "@sanchaymittal/cnk-adapters": "*",
-    "@sanchaymittal/cnk-harness": "*",
     "@sanchaymittal/cnk-storage": "*",
     "ulid": "^2.4.0"
   },

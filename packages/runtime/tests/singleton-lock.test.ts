@@ -1,4 +1,4 @@
-// packages/cnk/tests/singleton-lock.test.ts
+// packages/daemon/tests/singleton-lock.test.ts
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, writeFile, readFile, stat, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'

@@ -1,4 +1,4 @@
-// packages/cnk/src/storage/jsonl-store.ts
+// packages/daemon/src/storage/jsonl-store.ts
 import { open, readFile, rename, unlink, writeFile, type FileHandle } from 'node:fs/promises'
 import { dirname } from 'node:path'
 

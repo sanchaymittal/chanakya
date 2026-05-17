@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { bootStores, closeStores, getSubStore } from '@sanchaymittal/cnk-event'
-import { subscribe } from '../../../../cnk/src/mcp-tools/subscribe.js'
-import { unsubscribe } from '../../../../cnk/src/mcp-tools/unsubscribe.js'
-import { listSubscriptions } from '../../../../cnk/src/mcp-tools/list-subscriptions.js'
-import { subPing } from '../../../../cnk/src/mcp-tools/sub-ping.js'
-import { rotateSigningKey } from '../../../../cnk/src/mcp-tools/rotate-signing-key.js'
-import { makeCnkHome } from '../../../../cnk/tests/helpers/jsonl-fixture.js'
+import { subscribe } from '../../../../daemon/src/mcp-tools/subscribe.js'
+import { unsubscribe } from '../../../../daemon/src/mcp-tools/unsubscribe.js'
+import { listSubscriptions } from '../../../../daemon/src/mcp-tools/list-subscriptions.js'
+import { subPing } from '../../../../daemon/src/mcp-tools/sub-ping.js'
+import { rotateSigningKey } from '../../../../daemon/src/mcp-tools/rotate-signing-key.js'
+import { makeCnkHome } from '../../../../daemon/tests/helpers/jsonl-fixture.js'
 
 let fix: Awaited<ReturnType<typeof makeCnkHome>>
 

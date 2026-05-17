@@ -1,4 +1,4 @@
-// packages/cnk/tests/compaction.test.ts
+// packages/daemon/tests/compaction.test.ts
 // Compactor Phase A pointer-swap latency + Phase B atomicity tests.
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, stat, readFile } from 'node:fs/promises'

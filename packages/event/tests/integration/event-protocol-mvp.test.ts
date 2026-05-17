@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync, chmodSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bootStores, closeStores, _resetStoresForTests } from '@sanchaymittal/cnk-event'
-import { dispatch, _resetTerminalEmittedForTests } from '../../../cnk/src/execution/dispatch.js'
-import { _resetForTests as resetSubagentStore } from '../../../cnk/src/subagent-store.js'
+import { dispatch, _resetTerminalEmittedForTests } from '../../../daemon/src/execution/dispatch.js'
+import { _resetForTests as resetSubagentStore } from '../../../daemon/src/subagent-store.js'
 
 let cnkHome: string
 let work: string

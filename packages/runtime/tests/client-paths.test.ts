@@ -1,4 +1,4 @@
-// packages/cnk/tests/client-paths.test.ts (REWRITE)
+// packages/daemon/tests/client-paths.test.ts (REWRITE)
 import { describe, test, expect } from 'vitest'
 import {
   homeCnk, singletonLockDir,

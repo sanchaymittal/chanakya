@@ -35,7 +35,7 @@ describe('event-protocol types', () => {
     const env: CEEnvelope = {
       specversion: '1.0',
       id: '01HXY3K6T9V8R5MQDR9ZB6S7QF',
-      source: 'cnk://localhost/runtime/cnk/subagent/abc',
+      source: 'cnk://localhost/runtime/daemon/subagent/abc',
       type: 'dev.cnk.subagent.terminal.v1',
       subject: 'abc',
       time: '2026-05-08T00:00:00.000Z',
