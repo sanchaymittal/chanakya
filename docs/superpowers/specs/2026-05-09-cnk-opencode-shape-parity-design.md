@@ -4,10 +4,10 @@
 **Status:** Draft (final design — pre-implementation)
 **Branch (proposed):** `fix/cnk-opencode-shape-parity`
 **Spec file (this doc):** `docs/superpowers/specs/2026-05-09-cnk-opencode-shape-parity-design.md`
-**Companion fixture:** `packages/cnk/tests/fixtures/oc-wire-spike-2026-05-09.jsonl`
-**Spike script (kept for re-runs):** `packages/cnk/scripts/oc-wire-spike.mjs`
-**Adapter under change:** `packages/cnk/src/adapters/opencode.ts` (444 LOC)
-**Adapter ground truth:** `packages/cnk/src/adapters/claude.ts` (canonical token + event shape)
+**Companion fixture:** `packages/daemon/tests/fixtures/oc-wire-spike-2026-05-09.jsonl`
+**Spike script (kept for re-runs):** `packages/daemon/scripts/oc-wire-spike.mjs`
+**Adapter under change:** `packages/daemon/src/adapters/opencode.ts` (444 LOC)
+**Adapter ground truth:** `packages/daemon/src/adapters/claude.ts` (canonical token + event shape)
 
 ## 1. Problem
 
@@ -32,7 +32,7 @@ The wire spike below shows the SDK already emits everything we need — current 
 
 ## 2. Wire reality (tier-2 spike capture, 2026-05-09)
 
-Spike: `packages/cnk/scripts/oc-wire-spike.mjs` ran with `CNK_LIVE_OPENCODE_MODEL=opencode/minimax-m2.5-free`, captured 86 SSE events to `packages/cnk/tests/fixtures/oc-wire-spike-2026-05-09.jsonl`. Salient confirmations:
+Spike: `packages/daemon/scripts/oc-wire-spike.mjs` ran with `CNK_LIVE_OPENCODE_MODEL=opencode/minimax-m2.5-free`, captured 86 SSE events to `packages/daemon/tests/fixtures/oc-wire-spike-2026-05-09.jsonl`. Salient confirmations:
 
 **1. Wire denormalises `sessionID` onto every event's `properties` root.**
 The SDK type def (`@opencode-ai/sdk@1.14.31` `dist/gen/types.gen.d.ts`) declares `EventMessagePartUpdated.properties = { part, delta? }` with no top-level `sessionID`, but spike line 3 shows:
@@ -164,7 +164,7 @@ const DEFAULT_SUPPORTED_MODELS = [
 The completed `message.part.updated` already carries the full text we need for `done.summary`. Streaming `delta` chunks would improve tail-UX but require state-machine work to dedupe against the eventual completion event. Defer to a follow-up. Document in spec §7 (out-of-scope) and add a one-line `// TODO: surface delta as `message` events for streaming UX (see §7)` in the default switch case.
 
 ### D9 — Test rebaseline
-Existing `packages/cnk/tests/opencode-translate.test.ts` validates fixtures that don't match real wire (`properties.message.tokens`). Rewrite test fixtures to use captured spike payloads. Steps:
+Existing `packages/daemon/tests/opencode-translate.test.ts` validates fixtures that don't match real wire (`properties.message.tokens`). Rewrite test fixtures to use captured spike payloads. Steps:
 - Move spike output to `tests/fixtures/oc-wire-spike-2026-05-09.jsonl` (DONE).
 - Rewrite affected test cases (`'message.updated with token stats → usage'`, `'message.updated without tokens → dropped'`, plus new tests for `info.role==='user'` (non-assistant, no usage) and `session.idle` triggering session-level usage emit) to use real-shape payloads.
 - Add fixture-loader helper: read JSONL line N, return event.
@@ -178,7 +178,7 @@ Existing `packages/cnk/tests/opencode-translate.test.ts` validates fixtures that
 LOC delta on test file: ~+120 / -40 (net +80).
 
 ### D10 — Live test additional assertions
-`packages/cnk/tests/live-opencode.test.ts` currently asserts `agent_init_ok` + file-write only. Add post-fix:
+`packages/daemon/tests/live-opencode.test.ts` currently asserts `agent_init_ok` + file-write only. Add post-fix:
 
 ```ts
 const usage = events.find(e => e.event.type === 'usage' && e.event.sessionLevel)
@@ -199,11 +199,11 @@ This is the single most important regression-defence — without it, the next pa
 
 | File | Change | Approx LOC delta |
 |---|---|---|
-| `packages/cnk/src/adapters/opencode.ts` | translate path fix + final-info caching + done.summary harvest + typed errors + DEFAULT_MODEL bump | +120 / -25 |
-| `packages/cnk/tests/opencode-translate.test.ts` | fixture-driven rewrite + new test cases | +120 / -40 |
-| `packages/cnk/tests/live-opencode.test.ts` | terminal usage + done.summary assertions | +20 / -3 |
-| `packages/cnk/tests/fixtures/oc-wire-spike-2026-05-09.jsonl` | NEW — captured wire fixture | +86 lines (data) |
-| `packages/cnk/scripts/oc-wire-spike.mjs` | NEW — re-runnable spike script (kept for future re-baselines) | +60 |
+| `packages/daemon/src/adapters/opencode.ts` | translate path fix + final-info caching + done.summary harvest + typed errors + DEFAULT_MODEL bump | +120 / -25 |
+| `packages/daemon/tests/opencode-translate.test.ts` | fixture-driven rewrite + new test cases | +120 / -40 |
+| `packages/daemon/tests/live-opencode.test.ts` | terminal usage + done.summary assertions | +20 / -3 |
+| `packages/daemon/tests/fixtures/oc-wire-spike-2026-05-09.jsonl` | NEW — captured wire fixture | +86 lines (data) |
+| `packages/daemon/scripts/oc-wire-spike.mjs` | NEW — re-runnable spike script (kept for future re-baselines) | +60 |
 
 **Total adapter delta:** ~+95 net on `opencode.ts` (444 → ~540 LOC). Within advisor's 80–120 LOC estimate.
 
@@ -211,11 +211,11 @@ This is the single most important regression-defence — without it, the next pa
 
 1. **Unit (vitest):**
    - `opencode-translate.test.ts` — all rewritten cases pass against fixture.
-   - `vitest run packages/cnk/tests/opencode-translate.test.ts` green.
+   - `vitest run packages/daemon/tests/opencode-translate.test.ts` green.
 2. **Integration (vitest, no network):**
    - Construct fake SSE iterator from fixture lines, drive adapter via direct `translateEvent` calls + scope-state sim. Assert end-state: 1 `agent_init_ok`, ≥1 `tool_call`/`tool_result` pairs, exactly 1 `usage` (sessionLevel), 1 `done` with non-empty summary.
 3. **Tier-2 live (manual, gated):**
-   - `CNK_LIVE_SMOKE=1 npx vitest run packages/cnk/tests/live-opencode.test.ts` — green with the new assertions on at least the free model (`opencode/minimax-m2.5-free`).
+   - `CNK_LIVE_SMOKE=1 npx vitest run packages/daemon/tests/live-opencode.test.ts` — green with the new assertions on at least the free model (`opencode/minimax-m2.5-free`).
    - One paid-zen run for cost-non-zero coverage if user requests (out of mandatory plan; cost ~<$0.01).
 4. **Build / typecheck:**
    - `npm run -w @sanchaymittal/cnk build` clean, no `any`-typed escapes around the new typed-error switch.
@@ -242,7 +242,7 @@ This is the single most important regression-defence — without it, the next pa
 - **Dynamic model catalog** — keep curated `DEFAULT_SUPPORTED_MODELS`.
 - **Permission gate changes** — `permissionGates()` already correct (memory `reference_opencode_sdk_headless_permission_gates`).
 - **AbortController/server lifecycle** — already solid (PR #372 history + current adapter L88-100, L277-290).
-- **Cross-adapter telemetry schema changes** — `AgentEvent.usage` shape is already defined at `packages/cnk/src/adapter.ts:21-50` and accepts every field this spec maps; no schema delta needed.
+- **Cross-adapter telemetry schema changes** — `AgentEvent.usage` shape is already defined at `packages/daemon/src/adapter.ts:21-50` and accepts every field this spec maps; no schema delta needed.
 
 ## 8. Success criteria
 
@@ -256,7 +256,7 @@ This is the single most important regression-defence — without it, the next pa
 
 ## 9. Implementation cadence (post-approval)
 
-Follow PR #391 / PR #394 inline-fix pattern. One PR, one branch (`fix/cnk-opencode-shape-parity`). Subagent-driven dispatch for ≥80 LOC + multi-file work (memory `reference_subagent_driven_inline_threshold_2026_05_08`). Brief constraints: scope to `packages/cnk/src/adapters/opencode.ts` + `packages/cnk/tests/opencode-translate.test.ts` + `packages/cnk/tests/live-opencode.test.ts` + `packages/cnk/tests/fixtures/`. No edits to other adapters, daemon, or root configs.
+Follow PR #391 / PR #394 inline-fix pattern. One PR, one branch (`fix/cnk-opencode-shape-parity`). Subagent-driven dispatch for ≥80 LOC + multi-file work (memory `reference_subagent_driven_inline_threshold_2026_05_08`). Brief constraints: scope to `packages/daemon/src/adapters/opencode.ts` + `packages/daemon/tests/opencode-translate.test.ts` + `packages/daemon/tests/live-opencode.test.ts` + `packages/daemon/tests/fixtures/`. No edits to other adapters, daemon, or root configs.
 
 Sequence:
 1. TDD red — add new test cases against fixture; confirm fail.

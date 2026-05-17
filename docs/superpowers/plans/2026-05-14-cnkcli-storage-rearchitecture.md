@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Eliminate `better-sqlite3` + `proper-lockfile` from `packages/cnk`; replace SQLite control plane with 4 per-concern append-only JSONL logs + snapshots; unify daemon + cnkcli on Bun runtime; kill PR #424 `CNK_NODE_PATH` workaround.
+**Goal:** Eliminate `better-sqlite3` + `proper-lockfile` from `packages/daemon`; replace SQLite control plane with 4 per-concern append-only JSONL logs + snapshots; unify daemon + cnkcli on Bun runtime; kill PR #424 `CNK_NODE_PATH` workaround.
 
 **Architecture:** Daemon-only writer for 4 control-plane logs (`subs.jsonl` + `pids.jsonl` + `sub-seqs.jsonl` + `subject-seqs.jsonl`) with in-memory projection rebuilt on boot via snapshot+tail replay. Atomic-mkdir singleton lock (`cnkd.lock.d/`) replaces `proper-lockfile`. Compaction split into Phase A pointer-swap (μs under mutex) + Phase B background I/O (<200ms). Hot-path tier auto-truncates corrupted records + cross-recovers subject-seqs from `events/*.jsonl` durable-first invariant. Per-RPC durability contract enforces fsync-before-ACK for state-of-record mutations and batched-200ms for hot-path emits.
 
@@ -17,59 +17,59 @@
 ## File structure (created or modified)
 
 ### NEW source files
-- `packages/cnk/src/event-protocol/jsonl-store.ts` — `AppendLog` + `Snapshot` primitives (generic, reusable)
-- `packages/cnk/src/event-protocol/sub-store-jsonl.ts` — subscription registry (JSONL-backed) with tombstone-reuse-forbidden invariant
-- `packages/cnk/src/event-protocol/seq-store-jsonl.ts` — `sub-seqs` + `subject-seqs` stores with cross-recovery from event JSONL
-- `packages/cnk/src/daemon/pid-store-jsonl.ts` — PID registry (JSONL-backed)
-- `packages/cnk/src/daemon/singleton-lock.ts` — atomic-mkdir singleton-daemon lock with legacy-file-collision handling
-- `packages/cnk/tests/helpers/jsonl-fixture.ts` — fixture helpers replacing `openDb()`/`closeDb()` in rewritten tests
+- `packages/daemon/src/event-protocol/jsonl-store.ts` — `AppendLog` + `Snapshot` primitives (generic, reusable)
+- `packages/daemon/src/event-protocol/sub-store-jsonl.ts` — subscription registry (JSONL-backed) with tombstone-reuse-forbidden invariant
+- `packages/daemon/src/event-protocol/seq-store-jsonl.ts` — `sub-seqs` + `subject-seqs` stores with cross-recovery from event JSONL
+- `packages/daemon/src/daemon/pid-store-jsonl.ts` — PID registry (JSONL-backed)
+- `packages/daemon/src/daemon/singleton-lock.ts` — atomic-mkdir singleton-daemon lock with legacy-file-collision handling
+- `packages/daemon/tests/helpers/jsonl-fixture.ts` — fixture helpers replacing `openDb()`/`closeDb()` in rewritten tests
 
 ### NEW test files
-- `packages/cnk/tests/jsonl-store.test.ts`
-- `packages/cnk/tests/singleton-lock.test.ts`
-- `packages/cnk/tests/boot-replay.test.ts`
-- `packages/cnk/tests/compaction.test.ts`
-- `packages/cnk/tests/cross-recovery.test.ts`
-- `packages/cnk/tests/bun-parity.test.ts`
-- `packages/cnk/tests/soak/100k-crash-soak.test.ts`
-- `packages/cnk/tests/soak/1m-seq-updates.test.ts` (nightly, NOT merge-gate)
+- `packages/daemon/tests/jsonl-store.test.ts`
+- `packages/daemon/tests/singleton-lock.test.ts`
+- `packages/daemon/tests/boot-replay.test.ts`
+- `packages/daemon/tests/compaction.test.ts`
+- `packages/daemon/tests/cross-recovery.test.ts`
+- `packages/daemon/tests/bun-parity.test.ts`
+- `packages/daemon/tests/soak/100k-crash-soak.test.ts`
+- `packages/daemon/tests/soak/1m-seq-updates.test.ts` (nightly, NOT merge-gate)
 
 ### DELETED
-- `packages/cnk/src/event-protocol/sqlite.ts`
-- `packages/cnk/tests/unit/event-protocol/sqlite.test.ts`
+- `packages/daemon/src/event-protocol/sqlite.ts`
+- `packages/daemon/tests/unit/event-protocol/sqlite.test.ts`
 
 ### REWRITTEN
-- `packages/cnk/src/event-protocol/sub-store.ts` → thin re-export from `sub-store-jsonl.ts`
-- `packages/cnk/src/event-protocol/sequencer.ts` → thin re-export from `seq-store-jsonl.ts`
-- `packages/cnk/src/daemon/pid-store.ts` → thin re-export from `pid-store-jsonl.ts`
-- `packages/cnk/src/event-protocol/broker.ts` — drop SQLite seq calls, use seq-store + AppendLog
-- `packages/cnk/src/event-protocol/transient-subs.ts` — drop SQLite transaction, use appendBatchAndSync
-- `packages/cnk/src/event-protocol/registry.ts` — boot replay all 4 concerns + cross-recovery
-- `packages/cnk/src/event-protocol/gc.ts` — batched delete via appendBatchAndSync
-- `packages/cnk/src/daemon/spawn-runner.ts` — IPC notify daemon instead of direct DB write
-- `packages/cnk/src/cli/status.ts` — read `~/.cnk/pids.snap.json` directly
-- `packages/cnk/src/cli/run-subagent.ts` — IPC notify daemon on exit
-- `packages/cnk/src/daemon/re-attach.ts` — load pids snapshot (drop ad-hoc CREATE TABLE)
-- `packages/cnk/src/client/spawn.ts` — drop proper-lockfile, use singleton-lock, drop `CNK_NODE_PATH`
-- `packages/cnk/src/client/paths.ts` — drop `dbPath` + `lockPath`; add snapshot/log helpers + `singletonLockDir`
-- `packages/cnk-statusline/src/pids.ts` — drop `better-sqlite3`, read snapshot
-- `packages/cnkcli/src/cli.ts` — drop `CNK_NODE_PATH` workaround, restore `process.execPath`
-- `packages/cnkcli/src/render/pids.ts` — drop `bun:sqlite`, read snapshot
-- `packages/cnk/package.json` — drop `better-sqlite3` + `proper-lockfile`; switch test runner to `bun --bun run vitest`; shebang to `#!/usr/bin/env bun`
+- `packages/daemon/src/event-protocol/sub-store.ts` → thin re-export from `sub-store-jsonl.ts`
+- `packages/daemon/src/event-protocol/sequencer.ts` → thin re-export from `seq-store-jsonl.ts`
+- `packages/daemon/src/daemon/pid-store.ts` → thin re-export from `pid-store-jsonl.ts`
+- `packages/daemon/src/event-protocol/broker.ts` — drop SQLite seq calls, use seq-store + AppendLog
+- `packages/daemon/src/event-protocol/transient-subs.ts` — drop SQLite transaction, use appendBatchAndSync
+- `packages/daemon/src/event-protocol/registry.ts` — boot replay all 4 concerns + cross-recovery
+- `packages/daemon/src/event-protocol/gc.ts` — batched delete via appendBatchAndSync
+- `packages/daemon/src/daemon/spawn-runner.ts` — IPC notify daemon instead of direct DB write
+- `packages/daemon/src/cli/status.ts` — read `~/.cnk/pids.snap.json` directly
+- `packages/daemon/src/cli/run-subagent.ts` — IPC notify daemon on exit
+- `packages/daemon/src/daemon/re-attach.ts` — load pids snapshot (drop ad-hoc CREATE TABLE)
+- `packages/daemon/src/client/spawn.ts` — drop proper-lockfile, use singleton-lock, drop `CNK_NODE_PATH`
+- `packages/daemon/src/client/paths.ts` — drop `dbPath` + `lockPath`; add snapshot/log helpers + `singletonLockDir`
+- `packages/daemon-statusline/src/pids.ts` — drop `better-sqlite3`, read snapshot
+- `packages/tui/src/cli.ts` — drop `CNK_NODE_PATH` workaround, restore `process.execPath`
+- `packages/tui/src/render/pids.ts` — drop `bun:sqlite`, read snapshot
+- `packages/daemon/package.json` — drop `better-sqlite3` + `proper-lockfile`; switch test runner to `bun --bun run vitest`; shebang to `#!/usr/bin/env bun`
 
 ### REWRITTEN tests (17)
-- `packages/cnk/tests/pid-store.test.ts`
-- `packages/cnk/tests/unit/event-protocol/{sequencer,subscribe,dispatch-notify,broker,broker-seq-rewind,sub-store,gc-transient-ttl,dispatch-validate-notify,registry,gc,subscribe-tool}.test.ts`
-- `packages/cnk/tests/unit/event-protocol/sqlite-dir-mode.test.ts` → repurpose as `home-dir-mode.test.ts`
-- `packages/cnk/tests/integration/{phase-b-e2e,event-protocol-mvp}.test.ts`
-- `packages/cnk/tests/unit/daemon/pid-store-singleton.test.ts`
-- `packages/cnk/tests/client-paths.test.ts`
-- `packages/cnk-statusline/tests/pids.test.ts`
-- `packages/cnkcli/tests/hooks/useSubagents.test.ts`
+- `packages/daemon/tests/pid-store.test.ts`
+- `packages/daemon/tests/unit/event-protocol/{sequencer,subscribe,dispatch-notify,broker,broker-seq-rewind,sub-store,gc-transient-ttl,dispatch-validate-notify,registry,gc,subscribe-tool}.test.ts`
+- `packages/daemon/tests/unit/event-protocol/sqlite-dir-mode.test.ts` → repurpose as `home-dir-mode.test.ts`
+- `packages/daemon/tests/integration/{phase-b-e2e,event-protocol-mvp}.test.ts`
+- `packages/daemon/tests/unit/daemon/pid-store-singleton.test.ts`
+- `packages/daemon/tests/client-paths.test.ts`
+- `packages/daemon-statusline/tests/pids.test.ts`
+- `packages/tui/tests/hooks/useSubagents.test.ts`
 
 ### MODIFIED docs
-- `packages/cnk/README.md`
-- `packages/cnk/AGENTS.md`
+- `packages/daemon/README.md`
+- `packages/daemon/AGENTS.md`
 - `docs/AUTONOMOUS-EXECUTION-STATE-2026-05-14.md` (phase updates)
 
 ---
@@ -77,15 +77,15 @@
 ## Task 1 — AppendLog + Snapshot primitives (TDD)
 
 **Files:**
-- Create: `packages/cnk/src/event-protocol/jsonl-store.ts`
-- Test: `packages/cnk/tests/jsonl-store.test.ts`
+- Create: `packages/daemon/src/event-protocol/jsonl-store.ts`
+- Test: `packages/daemon/tests/jsonl-store.test.ts`
 
 Implements spec §6.3 (`appendNoSync` / `appendAndSync` / `appendBatchAndSync` / `syncIfDirty` + dirty-queue cap) and §4.5 (snapshot format).
 
 - [ ] **Step 1: Write failing tests for AppendLog**
 
 ```typescript
-// packages/cnk/tests/jsonl-store.test.ts
+// packages/daemon/tests/jsonl-store.test.ts
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -193,7 +193,7 @@ describe('Snapshot', () => {
 - [ ] **Step 2: Run tests, verify all fail with "AppendLog/Snapshot not defined"**
 
 ```bash
-cd packages/cnk && bun --bun run vitest run tests/jsonl-store.test.ts
+cd packages/daemon && bun --bun run vitest run tests/jsonl-store.test.ts
 ```
 
 Expected: ENOENT or import error.
@@ -201,7 +201,7 @@ Expected: ENOENT or import error.
 - [ ] **Step 3: Implement AppendLog + Snapshot**
 
 ```typescript
-// packages/cnk/src/event-protocol/jsonl-store.ts
+// packages/daemon/src/event-protocol/jsonl-store.ts
 import { open, type FileHandle } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
@@ -308,7 +308,7 @@ Expected: PASS (all 11 tests).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnk/src/event-protocol/jsonl-store.ts packages/cnk/tests/jsonl-store.test.ts
+git add packages/daemon/src/event-protocol/jsonl-store.ts packages/daemon/tests/jsonl-store.test.ts
 git commit -m "feat(cnk): AppendLog + Snapshot primitives for JSONL store"
 ```
 
@@ -317,15 +317,15 @@ git commit -m "feat(cnk): AppendLog + Snapshot primitives for JSONL store"
 ## Task 2 — Singleton-lock primitive (TDD, legacy-file-collision aware)
 
 **Files:**
-- Create: `packages/cnk/src/daemon/singleton-lock.ts`
-- Test: `packages/cnk/tests/singleton-lock.test.ts`
+- Create: `packages/daemon/src/daemon/singleton-lock.ts`
+- Test: `packages/daemon/tests/singleton-lock.test.ts`
 
 Implements spec §5.3 (atomic-mkdir lock) + §10.2 P1 legacy-`cnkd.lock`-file unlink.
 
 - [ ] **Step 1: Write failing tests**
 
 ```typescript
-// packages/cnk/tests/singleton-lock.test.ts
+// packages/daemon/tests/singleton-lock.test.ts
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, rm, writeFile, readFile, stat, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -406,7 +406,7 @@ describe('singletonLock', () => {
 - [ ] **Step 2: Run tests, verify fail**
 
 ```bash
-cd packages/cnk && bun --bun run vitest run tests/singleton-lock.test.ts
+cd packages/daemon && bun --bun run vitest run tests/singleton-lock.test.ts
 ```
 
 Expected: import error.
@@ -414,7 +414,7 @@ Expected: import error.
 - [ ] **Step 3: Implement singleton-lock**
 
 ```typescript
-// packages/cnk/src/daemon/singleton-lock.ts
+// packages/daemon/src/daemon/singleton-lock.ts
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -462,7 +462,7 @@ Expected: PASS (8 tests).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnk/src/daemon/singleton-lock.ts packages/cnk/tests/singleton-lock.test.ts
+git add packages/daemon/src/daemon/singleton-lock.ts packages/daemon/tests/singleton-lock.test.ts
 git commit -m "feat(cnk): atomic-mkdir singleton-daemon lock (replaces proper-lockfile)"
 ```
 
@@ -471,15 +471,15 @@ git commit -m "feat(cnk): atomic-mkdir singleton-daemon lock (replaces proper-lo
 ## Task 3 — paths.ts helpers (TDD)
 
 **Files:**
-- Modify: `packages/cnk/src/client/paths.ts`
-- Modify: `packages/cnk/tests/client-paths.test.ts`
+- Modify: `packages/daemon/src/client/paths.ts`
+- Modify: `packages/daemon/tests/client-paths.test.ts`
 
 Drop `dbPath` + `lockPath`; add snapshot/log helpers + `singletonLockDir`.
 
 - [ ] **Step 1: Update tests to expect new helpers**
 
 ```typescript
-// packages/cnk/tests/client-paths.test.ts (REWRITE)
+// packages/daemon/tests/client-paths.test.ts (REWRITE)
 import { describe, test, expect } from 'vitest'
 import {
   homeCnk, singletonLockDir,
@@ -523,7 +523,7 @@ describe('paths', () => {
 - [ ] **Step 3: Rewrite paths.ts**
 
 ```typescript
-// packages/cnk/src/client/paths.ts
+// packages/daemon/src/client/paths.ts
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -549,7 +549,7 @@ export const subjectSeqsSnapPath = (): string => join(homeCnk(), 'subject-seqs.s
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnk/src/client/paths.ts packages/cnk/tests/client-paths.test.ts
+git add packages/daemon/src/client/paths.ts packages/daemon/tests/client-paths.test.ts
 git commit -m "refactor(cnk): drop dbPath/lockPath; add JSONL+snapshot path helpers"
 ```
 
@@ -558,17 +558,17 @@ git commit -m "refactor(cnk): drop dbPath/lockPath; add JSONL+snapshot path help
 ## Task 4 — sub-store-jsonl (TDD)
 
 **Files:**
-- Create: `packages/cnk/src/event-protocol/sub-store-jsonl.ts`
-- Modify: `packages/cnk/src/event-protocol/sub-store.ts` (thin re-export)
-- Rewrite: `packages/cnk/tests/unit/event-protocol/sub-store.test.ts`
-- Create: `packages/cnk/tests/helpers/jsonl-fixture.ts`
+- Create: `packages/daemon/src/event-protocol/sub-store-jsonl.ts`
+- Modify: `packages/daemon/src/event-protocol/sub-store.ts` (thin re-export)
+- Rewrite: `packages/daemon/tests/unit/event-protocol/sub-store.test.ts`
+- Create: `packages/daemon/tests/helpers/jsonl-fixture.ts`
 
 Implements §4.1 subscription record + tombstone-vs-reuse forbidden invariant + base64 BLOB serialization.
 
 - [ ] **Step 1: Write helper + failing tests**
 
 ```typescript
-// packages/cnk/tests/helpers/jsonl-fixture.ts
+// packages/daemon/tests/helpers/jsonl-fixture.ts
 import { mkdtemp, rm, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -584,7 +584,7 @@ export async function makeCnkHome(): Promise<{ home: string; cleanup: () => Prom
 ```
 
 ```typescript
-// packages/cnk/tests/unit/event-protocol/sub-store.test.ts (REWRITE)
+// packages/daemon/tests/unit/event-protocol/sub-store.test.ts (REWRITE)
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { makeCnkHome } from '../../helpers/jsonl-fixture'
 import { SubStore } from '../../../src/event-protocol/sub-store-jsonl'
@@ -656,7 +656,7 @@ describe('SubStore', () => {
 - [ ] **Step 3: Implement SubStore**
 
 ```typescript
-// packages/cnk/src/event-protocol/sub-store-jsonl.ts
+// packages/daemon/src/event-protocol/sub-store-jsonl.ts
 import { readFile, stat } from 'node:fs/promises'
 import { AppendLog, Snapshot } from './jsonl-store'
 import { subsLogPath, subsSnapPath } from '../client/paths'
@@ -805,7 +805,7 @@ export class SubStore {
 - [ ] **Step 4: Update old re-export shim**
 
 ```typescript
-// packages/cnk/src/event-protocol/sub-store.ts (now just re-exports)
+// packages/daemon/src/event-protocol/sub-store.ts (now just re-exports)
 export { SubStore } from './sub-store-jsonl'
 export type { SubscriptionState } from './sub-store-jsonl'
 ```
@@ -819,7 +819,7 @@ bun --bun run vitest run tests/unit/event-protocol/sub-store.test.ts
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnk/src/event-protocol/sub-store-jsonl.ts packages/cnk/src/event-protocol/sub-store.ts packages/cnk/tests/helpers/jsonl-fixture.ts packages/cnk/tests/unit/event-protocol/sub-store.test.ts
+git add packages/daemon/src/event-protocol/sub-store-jsonl.ts packages/daemon/src/event-protocol/sub-store.ts packages/daemon/tests/helpers/jsonl-fixture.ts packages/daemon/tests/unit/event-protocol/sub-store.test.ts
 git commit -m "feat(cnk): JSONL-backed SubStore + tombstone-reuse-forbidden invariant"
 ```
 
@@ -828,17 +828,17 @@ git commit -m "feat(cnk): JSONL-backed SubStore + tombstone-reuse-forbidden inva
 ## Task 5 — seq-store-jsonl + cross-recovery (TDD)
 
 **Files:**
-- Create: `packages/cnk/src/event-protocol/seq-store-jsonl.ts`
-- Modify: `packages/cnk/src/event-protocol/sequencer.ts` (thin re-export)
-- Rewrite: `packages/cnk/tests/unit/event-protocol/sequencer.test.ts`
-- Create: `packages/cnk/tests/cross-recovery.test.ts`
+- Create: `packages/daemon/src/event-protocol/seq-store-jsonl.ts`
+- Modify: `packages/daemon/src/event-protocol/sequencer.ts` (thin re-export)
+- Rewrite: `packages/daemon/tests/unit/event-protocol/sequencer.test.ts`
+- Create: `packages/daemon/tests/cross-recovery.test.ts`
 
 Implements §4.3 + §4.4 + §6.4 batched hot-path + §8.2 cross-recovery.
 
 - [ ] **Step 1: Tests covering subject-seq monotonicity + sub-seq + cross-recovery**
 
 ```typescript
-// packages/cnk/tests/unit/event-protocol/sequencer.test.ts (REWRITE)
+// packages/daemon/tests/unit/event-protocol/sequencer.test.ts (REWRITE)
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { makeCnkHome } from '../../helpers/jsonl-fixture'
 import { SeqStore } from '../../../src/event-protocol/seq-store-jsonl'
@@ -875,7 +875,7 @@ describe('SeqStore', () => {
 ```
 
 ```typescript
-// packages/cnk/tests/cross-recovery.test.ts (NEW)
+// packages/daemon/tests/cross-recovery.test.ts (NEW)
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { writeFile, appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -922,7 +922,7 @@ describe('cross-recovery from events/*.jsonl', () => {
 - [ ] **Step 3: Implement SeqStore**
 
 ```typescript
-// packages/cnk/src/event-protocol/seq-store-jsonl.ts
+// packages/daemon/src/event-protocol/seq-store-jsonl.ts
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { AppendLog, Snapshot } from './jsonl-store'
@@ -977,7 +977,7 @@ export class SeqStore {
 
   private async crossRecoverFromEventLogs(): Promise<void> {
     // §8.2 — CEEnvelope is the TOP-LEVEL JSON object per
-    // `packages/cnk/src/event-protocol/types.ts` (verified pre-impl):
+    // `packages/daemon/src/event-protocol/types.ts` (verified pre-impl):
     //   { specversion: '1.0', id, source, type, subject, time, sequence: STRING, ... }
     // Written by `appendCEEvent(env)` to `~/.cnk/events/<subject>.jsonl`.
     // `env.subject` is the SUBAGENT UUID (also the filename). `env.sequence` is a STRING.
@@ -1026,7 +1026,7 @@ export class SeqStore {
 - [ ] **Step 4: Re-export shim**
 
 ```typescript
-// packages/cnk/src/event-protocol/sequencer.ts
+// packages/daemon/src/event-protocol/sequencer.ts
 export { SeqStore } from './seq-store-jsonl'
 ```
 
@@ -1039,7 +1039,7 @@ bun --bun run vitest run tests/unit/event-protocol/sequencer.test.ts tests/cross
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnk/src/event-protocol/seq-store-jsonl.ts packages/cnk/src/event-protocol/sequencer.ts packages/cnk/tests/unit/event-protocol/sequencer.test.ts packages/cnk/tests/cross-recovery.test.ts
+git add packages/daemon/src/event-protocol/seq-store-jsonl.ts packages/daemon/src/event-protocol/sequencer.ts packages/daemon/tests/unit/event-protocol/sequencer.test.ts packages/daemon/tests/cross-recovery.test.ts
 git commit -m "feat(cnk): JSONL SeqStore + §8.2 cross-recovery from event JSONL"
 ```
 
@@ -1048,17 +1048,17 @@ git commit -m "feat(cnk): JSONL SeqStore + §8.2 cross-recovery from event JSONL
 ## Task 6 — pid-store-jsonl (TDD)
 
 **Files:**
-- Create: `packages/cnk/src/daemon/pid-store-jsonl.ts`
-- Modify: `packages/cnk/src/daemon/pid-store.ts` (re-export)
-- Rewrite: `packages/cnk/tests/pid-store.test.ts`
-- Rewrite: `packages/cnk/tests/unit/daemon/pid-store-singleton.test.ts`
+- Create: `packages/daemon/src/daemon/pid-store-jsonl.ts`
+- Modify: `packages/daemon/src/daemon/pid-store.ts` (re-export)
+- Rewrite: `packages/daemon/tests/pid-store.test.ts`
+- Rewrite: `packages/daemon/tests/unit/daemon/pid-store-singleton.test.ts`
 
 Implements §4.2 PID registry.
 
 - [ ] **Step 1: Tests**
 
 ```typescript
-// packages/cnk/tests/pid-store.test.ts (REWRITE)
+// packages/daemon/tests/pid-store.test.ts (REWRITE)
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { makeCnkHome } from './helpers/jsonl-fixture'
 import { PidStore } from '../src/daemon/pid-store-jsonl'
@@ -1090,7 +1090,7 @@ describe('PidStore', () => {
 - [ ] **Step 2: Implement**
 
 ```typescript
-// packages/cnk/src/daemon/pid-store-jsonl.ts
+// packages/daemon/src/daemon/pid-store-jsonl.ts
 import { readFile } from 'node:fs/promises'
 import { AppendLog, Snapshot } from '../event-protocol/jsonl-store'
 import { pidsLogPath, pidsSnapPath } from '../client/paths'
@@ -1136,7 +1136,7 @@ export class PidStore {
 ```
 
 ```typescript
-// packages/cnk/src/daemon/pid-store.ts
+// packages/daemon/src/daemon/pid-store.ts
 export { PidStore } from './pid-store-jsonl'
 export type { PidRecord } from './pid-store-jsonl'
 ```
@@ -1146,7 +1146,7 @@ export type { PidRecord } from './pid-store-jsonl'
 - [ ] **Step 4: Commit**
 
 ```bash
-git add packages/cnk/src/daemon/pid-store-jsonl.ts packages/cnk/src/daemon/pid-store.ts packages/cnk/tests/pid-store.test.ts
+git add packages/daemon/src/daemon/pid-store-jsonl.ts packages/daemon/src/daemon/pid-store.ts packages/daemon/tests/pid-store.test.ts
 git commit -m "feat(cnk): JSONL-backed PidStore"
 ```
 
@@ -1155,25 +1155,25 @@ git commit -m "feat(cnk): JSONL-backed PidStore"
 ## Task 7 — Wire broker.ts + transient-subs.ts + registry.ts + gc.ts to new stores
 
 **Files:**
-- Modify: `packages/cnk/src/event-protocol/broker.ts`
-- Modify: `packages/cnk/src/event-protocol/transient-subs.ts`
-- Modify: `packages/cnk/src/event-protocol/registry.ts`
-- Modify: `packages/cnk/src/event-protocol/gc.ts`
-- Rewrite: `packages/cnk/tests/unit/event-protocol/broker.test.ts`
-- Rewrite: `packages/cnk/tests/unit/event-protocol/broker-seq-rewind.test.ts`
-- Rewrite: `packages/cnk/tests/unit/event-protocol/transient-subs.test.ts`
-- Rewrite: `packages/cnk/tests/unit/event-protocol/registry.test.ts`
-- Rewrite: `packages/cnk/tests/unit/event-protocol/gc.test.ts`
-- Rewrite: `packages/cnk/tests/unit/event-protocol/gc-transient-ttl.test.ts`
-- Rewrite: `packages/cnk/tests/unit/event-protocol/subscribe.test.ts`
-- Rewrite: `packages/cnk/tests/unit/event-protocol/subscribe-tool.test.ts`
-- Rewrite: `packages/cnk/tests/unit/event-protocol/dispatch-notify.test.ts`
-- Rewrite: `packages/cnk/tests/unit/event-protocol/dispatch-validate-notify.test.ts`
+- Modify: `packages/daemon/src/event-protocol/broker.ts`
+- Modify: `packages/daemon/src/event-protocol/transient-subs.ts`
+- Modify: `packages/daemon/src/event-protocol/registry.ts`
+- Modify: `packages/daemon/src/event-protocol/gc.ts`
+- Rewrite: `packages/daemon/tests/unit/event-protocol/broker.test.ts`
+- Rewrite: `packages/daemon/tests/unit/event-protocol/broker-seq-rewind.test.ts`
+- Rewrite: `packages/daemon/tests/unit/event-protocol/transient-subs.test.ts`
+- Rewrite: `packages/daemon/tests/unit/event-protocol/registry.test.ts`
+- Rewrite: `packages/daemon/tests/unit/event-protocol/gc.test.ts`
+- Rewrite: `packages/daemon/tests/unit/event-protocol/gc-transient-ttl.test.ts`
+- Rewrite: `packages/daemon/tests/unit/event-protocol/subscribe.test.ts`
+- Rewrite: `packages/daemon/tests/unit/event-protocol/subscribe-tool.test.ts`
+- Rewrite: `packages/daemon/tests/unit/event-protocol/dispatch-notify.test.ts`
+- Rewrite: `packages/daemon/tests/unit/event-protocol/dispatch-validate-notify.test.ts`
 
 - [ ] **Step 1: Inventory current SQLite imports and replace with new stores**
 
 ```bash
-grep -rn "from './sqlite'\|better-sqlite3\|openDb\|closeDb" packages/cnk/src/event-protocol/
+grep -rn "from './sqlite'\|better-sqlite3\|openDb\|closeDb" packages/daemon/src/event-protocol/
 ```
 
 - [ ] **Step 2: Update each module:**
@@ -1221,13 +1221,13 @@ In `gc.ts`: replace per-sub `deleteSub` loop with `subStore.deleteBatch(expiredI
 - [ ] **Step 4: All event-protocol tests pass**
 
 ```bash
-cd packages/cnk && bun --bun run vitest run tests/unit/event-protocol/
+cd packages/daemon && bun --bun run vitest run tests/unit/event-protocol/
 ```
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnk/src/event-protocol/ packages/cnk/tests/unit/event-protocol/
+git add packages/daemon/src/event-protocol/ packages/daemon/tests/unit/event-protocol/
 git commit -m "refactor(cnk): wire broker/transient/registry/gc to JSONL stores"
 ```
 
@@ -1236,12 +1236,12 @@ git commit -m "refactor(cnk): wire broker/transient/registry/gc to JSONL stores"
 ## Task 8 — Update spawn.ts (drop proper-lockfile + CNK_NODE_PATH)
 
 **Files:**
-- Modify: `packages/cnk/src/client/spawn.ts`
+- Modify: `packages/daemon/src/client/spawn.ts`
 
 - [ ] **Step 1: Replace `lockfile.lock()` with `acquireSingletonLock()`**
 
 ```typescript
-// packages/cnk/src/client/spawn.ts (excerpt)
+// packages/daemon/src/client/spawn.ts (excerpt)
 import { acquireSingletonLock, releaseSingletonLock, firstBootHousekeeping } from '../daemon/singleton-lock'
 import { singletonLockDir, homeCnk } from './paths'
 
@@ -1258,13 +1258,13 @@ if (!r.acquired) { /* daemon already running w/ pid r.ownerPid */ }
 - [ ] **Step 4: Run cnk full test suite**
 
 ```bash
-cd packages/cnk && bun --bun run vitest run
+cd packages/daemon && bun --bun run vitest run
 ```
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnk/src/client/spawn.ts packages/cnk/tests/
+git add packages/daemon/src/client/spawn.ts packages/daemon/tests/
 git commit -m "refactor(cnk): spawn.ts drops proper-lockfile + CNK_NODE_PATH workaround"
 ```
 
@@ -1273,10 +1273,10 @@ git commit -m "refactor(cnk): spawn.ts drops proper-lockfile + CNK_NODE_PATH wor
 ## Task 9 — Update cli/status.ts + cli/run-subagent.ts + daemon/re-attach.ts + daemon/spawn-runner.ts
 
 **Files:**
-- Modify: `packages/cnk/src/cli/status.ts`
-- Modify: `packages/cnk/src/cli/run-subagent.ts`
-- Modify: `packages/cnk/src/daemon/re-attach.ts`
-- Modify: `packages/cnk/src/daemon/spawn-runner.ts`
+- Modify: `packages/daemon/src/cli/status.ts`
+- Modify: `packages/daemon/src/cli/run-subagent.ts`
+- Modify: `packages/daemon/src/daemon/re-attach.ts`
+- Modify: `packages/daemon/src/daemon/spawn-runner.ts`
 
 - [ ] **Step 1: cli/status.ts — read `pids.snap.json` directly (or load PidStore in read-only mode)**
 
@@ -1299,7 +1299,7 @@ Uses existing UDS client. Daemon's pids-remove RPC appends to pids.jsonl.
 - [ ] **Step 5: Tests pass; commit**
 
 ```bash
-git add packages/cnk/src/cli/ packages/cnk/src/daemon/re-attach.ts packages/cnk/src/daemon/spawn-runner.ts
+git add packages/daemon/src/cli/ packages/daemon/src/daemon/re-attach.ts packages/daemon/src/daemon/spawn-runner.ts
 git commit -m "refactor(cnk): wire status/run-subagent/re-attach/spawn-runner to PidStore"
 ```
 
@@ -1308,9 +1308,9 @@ git commit -m "refactor(cnk): wire status/run-subagent/re-attach/spawn-runner to
 ## Task 10 — Update cnk-statusline (drop better-sqlite3)
 
 **Files:**
-- Modify: `packages/cnk-statusline/src/pids.ts`
-- Rewrite: `packages/cnk-statusline/tests/pids.test.ts`
-- Modify: `packages/cnk-statusline/package.json`
+- Modify: `packages/daemon-statusline/src/pids.ts`
+- Rewrite: `packages/daemon-statusline/tests/pids.test.ts`
+- Modify: `packages/daemon-statusline/package.json`
 
 - [ ] **Step 1: Replace `better-sqlite3` import with snapshot reader**
 
@@ -1329,7 +1329,7 @@ export async function getPids(): Promise<Array<{ subagent_id: string; pid: numbe
 - [ ] **Step 3: Tests + commit**
 
 ```bash
-git add packages/cnk-statusline/
+git add packages/daemon-statusline/
 git commit -m "refactor(cnk-statusline): drop better-sqlite3, read pids.snap.json"
 ```
 
@@ -1338,11 +1338,11 @@ git commit -m "refactor(cnk-statusline): drop better-sqlite3, read pids.snap.jso
 ## Task 11 — Update cnkcli (drop bun:sqlite + CNK_NODE_PATH workaround + restore execPath)
 
 **Files:**
-- Modify: `packages/cnkcli/src/cli.ts`
-- Modify: `packages/cnkcli/src/render/pids.ts`
-- Rewrite: `packages/cnkcli/tests/hooks/useSubagents.test.ts`
+- Modify: `packages/tui/src/cli.ts`
+- Modify: `packages/tui/src/render/pids.ts`
+- Rewrite: `packages/tui/tests/hooks/useSubagents.test.ts`
 
-- [ ] **Step 1: `packages/cnkcli/src/cli.ts:15-30` — drop CNK_NODE_PATH workaround**
+- [ ] **Step 1: `packages/tui/src/cli.ts:15-30` — drop CNK_NODE_PATH workaround**
 
 ```typescript
 // before:
@@ -1352,21 +1352,21 @@ const nodePath = process.env.CNK_NODE_PATH ?? 'node'
 const daemonRuntime = process.execPath
 ```
 
-- [ ] **Step 2: `packages/cnkcli/src/render/pids.ts` — drop `bun:sqlite`, read snapshot**
+- [ ] **Step 2: `packages/tui/src/render/pids.ts` — drop `bun:sqlite`, read snapshot**
 
 - [ ] **Step 3: Test + commit**
 
 ```bash
-git add packages/cnkcli/
+git add packages/tui/
 git commit -m "refactor(cnkcli): drop bun:sqlite + restore process.execPath (CNK_NODE_PATH retired)"
 ```
 
 ---
 
-## Task 12 — packages/cnk/package.json + Bun runtime switch
+## Task 12 — packages/daemon/package.json + Bun runtime switch
 
 **Files:**
-- Modify: `packages/cnk/package.json`
+- Modify: `packages/daemon/package.json`
 
 - [ ] **Step 1: Drop deps**
 
@@ -1387,7 +1387,7 @@ If `cnk/dist/main.js` exists or there's a `cnk` bin entry: ensure shebang is `#!
 - [ ] **Step 4: Tests pass under Bun**
 
 ```bash
-cd packages/cnk && bun install && bun --bun run vitest run
+cd packages/daemon && bun install && bun --bun run vitest run
 ```
 
 Expected: 0 SQLite-related failures (88 baseline → 0).
@@ -1395,7 +1395,7 @@ Expected: 0 SQLite-related failures (88 baseline → 0).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnk/package.json bun.lock
+git add packages/daemon/package.json bun.lock
 git commit -m "build(cnk): drop better-sqlite3 + proper-lockfile; bun --bun test runner"
 ```
 
@@ -1404,17 +1404,17 @@ git commit -m "build(cnk): drop better-sqlite3 + proper-lockfile; bun --bun test
 ## Task 13 — Rewrite remaining tests + integration
 
 **Files:**
-- Rewrite: `packages/cnk/tests/unit/event-protocol/sqlite-dir-mode.test.ts` → `home-dir-mode.test.ts` (0o700 on ~/.cnk, 0o600 on logs)
-- Delete: `packages/cnk/tests/unit/event-protocol/sqlite.test.ts`
-- Rewrite: `packages/cnk/tests/integration/phase-b-e2e.test.ts`
-- Rewrite: `packages/cnk/tests/integration/event-protocol-mvp.test.ts`
+- Rewrite: `packages/daemon/tests/unit/event-protocol/sqlite-dir-mode.test.ts` → `home-dir-mode.test.ts` (0o700 on ~/.cnk, 0o600 on logs)
+- Delete: `packages/daemon/tests/unit/event-protocol/sqlite.test.ts`
+- Rewrite: `packages/daemon/tests/integration/phase-b-e2e.test.ts`
+- Rewrite: `packages/daemon/tests/integration/event-protocol-mvp.test.ts`
 
 - [ ] **Step 1: Migrate fixture setup to `makeCnkHome()`. Replace `openDb()`/`closeDb()` with `bootStores()`/`closeStores()`.**
 
 - [ ] **Step 2: Tests pass + commit**
 
 ```bash
-git add packages/cnk/tests/
+git add packages/daemon/tests/
 git commit -m "test(cnk): rewrite integration + dir-mode tests for JSONL store"
 ```
 
@@ -1423,16 +1423,16 @@ git commit -m "test(cnk): rewrite integration + dir-mode tests for JSONL store"
 ## Task 14 — Boot-replay + compaction + bun-parity test suites
 
 **Files:**
-- Create: `packages/cnk/tests/boot-replay.test.ts`
-- Create: `packages/cnk/tests/compaction.test.ts`
-- Create: `packages/cnk/tests/bun-parity.test.ts`
+- Create: `packages/daemon/tests/boot-replay.test.ts`
+- Create: `packages/daemon/tests/compaction.test.ts`
+- Create: `packages/daemon/tests/bun-parity.test.ts`
 
 Implements §11.1 crash scenarios + §11.2 perf bars + §11.3 Bun parity smokes.
 
 - [ ] **Step 1: boot-replay tests (6 crash scenarios + perf bar)**
 
 ```typescript
-// packages/cnk/tests/boot-replay.test.ts (sketch)
+// packages/daemon/tests/boot-replay.test.ts (sketch)
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { appendFile, writeFile } from 'node:fs/promises'
 import { makeCnkHome } from './helpers/jsonl-fixture'
@@ -1476,7 +1476,7 @@ describe('boot replay', () => {
 - [ ] **Step 3: bun-parity tests**
 
 ```typescript
-// packages/cnk/tests/bun-parity.test.ts
+// packages/daemon/tests/bun-parity.test.ts
 import { test, expect } from 'vitest'
 import { execSync } from 'node:child_process'
 
@@ -1496,7 +1496,7 @@ test('Bun fs.watch macOS coalesce smoke', { timeout: 8000 }, async () => {
 - [ ] **Step 4: Tests pass + commit**
 
 ```bash
-git add packages/cnk/tests/boot-replay.test.ts packages/cnk/tests/compaction.test.ts packages/cnk/tests/bun-parity.test.ts
+git add packages/daemon/tests/boot-replay.test.ts packages/daemon/tests/compaction.test.ts packages/daemon/tests/bun-parity.test.ts
 git commit -m "test(cnk): boot-replay (6 crash scenarios) + compaction + Bun parity smokes"
 ```
 
@@ -1505,11 +1505,11 @@ git commit -m "test(cnk): boot-replay (6 crash scenarios) + compaction + Bun par
 ## Task 15 — Compaction implementation (Phase A + Phase B per §7.2)
 
 **Files:**
-- Modify: `packages/cnk/src/event-protocol/jsonl-store.ts` (add `Compactor`)
-- Modify: `packages/cnk/src/event-protocol/sub-store-jsonl.ts` (trigger compaction)
-- Modify: `packages/cnk/src/event-protocol/seq-store-jsonl.ts` (trigger compaction)
-- Modify: `packages/cnk/src/daemon/pid-store-jsonl.ts` (trigger compaction)
-- Update: `packages/cnk/tests/compaction.test.ts`
+- Modify: `packages/daemon/src/event-protocol/jsonl-store.ts` (add `Compactor`)
+- Modify: `packages/daemon/src/event-protocol/sub-store-jsonl.ts` (trigger compaction)
+- Modify: `packages/daemon/src/event-protocol/seq-store-jsonl.ts` (trigger compaction)
+- Modify: `packages/daemon/src/daemon/pid-store-jsonl.ts` (trigger compaction)
+- Update: `packages/daemon/tests/compaction.test.ts`
 
 - [ ] **Step 1: Add `Compactor` class to jsonl-store.ts**
 
@@ -1545,7 +1545,7 @@ export class Compactor<T> {
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnk/src/event-protocol/jsonl-store.ts packages/cnk/src/event-protocol/sub-store-jsonl.ts packages/cnk/src/event-protocol/seq-store-jsonl.ts packages/cnk/src/daemon/pid-store-jsonl.ts packages/cnk/tests/compaction.test.ts
+git add packages/daemon/src/event-protocol/jsonl-store.ts packages/daemon/src/event-protocol/sub-store-jsonl.ts packages/daemon/src/event-protocol/seq-store-jsonl.ts packages/daemon/src/daemon/pid-store-jsonl.ts packages/daemon/tests/compaction.test.ts
 git commit -m "feat(cnk): split-critical-section compaction (Phase A swap + Phase B I/O)"
 ```
 
@@ -1554,8 +1554,8 @@ git commit -m "feat(cnk): split-critical-section compaction (Phase A swap + Phas
 ## Task 16 — Soak test (merge-gate) + nightly soak
 
 **Files:**
-- Create: `packages/cnk/tests/soak/100k-crash-soak.test.ts`
-- Create: `packages/cnk/tests/soak/1m-seq-updates.test.ts`
+- Create: `packages/daemon/tests/soak/100k-crash-soak.test.ts`
+- Create: `packages/daemon/tests/soak/1m-seq-updates.test.ts`
 
 §11.4 — merge-gate 100k × 5 random crashes; nightly 1M × random crash/restart.
 
@@ -1601,7 +1601,7 @@ describe('soak: 100k seq updates × 5 random crashes', { timeout: 180_000 }, () 
 - [ ] **Step 3: Tests pass + commit**
 
 ```bash
-git add packages/cnk/tests/soak/
+git add packages/daemon/tests/soak/
 git commit -m "test(cnk): 100k×5-crash soak (merge-gate) + 1M nightly soak"
 ```
 
@@ -1610,7 +1610,7 @@ git commit -m "test(cnk): 100k×5-crash soak (merge-gate) + 1M nightly soak"
 ## Task 17 — Operational contracts: `cnk daemon stop` cleanup
 
 **Files:**
-- Modify: daemon shutdown handler (location varies — likely `packages/cnk/src/daemon/server.ts` or `index.ts`)
+- Modify: daemon shutdown handler (location varies — likely `packages/daemon/src/daemon/server.ts` or `index.ts`)
 
 Implements §16 cleanup contract.
 
@@ -1639,7 +1639,7 @@ process.on('SIGINT', gracefulShutdown)
 - [ ] **Step 3: Commit**
 
 ```bash
-git add packages/cnk/src/daemon/
+git add packages/daemon/src/daemon/
 git commit -m "feat(cnk): §16 graceful-shutdown cleanup contract"
 ```
 
@@ -1648,8 +1648,8 @@ git commit -m "feat(cnk): §16 graceful-shutdown cleanup contract"
 ## Task 18 — Update README + AGENTS + state doc
 
 **Files:**
-- Modify: `packages/cnk/README.md`
-- Modify: `packages/cnk/AGENTS.md`
+- Modify: `packages/daemon/README.md`
+- Modify: `packages/daemon/AGENTS.md`
 - Modify: `docs/AUTONOMOUS-EXECUTION-STATE-2026-05-14.md` (update phase 3 evidence)
 
 - [ ] **Step 1: Update storage section in README** — describe 4-JSONL layout + snapshot + singleton lock. Remove SQLite mentions.
@@ -1661,7 +1661,7 @@ git commit -m "feat(cnk): §16 graceful-shutdown cleanup contract"
 - [ ] **Step 4: Commit**
 
 ```bash
-git add packages/cnk/README.md packages/cnk/AGENTS.md docs/AUTONOMOUS-EXECUTION-STATE-2026-05-14.md
+git add packages/daemon/README.md packages/daemon/AGENTS.md docs/AUTONOMOUS-EXECUTION-STATE-2026-05-14.md
 git commit -m "docs(cnk): update README/AGENTS for JSONL storage + Bun unify"
 ```
 
@@ -1672,7 +1672,7 @@ git commit -m "docs(cnk): update README/AGENTS for JSONL storage + Bun unify"
 - [ ] **Step 1: Full suite under Bun**
 
 ```bash
-cd packages/cnk && bun install && bun --bun run vitest run
+cd packages/daemon && bun install && bun --bun run vitest run
 cd ../cnk-statusline && bun --bun run vitest run
 cd ../cnkcli && bun --bun run vitest run
 ```

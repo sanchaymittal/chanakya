@@ -15,39 +15,39 @@
 ## File Structure
 
 **Create:**
-- `packages/cnkcli/src/render/history.ts` — `listHistorySubagents` + `HistoryRow` type
-- `packages/cnkcli/src/hooks/useHistory.ts` — React hook (fs.watch + 5s tick)
-- `packages/cnkcli/src/ui/ActiveHistoryPanel.tsx` — combined panel component
-- `packages/cnkcli/tests/render/history.test.ts`
-- `packages/cnkcli/tests/hooks/useHistory.test.ts`
-- `packages/cnkcli/tests/ui/ActiveHistoryPanel.test.tsx`
+- `packages/tui/src/render/history.ts` — `listHistorySubagents` + `HistoryRow` type
+- `packages/tui/src/hooks/useHistory.ts` — React hook (fs.watch + 5s tick)
+- `packages/tui/src/ui/ActiveHistoryPanel.tsx` — combined panel component
+- `packages/tui/tests/render/history.test.ts`
+- `packages/tui/tests/hooks/useHistory.test.ts`
+- `packages/tui/tests/ui/ActiveHistoryPanel.test.tsx`
 
 **Modify:**
-- `packages/cnkcli/src/ui/App.tsx` — switch `selectedIdx` → `selectedId`, wire useHistory, Ctrl-N/P bounds
-- `packages/cnkcli/src/ui/ChatView.tsx` — accept active+history+selectedId props, compose `<ActiveHistoryPanel/>` below LiveTail, bump VIEWPORT_HEIGHT
-- `packages/cnkcli/src/ui/Statusline.tsx` — optional `· N history` segment when width permits
-- `packages/cnkcli/tests/ui/App.test.tsx` — selection-by-id stability test
-- `packages/cnkcli/tests/ui/ChatView.test.tsx` — verify panel renders below LiveTail
-- `packages/cnkcli/tests/ui/Statusline.test.tsx` — verify history segment renders/drops
-- `packages/cnkcli/README.md` — Chat-mode panels documented
-- `packages/cnkcli/CHANGELOG.md` — Unreleased entry
+- `packages/tui/src/ui/App.tsx` — switch `selectedIdx` → `selectedId`, wire useHistory, Ctrl-N/P bounds
+- `packages/tui/src/ui/ChatView.tsx` — accept active+history+selectedId props, compose `<ActiveHistoryPanel/>` below LiveTail, bump VIEWPORT_HEIGHT
+- `packages/tui/src/ui/Statusline.tsx` — optional `· N history` segment when width permits
+- `packages/tui/tests/ui/App.test.tsx` — selection-by-id stability test
+- `packages/tui/tests/ui/ChatView.test.tsx` — verify panel renders below LiveTail
+- `packages/tui/tests/ui/Statusline.test.tsx` — verify history segment renders/drops
+- `packages/tui/README.md` — Chat-mode panels documented
+- `packages/tui/CHANGELOG.md` — Unreleased entry
 
 ---
 
 ## Task 1: `HistoryRow` type definition
 
 **Files:**
-- Modify: `packages/cnkcli/src/render/types.ts`
+- Modify: `packages/tui/src/render/types.ts`
 
 - [ ] **Step 1: Read current types**
 
 ```bash
-cat /Users/sanchaymittal/github/chanakya/packages/cnkcli/src/render/types.ts
+cat /Users/sanchaymittal/github/chanakya/packages/tui/src/render/types.ts
 ```
 
 - [ ] **Step 2: Append `HistoryRow` interface**
 
-Add to the bottom of `packages/cnkcli/src/render/types.ts`:
+Add to the bottom of `packages/tui/src/render/types.ts`:
 
 ```ts
 export type HistoryPhase = 'done' | 'error' | 'cancelled' | 'running' | 'unknown'
@@ -65,7 +65,7 @@ export interface HistoryRow {
 - [ ] **Step 3: Verify compiles**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 npm run build 2>&1 | tail -5
 ```
 
@@ -74,7 +74,7 @@ Expected: tsc clean exit.
 - [ ] **Step 4: Commit**
 
 ```bash
-git add packages/cnkcli/src/render/types.ts
+git add packages/tui/src/render/types.ts
 git commit -m "feat(cnkcli): add HistoryRow + HistoryPhase types
 
 Used by listHistorySubagents (next commit) for the new
@@ -86,12 +86,12 @@ Chat-mode ACTIVE+HISTORY panel."
 ## Task 2: `listHistorySubagents` pure module
 
 **Files:**
-- Create: `packages/cnkcli/src/render/history.ts`
-- Create: `packages/cnkcli/tests/render/history.test.ts`
+- Create: `packages/tui/src/render/history.ts`
+- Create: `packages/tui/tests/render/history.test.ts`
 
 - [ ] **Step 1: Write failing test**
 
-Create `packages/cnkcli/tests/render/history.test.ts`:
+Create `packages/tui/tests/render/history.test.ts`:
 
 ```ts
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -194,7 +194,7 @@ describe('listHistorySubagents', () => {
 - [ ] **Step 2: Run test → expect FAIL (module not found)**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/render/history.test.ts 2>&1 | tail -10
 ```
 
@@ -215,7 +215,7 @@ export function derivePhaseFromEvents(events: AgentEvent[]): HistoryPhase {
     if (e.type === 'done') return 'done'
     if (e.type === 'error') {
       // cnk adapters emit cancellation as {type:'error', message:'cancelled'}.
-      // Verified against packages/cnk/src/adapters/{codex,opencode,antigravity}.ts.
+      // Verified against packages/daemon/src/adapters/{codex,opencode,antigravity}.ts.
       if (e.message === 'cancelled') return 'cancelled'
       return 'error'
     }
@@ -274,7 +274,7 @@ bun --bun run vitest run tests/render/history.test.ts 2>&1 | tail -15
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/render/history.ts packages/cnkcli/tests/render/history.test.ts
+git add packages/tui/src/render/history.ts packages/tui/tests/render/history.test.ts
 git commit -m "feat(cnkcli): listHistorySubagents pure module
 
 Reads ~/.cnk/subagents/*.jsonl, filters to finished entries,
@@ -290,12 +290,12 @@ Used by useHistory hook (next) for the Chat-mode HISTORY panel."
 ## Task 3: `useHistory` hook
 
 **Files:**
-- Create: `packages/cnkcli/src/hooks/useHistory.ts`
-- Create: `packages/cnkcli/tests/hooks/useHistory.test.ts`
+- Create: `packages/tui/src/hooks/useHistory.ts`
+- Create: `packages/tui/tests/hooks/useHistory.test.ts`
 
 - [ ] **Step 1: Write failing test**
 
-Create `packages/cnkcli/tests/hooks/useHistory.test.ts`:
+Create `packages/tui/tests/hooks/useHistory.test.ts`:
 
 ```ts
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -371,7 +371,7 @@ bun --bun run vitest run tests/hooks/useHistory.test.ts 2>&1 | tail -10
 
 - [ ] **Step 3: Implement `src/hooks/useHistory.ts`**
 
-Create `packages/cnkcli/src/hooks/useHistory.ts`:
+Create `packages/tui/src/hooks/useHistory.ts`:
 
 ```ts
 import { useEffect, useState } from 'react'
@@ -408,10 +408,10 @@ bun --bun run vitest run tests/hooks/useHistory.test.ts 2>&1 | tail -15
 
 - [ ] **Step 5: Verify @testing-library/react is installed**
 
-If `renderHook` import fails: check `packages/cnkcli/package.json` — if `@testing-library/react` isn't in devDependencies, install:
+If `renderHook` import fails: check `packages/tui/package.json` — if `@testing-library/react` isn't in devDependencies, install:
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 /Users/sanchaymittal/.bun/bin/bun add -d @testing-library/react@^16.0.0
 ```
 
@@ -420,7 +420,7 @@ cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/hooks/useHistory.ts packages/cnkcli/tests/hooks/useHistory.test.ts packages/cnkcli/package.json packages/cnkcli/package-lock.json packages/cnkcli/bun.lock 2>/dev/null
+git add packages/tui/src/hooks/useHistory.ts packages/tui/tests/hooks/useHistory.test.ts packages/tui/package.json packages/tui/package-lock.json packages/tui/bun.lock 2>/dev/null
 git commit -m "feat(cnkcli): useHistory hook (fs.watch + 5s tick)
 
 Mirrors useSubagents pattern at slower refresh cadence. Returns
@@ -433,12 +433,12 @@ last N finished subagents from disk. Refreshes on fs.watch events
 ## Task 4: `ActiveHistoryPanel` component — active section only
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/ActiveHistoryPanel.tsx`
-- Create: `packages/cnkcli/tests/ui/ActiveHistoryPanel.test.tsx`
+- Create: `packages/tui/src/ui/ActiveHistoryPanel.tsx`
+- Create: `packages/tui/tests/ui/ActiveHistoryPanel.test.tsx`
 
 - [ ] **Step 1: Write failing test (active-only baseline)**
 
-Create `packages/cnkcli/tests/ui/ActiveHistoryPanel.test.tsx`:
+Create `packages/tui/tests/ui/ActiveHistoryPanel.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -649,7 +649,7 @@ bun --bun run vitest run tests/ui/ActiveHistoryPanel.test.tsx 2>&1 | tail -15
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/ActiveHistoryPanel.tsx packages/cnkcli/tests/ui/ActiveHistoryPanel.test.tsx
+git add packages/tui/src/ui/ActiveHistoryPanel.tsx packages/tui/tests/ui/ActiveHistoryPanel.test.tsx
 git commit -m "feat(cnkcli): ActiveHistoryPanel component
 
 Renders ACTIVE (running) + HISTORY (finished) lists with ▸
@@ -665,11 +665,11 @@ Empty state shown when both lists are empty."
 ## Task 5: Window-scroll test — verify selected stays visible
 
 **Files:**
-- Modify: `packages/cnkcli/tests/ui/ActiveHistoryPanel.test.tsx`
+- Modify: `packages/tui/tests/ui/ActiveHistoryPanel.test.tsx`
 
 - [ ] **Step 1: Add scroll test**
 
-Append to `packages/cnkcli/tests/ui/ActiveHistoryPanel.test.tsx`:
+Append to `packages/tui/tests/ui/ActiveHistoryPanel.test.tsx`:
 
 ```tsx
 it('history window scrolls to keep selected visible', async () => {
@@ -698,7 +698,7 @@ bun --bun run vitest run tests/ui/ActiveHistoryPanel.test.tsx 2>&1 | tail -10
 - [ ] **Step 3: Commit**
 
 ```bash
-git add packages/cnkcli/tests/ui/ActiveHistoryPanel.test.tsx
+git add packages/tui/tests/ui/ActiveHistoryPanel.test.tsx
 git commit -m "test(cnkcli): ActiveHistoryPanel scrolls to keep selection visible"
 ```
 
@@ -707,19 +707,19 @@ git commit -m "test(cnkcli): ActiveHistoryPanel scrolls to keep selection visibl
 ## Task 6: App.tsx — selectedId stable across row churn
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/App.tsx`
+- Modify: `packages/tui/src/ui/App.tsx`
 
 - [ ] **Step 1: Read current selection logic**
 
 ```bash
-grep -n "selectedIdx\|useSubagents\|useTail" /Users/sanchaymittal/github/chanakya/packages/cnkcli/src/ui/App.tsx
+grep -n "selectedIdx\|useSubagents\|useTail" /Users/sanchaymittal/github/chanakya/packages/tui/src/ui/App.tsx
 ```
 
 Note current line numbers for the `const [selectedIdx, setSelectedIdx]` declaration + Ctrl-N/Ctrl-P branches.
 
 - [ ] **Step 2: Replace selection state + add useHistory**
 
-Edit `packages/cnkcli/src/ui/App.tsx`:
+Edit `packages/tui/src/ui/App.tsx`:
 
 Add to imports near top (with the other hook imports):
 
@@ -784,7 +784,7 @@ if (key.ctrl && key.sequence === 'p' && combined.length > 0) {
 - [ ] **Step 3: Run App.test.tsx → expect existing tests still pass**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/ui/App.test.tsx 2>&1 | tail -15
 ```
 
@@ -793,7 +793,7 @@ If any tests fail because they relied on selectedIdx state shape: those tests ne
 - [ ] **Step 4: Commit (interim — Statusline + ChatView wiring next)**
 
 ```bash
-git add packages/cnkcli/src/ui/App.tsx
+git add packages/tui/src/ui/App.tsx
 git commit -m "feat(cnkcli): App selects subagent by id (stable across row churn)
 
 Switch from numeric selectedIdx to selectedId string. Combined
@@ -810,21 +810,21 @@ ChatView/Statusline rewire follows in next commit."
 ## Task 7: Wire ActiveHistoryPanel into ChatView + bump VIEWPORT_HEIGHT
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/ChatView.tsx`
-- Modify: `packages/cnkcli/src/ui/App.tsx`
-- Modify: `packages/cnkcli/tests/ui/ChatView.test.tsx`
+- Modify: `packages/tui/src/ui/ChatView.tsx`
+- Modify: `packages/tui/src/ui/App.tsx`
+- Modify: `packages/tui/tests/ui/ChatView.test.tsx`
 
 - [ ] **Step 1: Read current ChatView**
 
 ```bash
-cat /Users/sanchaymittal/github/chanakya/packages/cnkcli/src/ui/ChatView.tsx
+cat /Users/sanchaymittal/github/chanakya/packages/tui/src/ui/ChatView.tsx
 ```
 
 Note: ChatView takes `events` + `subagentId`. Need to add `active` + `history` + `selectedId`.
 
 - [ ] **Step 2: Update ChatView interface + render**
 
-Edit `packages/cnkcli/src/ui/ChatView.tsx`.
+Edit `packages/tui/src/ui/ChatView.tsx`.
 
 Add imports:
 
@@ -872,7 +872,7 @@ return (
 
 - [ ] **Step 3: Pass new props from App.tsx**
 
-In `packages/cnkcli/src/ui/App.tsx`, find the existing `<ChatView .../>` JSX. Replace with:
+In `packages/tui/src/ui/App.tsx`, find the existing `<ChatView .../>` JSX. Replace with:
 
 ```tsx
 {mode === 'chat' ? (
@@ -892,7 +892,7 @@ In `packages/cnkcli/src/ui/App.tsx`, find the existing `<ChatView .../>` JSX. Re
 
 - [ ] **Step 4: Update ChatView tests for new props**
 
-In `packages/cnkcli/tests/ui/ChatView.test.tsx`, every existing `<ChatView .../>` instantiation needs `active={[]} history={[]} selectedId={null}` props added.
+In `packages/tui/tests/ui/ChatView.test.tsx`, every existing `<ChatView .../>` instantiation needs `active={[]} history={[]} selectedId={null}` props added.
 
 Add one new test asserting the panel renders below LiveTail:
 
@@ -940,7 +940,7 @@ If existing tests fail: most likely because they assert exact positions that cha
 - [ ] **Step 7: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/ChatView.tsx packages/cnkcli/src/ui/App.tsx packages/cnkcli/tests/ui/ChatView.test.tsx
+git add packages/tui/src/ui/ChatView.tsx packages/tui/src/ui/App.tsx packages/tui/tests/ui/ChatView.test.tsx
 git commit -m "feat(cnkcli): wire ActiveHistoryPanel into ChatView
 
 Chat mode now renders LiveTail + ActiveHistoryPanel below.
@@ -958,13 +958,13 @@ from App.tsx, which derives them from useSubagents + useHistory."
 ## Task 8: Statusline optional history segment
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/Statusline.tsx`
-- Modify: `packages/cnkcli/src/ui/App.tsx`
-- Modify: `packages/cnkcli/tests/ui/Statusline.test.tsx`
+- Modify: `packages/tui/src/ui/Statusline.tsx`
+- Modify: `packages/tui/src/ui/App.tsx`
+- Modify: `packages/tui/tests/ui/Statusline.test.tsx`
 
 - [ ] **Step 1: Write failing test**
 
-Append to `packages/cnkcli/tests/ui/Statusline.test.tsx`:
+Append to `packages/tui/tests/ui/Statusline.test.tsx`:
 
 ```tsx
 it('renders · N history when historyCount > 0 and width permits', async () => {
@@ -1008,7 +1008,7 @@ bun --bun run vitest run tests/ui/Statusline.test.tsx -t "history" 2>&1 | tail -
 
 - [ ] **Step 3: Add `historyCount` prop + conditional render**
 
-Edit `packages/cnkcli/src/ui/Statusline.tsx`.
+Edit `packages/tui/src/ui/Statusline.tsx`.
 
 Add to props interface:
 
@@ -1047,7 +1047,7 @@ Alternative simpler approach if Statusline already receives width as a prop: use
 
 - [ ] **Step 4: Pass `historyCount` from App.tsx**
 
-In `packages/cnkcli/src/ui/App.tsx`, find the `<Statusline .../>` JSX. Add `historyCount={history.length}` to its props:
+In `packages/tui/src/ui/App.tsx`, find the `<Statusline .../>` JSX. Add `historyCount={history.length}` to its props:
 
 ```tsx
 <Statusline
@@ -1071,7 +1071,7 @@ Expected: all Statusline tests pass.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/Statusline.tsx packages/cnkcli/src/ui/App.tsx packages/cnkcli/tests/ui/Statusline.test.tsx
+git add packages/tui/src/ui/Statusline.tsx packages/tui/src/ui/App.tsx packages/tui/tests/ui/Statusline.test.tsx
 git commit -m "feat(cnkcli): Statusline · N history segment (optional)
 
 Shows '· 7 history' between active count and wall time when
@@ -1085,11 +1085,11 @@ suffix."
 ## Task 9: Selection-by-id stability integration test
 
 **Files:**
-- Modify: `packages/cnkcli/tests/integration/app-dispatch-e2e.test.tsx`
+- Modify: `packages/tui/tests/integration/app-dispatch-e2e.test.tsx`
 
 - [ ] **Step 1: Add stability test**
 
-Append to `packages/cnkcli/tests/integration/app-dispatch-e2e.test.tsx`:
+Append to `packages/tui/tests/integration/app-dispatch-e2e.test.tsx`:
 
 ```tsx
 it('selectedId persists when selected subagent moves active→history', async () => {
@@ -1167,7 +1167,7 @@ Expected: 3/3 pass (1 pre-existing + Bug 2 repro + new stability).
 - [ ] **Step 3: Commit**
 
 ```bash
-git add packages/cnkcli/tests/integration/app-dispatch-e2e.test.tsx
+git add packages/tui/tests/integration/app-dispatch-e2e.test.tsx
 git commit -m "test(cnkcli): selectedId stable across active→history transition
 
 Repros the advisor-flagged failure mode: numeric selectedIdx
@@ -1180,12 +1180,12 @@ by subagentId keeps the user's drill-down target consistent."
 ## Task 10: README + CHANGELOG
 
 **Files:**
-- Modify: `packages/cnkcli/README.md`
-- Modify: `packages/cnkcli/CHANGELOG.md`
+- Modify: `packages/tui/README.md`
+- Modify: `packages/tui/CHANGELOG.md`
 
 - [ ] **Step 1: Update README**
 
-Edit `packages/cnkcli/README.md`. Find the Modes section (added in PR #421). Below the existing table, add:
+Edit `packages/tui/README.md`. Find the Modes section (added in PR #421). Below the existing table, add:
 
 ```markdown
 ### Chat-mode panels
@@ -1202,7 +1202,7 @@ If a running subagent finishes while selected, the selection follows it into the
 
 - [ ] **Step 2: Update CHANGELOG**
 
-Edit `packages/cnkcli/CHANGELOG.md`. Insert above the most recent entry:
+Edit `packages/tui/CHANGELOG.md`. Insert above the most recent entry:
 
 ```markdown
 ## [Unreleased] — 2026-05-13 (Chat panels)
@@ -1226,7 +1226,7 @@ Edit `packages/cnkcli/CHANGELOG.md`. Insert above the most recent entry:
 - [ ] **Step 3: Commit**
 
 ```bash
-git add packages/cnkcli/README.md packages/cnkcli/CHANGELOG.md
+git add packages/tui/README.md packages/tui/CHANGELOG.md
 git commit -m "docs(cnkcli): README + CHANGELOG for Chat ACTIVE+HISTORY panels"
 ```
 
@@ -1239,7 +1239,7 @@ git commit -m "docs(cnkcli): README + CHANGELOG for Chat ACTIVE+HISTORY panels"
 - [ ] **Step 1: Full suite**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run 2>&1 | tail -15
 ```
 

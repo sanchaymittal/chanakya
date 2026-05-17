@@ -4,7 +4,7 @@ An agentic OS for coding agents. One process tree where any parent agent
 can spawn any other agent in its own SDK, with shared event semantics,
 push-notify, and provider-native auth.
 
-> **Current offering: `packages/cnk/`** — cross-provider subagent relay
+> **Current offering: `packages/daemon/`** — cross-provider subagent relay
 > (daemon + thin CLI + MCP shim). The legacy `chanakya run` orchestrator
 > has been removed; reachable via `git log --all`. All new work lives
 > under `packages/`.
@@ -44,7 +44,7 @@ Adapters today: `claude-code`, `codex`, `gemini`, `opencode`,
 
 ```bash
 npm install            # installs all workspace packages
-npm run build          # builds packages/cnk + packages/notify
+npm run build          # builds packages/daemon + packages/notify
 
 # Sync — blocks until terminal, prints CE envelope, exit code per terminal kind.
 cnk run --agent claude-code 'print Hello, World! and exit'
@@ -60,7 +60,7 @@ takes a `--notify-exec` or `--notify-file` push target. Other CLI
 subcommands: `cnk tail` (debug-only), `cnk cancel`, `cnk usage --runId`,
 `cnk status`, `cnk sub create|delete|list|ping`,
 `cnk daemon start|stop|status`. See
-[`packages/cnk/README.md`](./packages/cnk/README.md) for the full surface,
+[`packages/daemon/README.md`](./packages/daemon/README.md) for the full surface,
 MCP shim wiring (Claude Code etc.), and adapter notes.
 
 ---
@@ -70,12 +70,12 @@ MCP shim wiring (Claude Code etc.), and adapter notes.
 Two read-and-drive consumers of the daemon ship alongside `cnk`. Both
 are independent npm workspaces; pick whichever suits your terminal.
 
-- **`packages/cnk-statusline/`** — single-line `statusLine.command`
+- **`packages/daemon-statusline/`** — single-line `statusLine.command`
   integration for Claude Code. Renders live activity inline at the
   bottom of the CC chrome (e.g. `⏺ 3 cnk · claude-code 12s ⚙ · codex 8s 💭`).
   Read-only; no daemon RPC. CC-only in v1 — Codex, Gemini, OpenCode have
   no shipped command-backed statusline primitive yet.
-- **`packages/cnkcli/`** — interactive OpenTUI TUI; `k9s`-for-cnk. Persistent
+- **`packages/tui/`** — interactive OpenTUI TUI; `k9s`-for-cnk. Persistent
   shell with bottom-anchored composer, bounded inline LiveTail of the
   selected subagent's events, 2-row statusline, modal AgentPicker (Tab
   to open), and slash commands (`/codingagent`, `/dispatch`, `/cancel`,
@@ -83,7 +83,7 @@ are independent npm workspaces; pick whichever suits your terminal.
   launch. Provider-agnostic — works regardless of which harness you
   started in. **Requires Bun ≥1.3.0** (`@opentui/core` ships native Zig
   bindings via FFI; install with `curl -fsSL https://bun.sh/install | bash`).
-  See [`packages/cnkcli/README.md`](./packages/cnkcli/README.md).
+  See [`packages/tui/README.md`](./packages/tui/README.md).
 
 Install either via `npm link` from the package directory after
 `npm run build`.
@@ -113,7 +113,7 @@ The earlier orchestrator (`chanakya run "intent"`,
 worktrees, Phoenix observability) has been removed from `main`. It was
 never published to npm. Source is reachable via `git log --all` if a
 historical reference is needed; nothing in `main` depends on it. New
-integrations target `packages/cnk/`.
+integrations target `packages/daemon/`.
 
 ---
 
@@ -144,15 +144,15 @@ npm test               # runs every package's test suite
 ```
 
 See [`AGENTS.md`](./AGENTS.md) for repo conventions and
-[`packages/cnk/README.md`](./packages/cnk/README.md) for cnk specifics.
+[`packages/daemon/README.md`](./packages/daemon/README.md) for cnk specifics.
 
 ---
 
 ## Docs
 
-- [`packages/cnk/README.md`](./packages/cnk/README.md) — current product
-- [`packages/cnk-statusline/README.md`](./packages/cnk-statusline/README.md) — CC statusline plugin
-- [`packages/cnkcli/README.md`](./packages/cnkcli/README.md) — interactive TUI
+- [`packages/daemon/README.md`](./packages/daemon/README.md) — current product
+- [`packages/daemon-statusline/README.md`](./packages/daemon-statusline/README.md) — CC statusline plugin
+- [`packages/tui/README.md`](./packages/tui/README.md) — interactive TUI
 - [`docs/superpowers/specs/`](./docs/superpowers/specs/) — design docs
 - [`docs/superpowers/plans/`](./docs/superpowers/plans/) — implementation plans
 

@@ -15,41 +15,41 @@
 ## File Structure
 
 **Create:**
-- `packages/cnkcli/src/state/mode.ts` — mode read/write helpers
-- `packages/cnkcli/src/render/scrollback.ts` — DECSTBM + RI emitter
-- `packages/cnkcli/src/render/streaming.ts` — classifier (commit-to-scrollback vs stay-in-LiveTail)
-- `packages/cnkcli/src/ui/ChatView.tsx` — Chat-mode wrapper
-- `packages/cnkcli/src/ui/CockpitView.tsx` — Cockpit-mode wrapper
-- `packages/cnkcli/src/ui/CockpitTable.tsx` — k9s-style subagent table
-- `packages/cnkcli/tests/state/mode.test.ts`
-- `packages/cnkcli/tests/render/scrollback.test.ts`
-- `packages/cnkcli/tests/render/streaming.test.ts`
-- `packages/cnkcli/tests/ui/ChatView.test.tsx`
-- `packages/cnkcli/tests/ui/CockpitView.test.tsx`
-- `packages/cnkcli/tests/ui/CockpitTable.test.tsx`
+- `packages/tui/src/state/mode.ts` — mode read/write helpers
+- `packages/tui/src/render/scrollback.ts` — DECSTBM + RI emitter
+- `packages/tui/src/render/streaming.ts` — classifier (commit-to-scrollback vs stay-in-LiveTail)
+- `packages/tui/src/ui/ChatView.tsx` — Chat-mode wrapper
+- `packages/tui/src/ui/CockpitView.tsx` — Cockpit-mode wrapper
+- `packages/tui/src/ui/CockpitTable.tsx` — k9s-style subagent table
+- `packages/tui/tests/state/mode.test.ts`
+- `packages/tui/tests/render/scrollback.test.ts`
+- `packages/tui/tests/render/streaming.test.ts`
+- `packages/tui/tests/ui/ChatView.test.tsx`
+- `packages/tui/tests/ui/CockpitView.test.tsx`
+- `packages/tui/tests/ui/CockpitTable.test.tsx`
 
 **Modify:**
-- `packages/cnkcli/src/ui/App.tsx` — bottom-anchor wrapper, mode router (Alt-1/2), modeView branching
-- `packages/cnkcli/src/ui/Statusline.tsx` — `[<mode>]` indicator
-- `packages/cnkcli/src/ui/Composer.tsx` — explicit cursor char `█`
-- `packages/cnkcli/src/slash/handlers.ts` — `/cancel.` sugar
-- `packages/cnkcli/src/slash/parser.ts` — accept `/cancel.` token
-- `packages/cnkcli/tests/ui/App.test.tsx` — bottom-anchor position assertion + mode switch test + Bug 2 repro
-- `packages/cnkcli/tests/integration/app-dispatch-e2e.test.tsx` — repro post-dispatch layout stability
-- `packages/cnkcli/README.md` — modes documentation
-- `packages/cnkcli/CHANGELOG.md` — entry
+- `packages/tui/src/ui/App.tsx` — bottom-anchor wrapper, mode router (Alt-1/2), modeView branching
+- `packages/tui/src/ui/Statusline.tsx` — `[<mode>]` indicator
+- `packages/tui/src/ui/Composer.tsx` — explicit cursor char `█`
+- `packages/tui/src/slash/handlers.ts` — `/cancel.` sugar
+- `packages/tui/src/slash/parser.ts` — accept `/cancel.` token
+- `packages/tui/tests/ui/App.test.tsx` — bottom-anchor position assertion + mode switch test + Bug 2 repro
+- `packages/tui/tests/integration/app-dispatch-e2e.test.tsx` — repro post-dispatch layout stability
+- `packages/tui/README.md` — modes documentation
+- `packages/tui/CHANGELOG.md` — entry
 
 ---
 
 ## Task 1: Bottom-anchored root container (fixes Bug 1 + Bug 2)
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/App.tsx:117-167`
-- Modify: `packages/cnkcli/tests/ui/App.test.tsx:37-47`
+- Modify: `packages/tui/src/ui/App.tsx:117-167`
+- Modify: `packages/tui/tests/ui/App.test.tsx:37-47`
 
 - [ ] **Step 1: Add failing position-assertion test**
 
-Edit `packages/cnkcli/tests/ui/App.test.tsx`, replace the `'renders statusline + composer at bottom on first mount'` test with:
+Edit `packages/tui/tests/ui/App.test.tsx`, replace the `'renders statusline + composer at bottom on first mount'` test with:
 
 ```tsx
 it('Composer pinned to last row + Statusline second-to-last (bottom-anchored)', async () => {
@@ -71,7 +71,7 @@ it('Composer pinned to last row + Statusline second-to-last (bottom-anchored)', 
 - [ ] **Step 2: Run test to verify it fails**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/.claude/worktrees/stoic-feistel-0ccbff/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/.claude/worktrees/stoic-feistel-0ccbff/packages/tui
 bun --bun run vitest run tests/ui/App.test.tsx -t "bottom-anchored" 2>&1 | tail -20
 ```
 
@@ -79,7 +79,7 @@ Expected: FAIL. `composerLine` will be a small number (~3) not `lines.length - 1
 
 - [ ] **Step 3: Add bottom-anchor wrapper to App.tsx**
 
-Edit `packages/cnkcli/src/ui/App.tsx`. At top of file, add to imports:
+Edit `packages/tui/src/ui/App.tsx`. At top of file, add to imports:
 
 ```tsx
 import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react'
@@ -116,7 +116,7 @@ Expected: all 7 tests pass.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/App.tsx packages/cnkcli/tests/ui/App.test.tsx
+git add packages/tui/src/ui/App.tsx packages/tui/tests/ui/App.test.tsx
 git commit -m "fix(cnkcli): bottom-anchor root container (Bug 1 + Bug 2)
 
 Root box now uses justifyContent=flex-end + useTerminalDimensions so
@@ -137,12 +137,12 @@ Test updated to assert position (was string-contains only)."
 ## Task 2: Mode state module
 
 **Files:**
-- Create: `packages/cnkcli/src/state/mode.ts`
-- Create: `packages/cnkcli/tests/state/mode.test.ts`
+- Create: `packages/tui/src/state/mode.ts`
+- Create: `packages/tui/tests/state/mode.test.ts`
 
 - [ ] **Step 1: Write failing test**
 
-Create `packages/cnkcli/tests/state/mode.test.ts`:
+Create `packages/tui/tests/state/mode.test.ts`:
 
 ```ts
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -195,7 +195,7 @@ describe('mode state', () => {
 Note: tests need the `.cnk` dir to exist before the writeFileSync — the actual `state/active-agent.ts` already creates it. Look at that pattern when implementing:
 
 ```bash
-cat packages/cnkcli/src/state/active-agent.ts
+cat packages/tui/src/state/active-agent.ts
 ```
 
 Mirror its dir-creation pattern.
@@ -210,7 +210,7 @@ Expected: FAIL with "Cannot find module" — `src/state/mode.ts` doesn't exist y
 
 - [ ] **Step 3: Implement `src/state/mode.ts`**
 
-Create `packages/cnkcli/src/state/mode.ts`:
+Create `packages/tui/src/state/mode.ts`:
 
 ```ts
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -260,7 +260,7 @@ Expected: 4/4 pass.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/state/mode.ts packages/cnkcli/tests/state/mode.test.ts
+git add packages/tui/src/state/mode.ts packages/tui/tests/state/mode.test.ts
 git commit -m "feat(cnkcli): add mode state persistence (cnkcli-state.json)
 
 readMode() reads 'mode' field from ~/.cnk/cnkcli-state.json,
@@ -273,12 +273,12 @@ to chat (forward-compat for Mode 3 'fleet' when added)."
 ## Task 3: Mode router in App.tsx (Alt-1 / Alt-2)
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/App.tsx`
-- Modify: `packages/cnkcli/tests/ui/App.test.tsx`
+- Modify: `packages/tui/src/ui/App.tsx`
+- Modify: `packages/tui/tests/ui/App.test.tsx`
 
 - [ ] **Step 1: Write failing test for mode switch**
 
-Add to `packages/cnkcli/tests/ui/App.test.tsx` (after the existing tests):
+Add to `packages/tui/tests/ui/App.test.tsx` (after the existing tests):
 
 ```tsx
 it('Alt-2 switches to cockpit, Alt-1 returns to chat', async () => {
@@ -315,7 +315,7 @@ Expected: FAIL. `[chat]`/`[cockpit]` not in frame yet (Statusline doesn't show m
 
 - [ ] **Step 3: Add mode state + Alt-1/Alt-2 handlers to App.tsx**
 
-Edit `packages/cnkcli/src/ui/App.tsx`. Add to imports:
+Edit `packages/tui/src/ui/App.tsx`. Add to imports:
 
 ```tsx
 import { readMode, writeMode, type Mode } from '../state/mode.js'
@@ -354,19 +354,19 @@ Test still fails because Statusline doesn't render the indicator yet. Move to Ta
 ## Task 4: Statusline mode indicator
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/Statusline.tsx`
+- Modify: `packages/tui/src/ui/Statusline.tsx`
 
 - [ ] **Step 1: Read current Statusline**
 
 ```bash
-cat packages/cnkcli/src/ui/Statusline.tsx
+cat packages/tui/src/ui/Statusline.tsx
 ```
 
 Note the current format string.
 
 - [ ] **Step 2: Add `mode` prop + render `[<mode>]` in the line**
 
-Edit `packages/cnkcli/src/ui/Statusline.tsx`. Add to interface:
+Edit `packages/tui/src/ui/Statusline.tsx`. Add to interface:
 
 ```tsx
 import type { Mode } from '../state/mode.js'
@@ -390,7 +390,7 @@ In the render output, insert `[<mode>]` between `daemon✓` and `active=`:
 
 - [ ] **Step 3: Pass `mode` prop from App.tsx**
 
-In `packages/cnkcli/src/ui/App.tsx`, update the `<Statusline ... />` JSX (around line 120):
+In `packages/tui/src/ui/App.tsx`, update the `<Statusline ... />` JSX (around line 120):
 
 ```tsx
 <Statusline
@@ -413,7 +413,7 @@ Expected: PASS.
 - [ ] **Step 5: Update Statusline.test.tsx for the new prop**
 
 ```bash
-cat packages/cnkcli/tests/ui/Statusline.test.tsx
+cat packages/tui/tests/ui/Statusline.test.tsx
 ```
 
 Add `mode="chat"` to every existing `<Statusline ...>` instantiation. Add a new test:
@@ -440,7 +440,7 @@ Expected: all pass.
 - [ ] **Step 6: Commit Task 3 + Task 4 together**
 
 ```bash
-git add packages/cnkcli/src/ui/App.tsx packages/cnkcli/src/ui/Statusline.tsx packages/cnkcli/tests/ui/App.test.tsx packages/cnkcli/tests/ui/Statusline.test.tsx
+git add packages/tui/src/ui/App.tsx packages/tui/src/ui/Statusline.tsx packages/tui/tests/ui/App.test.tsx packages/tui/tests/ui/Statusline.test.tsx
 git commit -m "feat(cnkcli): mode router + Statusline mode indicator
 
 Alt-1 switches to chat (default), Alt-2 switches to cockpit.
@@ -455,13 +455,13 @@ Mode 3 (fleet) deferred to separate spec."
 ## Task 5: ChatView wrapper (no scrollback yet — just inline LiveTail)
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/ChatView.tsx`
-- Create: `packages/cnkcli/tests/ui/ChatView.test.tsx`
-- Modify: `packages/cnkcli/src/ui/App.tsx`
+- Create: `packages/tui/src/ui/ChatView.tsx`
+- Create: `packages/tui/tests/ui/ChatView.test.tsx`
+- Modify: `packages/tui/src/ui/App.tsx`
 
 - [ ] **Step 1: Write failing test**
 
-Create `packages/cnkcli/tests/ui/ChatView.test.tsx`:
+Create `packages/tui/tests/ui/ChatView.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -506,7 +506,7 @@ Expected: FAIL. Module not found.
 
 - [ ] **Step 3: Implement ChatView**
 
-Create `packages/cnkcli/src/ui/ChatView.tsx`:
+Create `packages/tui/src/ui/ChatView.tsx`:
 
 ```tsx
 import React from 'react'
@@ -527,7 +527,7 @@ export function ChatView({ events, subagentId }: ChatViewProps): React.ReactNode
 
 - [ ] **Step 4: Wire ChatView into App.tsx**
 
-Edit `packages/cnkcli/src/ui/App.tsx`. Add to imports:
+Edit `packages/tui/src/ui/App.tsx`. Add to imports:
 
 ```tsx
 import { ChatView } from './ChatView.js'
@@ -555,7 +555,7 @@ Expected: ChatView 2/2 pass; full suite no regressions.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/ChatView.tsx packages/cnkcli/src/ui/App.tsx packages/cnkcli/tests/ui/ChatView.test.tsx
+git add packages/tui/src/ui/ChatView.tsx packages/tui/src/ui/App.tsx packages/tui/tests/ui/ChatView.test.tsx
 git commit -m "feat(cnkcli): ChatView wrapper (Chat mode default)
 
 ChatView is a thin wrapper over LiveTail; ScrollbackEmitter
@@ -569,12 +569,12 @@ added next)."
 ## Task 6: ScrollbackEmitter — pure module
 
 **Files:**
-- Create: `packages/cnkcli/src/render/scrollback.ts`
-- Create: `packages/cnkcli/tests/render/scrollback.test.ts`
+- Create: `packages/tui/src/render/scrollback.ts`
+- Create: `packages/tui/tests/render/scrollback.test.ts`
 
 - [ ] **Step 1: Write failing test**
 
-Create `packages/cnkcli/tests/render/scrollback.test.ts`:
+Create `packages/tui/tests/render/scrollback.test.ts`:
 
 ```ts
 import { describe, it, expect, vi } from 'vitest'
@@ -674,7 +674,7 @@ Expected: FAIL — module not found.
 
 - [ ] **Step 3: Implement ScrollbackEmitter**
 
-Create `packages/cnkcli/src/render/scrollback.ts`:
+Create `packages/tui/src/render/scrollback.ts`:
 
 ```ts
 /**
@@ -758,7 +758,7 @@ Expected: 5/5 pass.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/render/scrollback.ts packages/cnkcli/tests/render/scrollback.test.ts
+git add packages/tui/src/render/scrollback.ts packages/tui/tests/render/scrollback.test.ts
 git commit -m "feat(cnkcli): ScrollbackEmitter — port of codex-rs insert_history.rs
 
 DECSTBM + Reverse Index emission via injected write function (pure
@@ -773,12 +773,12 @@ Not yet wired into ChatView — that follows in subagent integration."
 ## Task 7: StreamingController — event classifier
 
 **Files:**
-- Create: `packages/cnkcli/src/render/streaming.ts`
-- Create: `packages/cnkcli/tests/render/streaming.test.ts`
+- Create: `packages/tui/src/render/streaming.ts`
+- Create: `packages/tui/tests/render/streaming.test.ts`
 
 - [ ] **Step 1: Write failing test**
 
-Create `packages/cnkcli/tests/render/streaming.test.ts`:
+Create `packages/tui/tests/render/streaming.test.ts`:
 
 ```ts
 import { describe, it, expect } from 'vitest'
@@ -816,7 +816,7 @@ Expected: FAIL — module not found.
 
 - [ ] **Step 3: Implement classifier**
 
-Create `packages/cnkcli/src/render/streaming.ts`:
+Create `packages/tui/src/render/streaming.ts`:
 
 ```ts
 import type { AgentEvent } from './types.js'
@@ -850,7 +850,7 @@ Expected: 9/9 pass.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/render/streaming.ts packages/cnkcli/tests/render/streaming.test.ts
+git add packages/tui/src/render/streaming.ts packages/tui/tests/render/streaming.test.ts
 git commit -m "feat(cnkcli): StreamingController classifier (commit vs tail)
 
 Minimal port of codex-rs streaming/controller.rs classification.
@@ -867,13 +867,13 @@ pacing) deferred — not needed for P1."
 ## Task 8: Wire ScrollbackEmitter into ChatView
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/ChatView.tsx`
-- Modify: `packages/cnkcli/src/ui/LiveTail.tsx`
-- Modify: `packages/cnkcli/tests/ui/ChatView.test.tsx`
+- Modify: `packages/tui/src/ui/ChatView.tsx`
+- Modify: `packages/tui/src/ui/LiveTail.tsx`
+- Modify: `packages/tui/tests/ui/ChatView.test.tsx`
 
 - [ ] **Step 1: Write failing test — ChatView only renders tail-class events inline**
 
-Add to `packages/cnkcli/tests/ui/ChatView.test.tsx`:
+Add to `packages/tui/tests/ui/ChatView.test.tsx`:
 
 ```tsx
 it('renders only tail-class events inline; commit events absent from frame', async () => {
@@ -904,7 +904,7 @@ Expected: FAIL — current ChatView passes ALL events to LiveTail which renders 
 
 - [ ] **Step 3: Filter events in ChatView**
 
-Edit `packages/cnkcli/src/ui/ChatView.tsx`:
+Edit `packages/tui/src/ui/ChatView.tsx`:
 
 ```tsx
 import React, { useEffect, useRef } from 'react'
@@ -998,7 +998,7 @@ Expected: all pass.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/ChatView.tsx packages/cnkcli/tests/ui/ChatView.test.tsx
+git add packages/tui/src/ui/ChatView.tsx packages/tui/tests/ui/ChatView.test.tsx
 git commit -m "feat(cnkcli): wire ScrollbackEmitter into ChatView
 
 Commit-class events (subagent_started, tool_call, tool_result,
@@ -1013,12 +1013,12 @@ vitest."
 ## Task 9: CockpitTable component
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/CockpitTable.tsx`
-- Create: `packages/cnkcli/tests/ui/CockpitTable.test.tsx`
+- Create: `packages/tui/src/ui/CockpitTable.tsx`
+- Create: `packages/tui/tests/ui/CockpitTable.test.tsx`
 
 - [ ] **Step 1: Write failing test**
 
-Create `packages/cnkcli/tests/ui/CockpitTable.test.tsx`:
+Create `packages/tui/tests/ui/CockpitTable.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -1098,7 +1098,7 @@ Expected: FAIL — module not found.
 
 - [ ] **Step 3: Implement CockpitTable**
 
-Create `packages/cnkcli/src/ui/CockpitTable.tsx`:
+Create `packages/tui/src/ui/CockpitTable.tsx`:
 
 ```tsx
 import React from 'react'
@@ -1150,7 +1150,7 @@ export function CockpitTable({ rows, selectedIdx }: CockpitTableProps): React.Re
 - [ ] **Step 4: Verify SubRow has the expected fields**
 
 ```bash
-grep -n "interface SubagentPid\|interface SubRow" packages/cnkcli/src/render/types.ts packages/cnkcli/src/render/pids.ts packages/cnkcli/src/hooks/useSubagents.ts 2>&1
+grep -n "interface SubagentPid\|interface SubRow" packages/tui/src/render/types.ts packages/tui/src/render/pids.ts packages/tui/src/hooks/useSubagents.ts 2>&1
 ```
 
 If `intent` is not on the type, drop it from CockpitTable for now and add it in a follow-up. Use whatever fields exist. Update the test fixture to match.
@@ -1166,7 +1166,7 @@ Expected: 3/3 pass.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/CockpitTable.tsx packages/cnkcli/tests/ui/CockpitTable.test.tsx
+git add packages/tui/src/ui/CockpitTable.tsx packages/tui/tests/ui/CockpitTable.test.tsx
 git commit -m "feat(cnkcli): CockpitTable — k9s-style subagent table
 
 Columns: AGENT | INTENT | WALL | STATUS. Selected row marked with ▸.
@@ -1178,13 +1178,13 @@ Empty-state shows dispatch hint."
 ## Task 10: CockpitView wrapper (table + drill-down)
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/CockpitView.tsx`
-- Create: `packages/cnkcli/tests/ui/CockpitView.test.tsx`
-- Modify: `packages/cnkcli/src/ui/App.tsx`
+- Create: `packages/tui/src/ui/CockpitView.tsx`
+- Create: `packages/tui/tests/ui/CockpitView.test.tsx`
+- Modify: `packages/tui/src/ui/App.tsx`
 
 - [ ] **Step 1: Write failing test**
 
-Create `packages/cnkcli/tests/ui/CockpitView.test.tsx`:
+Create `packages/tui/tests/ui/CockpitView.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -1232,7 +1232,7 @@ bun --bun run vitest run tests/ui/CockpitView.test.tsx 2>&1 | tail -10
 
 - [ ] **Step 3: Implement CockpitView**
 
-Create `packages/cnkcli/src/ui/CockpitView.tsx`:
+Create `packages/tui/src/ui/CockpitView.tsx`:
 
 ```tsx
 import React from 'react'
@@ -1260,7 +1260,7 @@ export function CockpitView({ rows, selectedIdx, events }: CockpitViewProps): Re
 
 - [ ] **Step 4: Wire CockpitView into App.tsx**
 
-Edit `packages/cnkcli/src/ui/App.tsx`. Add to imports:
+Edit `packages/tui/src/ui/App.tsx`. Add to imports:
 
 ```tsx
 import { CockpitView } from './CockpitView.js'
@@ -1288,7 +1288,7 @@ Expected: CockpitView test passes, full suite no regressions.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/CockpitView.tsx packages/cnkcli/src/ui/App.tsx packages/cnkcli/tests/ui/CockpitView.test.tsx
+git add packages/tui/src/ui/CockpitView.tsx packages/tui/src/ui/App.tsx packages/tui/tests/ui/CockpitView.test.tsx
 git commit -m "feat(cnkcli): CockpitView (table + drill-down LiveTail)
 
 App.tsx now renders ChatView in chat mode, CockpitView in cockpit
@@ -1301,15 +1301,15 @@ stay pinned to the bottom in both modes."
 ## Task 11: `/cancel.` slash sugar (cancel selected row in cockpit)
 
 **Files:**
-- Modify: `packages/cnkcli/src/slash/parser.ts`
-- Modify: `packages/cnkcli/src/slash/handlers.ts`
-- Modify: `packages/cnkcli/src/ui/App.tsx`
-- Modify: `packages/cnkcli/tests/slash/*` (check existing tests)
+- Modify: `packages/tui/src/slash/parser.ts`
+- Modify: `packages/tui/src/slash/handlers.ts`
+- Modify: `packages/tui/src/ui/App.tsx`
+- Modify: `packages/tui/tests/slash/*` (check existing tests)
 
 - [ ] **Step 1: Read current slash parser + handlers**
 
 ```bash
-cat packages/cnkcli/src/slash/parser.ts packages/cnkcli/src/slash/handlers.ts
+cat packages/tui/src/slash/parser.ts packages/tui/src/slash/handlers.ts
 ```
 
 Note the parsing shape — likely `{ name, args }`. Find the existing `/cancel <id>` handler.
@@ -1346,7 +1346,7 @@ bun --bun run vitest run tests/slash 2>&1 | tail -10
 
 - [ ] **Step 4: Add `cancelSelected` to HandlerContext + branch in cancel handler**
 
-Edit `packages/cnkcli/src/slash/handlers.ts`. Add to `HandlerContext`:
+Edit `packages/tui/src/slash/handlers.ts`. Add to `HandlerContext`:
 
 ```ts
 export interface HandlerContext {
@@ -1398,7 +1398,7 @@ Expected: all pass.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add packages/cnkcli/src/slash/ packages/cnkcli/src/ui/App.tsx packages/cnkcli/tests/slash/
+git add packages/tui/src/slash/ packages/tui/src/ui/App.tsx packages/tui/tests/slash/
 git commit -m "feat(cnkcli): /cancel. sugar — cancel selected cockpit row
 
 In Cockpit mode, /cancel. cancels the subagent at selectedIdx
@@ -1411,11 +1411,11 @@ modes unchanged."
 ## Task 12: Integration test — Bug 2 repro under realistic conditions
 
 **Files:**
-- Modify: `packages/cnkcli/tests/integration/app-dispatch-e2e.test.tsx`
+- Modify: `packages/tui/tests/integration/app-dispatch-e2e.test.tsx`
 
 - [ ] **Step 1: Replace mocked useSubagents with one that returns rows after dispatch**
 
-Edit `packages/cnkcli/tests/integration/app-dispatch-e2e.test.tsx`. Add a new test:
+Edit `packages/tui/tests/integration/app-dispatch-e2e.test.tsx`. Add a new test:
 
 ```tsx
 it('Bug 2 repro: Composer stays in last row after dispatch grows LiveTail', async () => {
@@ -1479,7 +1479,7 @@ Expected: PASS (because Task 1 already fixed the bottom-anchor). If FAIL, the bo
 - [ ] **Step 3: Commit**
 
 ```bash
-git add packages/cnkcli/tests/integration/app-dispatch-e2e.test.tsx
+git add packages/tui/tests/integration/app-dispatch-e2e.test.tsx
 git commit -m "test(cnkcli): integration repro of Bug 2 (post-dispatch layout stability)
 
 The original e2e test mocked useSubagents to () => [] which skipped
@@ -1492,12 +1492,12 @@ post-dispatch and asserts Composer stays pinned to the last row."
 ## Task 13: Composer visible cursor character
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/Composer.tsx`
-- Modify: `packages/cnkcli/tests/ui/Composer.test.tsx`
+- Modify: `packages/tui/src/ui/Composer.tsx`
+- Modify: `packages/tui/tests/ui/Composer.test.tsx`
 
 - [ ] **Step 1: Write failing test**
 
-Add to `packages/cnkcli/tests/ui/Composer.test.tsx`:
+Add to `packages/tui/tests/ui/Composer.test.tsx`:
 
 ```tsx
 it('shows cursor "█" at end of buffer', async () => {
@@ -1532,7 +1532,7 @@ Expected: FAIL — no `█` in frame.
 
 - [ ] **Step 3: Add cursor to Composer.tsx**
 
-Edit `packages/cnkcli/src/ui/Composer.tsx`. Change the render:
+Edit `packages/tui/src/ui/Composer.tsx`. Change the render:
 
 ```tsx
 return (
@@ -1557,7 +1557,7 @@ Expected: all pass.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/Composer.tsx packages/cnkcli/tests/ui/Composer.test.tsx
+git add packages/tui/src/ui/Composer.tsx packages/tui/tests/ui/Composer.test.tsx
 git commit -m "feat(cnkcli): explicit block cursor █ in Composer
 
 User now sees where the cursor is. Helps reinforce the
@@ -1570,12 +1570,12 @@ offset from prompt). Blink animation deferred."
 ## Task 14: README documentation
 
 **Files:**
-- Modify: `packages/cnkcli/README.md`
+- Modify: `packages/tui/README.md`
 
 - [ ] **Step 1: Read current README**
 
 ```bash
-cat packages/cnkcli/README.md
+cat packages/tui/README.md
 ```
 
 - [ ] **Step 2: Update README with mode docs**
@@ -1628,7 +1628,7 @@ Also update keybind documentation:
 - [ ] **Step 3: Commit**
 
 ```bash
-git add packages/cnkcli/README.md
+git add packages/tui/README.md
 git commit -m "docs(cnkcli): add Modes section + keybind table
 
 Documents Chat (default) + Cockpit modes, Alt-1/Alt-2 switch,
@@ -1640,12 +1640,12 @@ state preservation rules, and the new /cancel. sugar."
 ## Task 15: CHANGELOG entry
 
 **Files:**
-- Modify: `packages/cnkcli/CHANGELOG.md`
+- Modify: `packages/tui/CHANGELOG.md`
 
 - [ ] **Step 1: Read current CHANGELOG**
 
 ```bash
-cat packages/cnkcli/CHANGELOG.md
+cat packages/tui/CHANGELOG.md
 ```
 
 - [ ] **Step 2: Add new entry**
@@ -1674,7 +1674,7 @@ Insert above the most recent entry:
 - [ ] **Step 3: Commit**
 
 ```bash
-git add packages/cnkcli/CHANGELOG.md
+git add packages/tui/CHANGELOG.md
 git commit -m "docs(cnkcli): CHANGELOG entry for modal redesign"
 ```
 
@@ -1688,7 +1688,7 @@ git commit -m "docs(cnkcli): CHANGELOG entry for modal redesign"
 - [ ] **Step 1: Full test suite**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/.claude/worktrees/stoic-feistel-0ccbff/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/.claude/worktrees/stoic-feistel-0ccbff/packages/tui
 bun --bun run vitest run 2>&1 | tail -25
 ```
 

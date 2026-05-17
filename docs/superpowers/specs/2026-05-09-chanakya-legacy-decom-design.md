@@ -25,7 +25,7 @@ matches the new framing.
 ## Goals
 
 1. Repo `npm install && npm run build && npm test` green at root after PR1.
-2. Workspaces layout: `packages/cnk/` + `packages/notify/` + (PR2)
+2. Workspaces layout: `packages/daemon/` + `packages/notify/` + (PR2)
    `packages/chanakya/` umbrella shim.
 3. Package identity prepared for future publish: `@sanchaymittal/chanakya`
    umbrella, `@sanchaymittal/cnk` product, `@sanchaymittal/cnk-notify`
@@ -65,7 +65,7 @@ chanakya/
 │   │   └── …
 │   └── chanakya/         ← NEW in PR2
 │       ├── package.json  ← @sanchaymittal/chanakya, private:true, placeholder version
-│       └── README.md     ← short pointer to packages/cnk
+│       └── README.md     ← short pointer to packages/daemon
 ├── docs/
 │   └── superpowers/specs/   ← cnk-relevant specs only post-purge
 ├── AGENTS.md             ← rewritten in PR2
@@ -143,7 +143,7 @@ as still load-bearing during the implementation step.
 ### 3. Workspace skeleton
 
 ```bash
-git mv cnk packages/cnk
+git mv cnk packages/daemon
 git mv tools/notify packages/notify
 rmdir tools                        # if now empty
 ```
@@ -168,7 +168,7 @@ Root `package.json` → minimal workspaces shell:
 - `private: true` so the root never publishes accidentally.
 - No `bin`, no `main`, no legacy `files` entries.
 - Old `dependencies` + `devDependencies` from the legacy orchestrator: drop entirely.
-  Each package owns its own dep tree under `packages/cnk/package.json` and
+  Each package owns its own dep tree under `packages/daemon/package.json` and
   `packages/notify/package.json` (already true today).
 
 Root `tsconfig.json` → either delete or replace with composite refs:
@@ -179,7 +179,7 @@ Root `tsconfig.json` → either delete or replace with composite refs:
 {
   "files": [],
   "references": [
-    { "path": "./packages/cnk" },
+    { "path": "./packages/daemon" },
     { "path": "./packages/notify" }
   ]
 }
@@ -190,12 +190,12 @@ requires it.
 
 ### 4. Imports + path references
 
-The two surviving packages (`packages/cnk`, `packages/notify`) reference each
+The two surviving packages (`packages/daemon`, `packages/notify`) reference each
 other via npm package names today (no relative paths across the boundary), so
 the `git mv` is positionally inert. Verify with:
 
 ```bash
-grep -rn "from '\\.\\./" packages/cnk/src packages/notify/src 2>/dev/null \
+grep -rn "from '\\.\\./" packages/daemon/src packages/notify/src 2>/dev/null \
   | grep -E "(cnk|notify)/"
 # expect: nothing crossing package boundaries
 ```
@@ -205,11 +205,11 @@ import (`@cnk/notify` → resolves through node_modules symlink).
 
 ### 5. Fix references in surviving content
 
-- `cnk/README.md` (now `packages/cnk/README.md`): one inline reference to
+- `cnk/README.md` (now `packages/daemon/README.md`): one inline reference to
   `cnk/README.md` — leave as-is; it's a self-reference, still correct from
   inside the package.
 - Root `README.md` (commit `865778b`): change `cnk/` references to
-  `packages/cnk/` and `tools/notify/` references (none — only mentioned
+  `packages/daemon/` and `tools/notify/` references (none — only mentioned
   abstractly) to `packages/notify/`. Repo layout block updates accordingly.
 - Memory drawers under `~/.claude/projects/.../memory/` reference `cnk/src/...`
   paths; they're outside the repo and decay naturally — no edit.
@@ -232,7 +232,7 @@ import (`@cnk/notify` → resolves through node_modules symlink).
 npm install                   # workspaces resolve cnk + notify
 npm run build                 # → npm run -ws --if-present build
 npm test                      # → npm run -ws --if-present test
-ls packages/cnk packages/notify
+ls packages/daemon packages/notify
 git ls-tree -r HEAD | grep -E "^.*(old/|tests/|\\.claude-plugin/|\\.codex/|\\.opencode/|\\.ag/|GEMINI\\.md|CLAUDE\\.md)"
 # expect: no matches
 ```
@@ -286,7 +286,7 @@ module.exports = require('@sanchaymittal/cnk');
 
 Umbrella for the chanakya agentic OS. The current product is **cnk** —
 re-exported from this package. New code should depend on `@sanchaymittal/cnk`
-directly. See [packages/cnk/README.md](../cnk/README.md) for the surface.
+directly. See [packages/daemon/README.md](../cnk/README.md) for the surface.
 ```
 
 Why an umbrella vs a deprecation tombstone: the new READMEs frame chanakya as
@@ -295,13 +295,13 @@ framing in the npm tree (`@sanchaymittal/chanakya` resolves and works), and
 keeps the published name useful as a stable handle — even though programmatic
 consumers should pin `@sanchaymittal/cnk`.
 
-### 2. Rename `packages/cnk` + `packages/notify` packages
+### 2. Rename `packages/daemon` + `packages/notify` packages
 
 Settle on the `@sanchaymittal/*` scope so future publish is unblocked. Both
 packages stay `private: true` for now; versions are placeholders.
 
 ```jsonc
-// packages/cnk/package.json
+// packages/daemon/package.json
 {
   "name": "@sanchaymittal/cnk",
   "version": "0.0.0",
@@ -319,7 +319,7 @@ packages stay `private: true` for now; versions are placeholders.
 ```
 
 Update inter-package consumers:
-- Anywhere `packages/cnk/src` or `packages/notify/src` references `@cnk/relay`
+- Anywhere `packages/daemon/src` or `packages/notify/src` references `@cnk/relay`
   / `@cnk/notify` by name (imports, README links, schemas) — rewrite.
 - `packages/chanakya/package.json` umbrella dep (above).
 
@@ -330,12 +330,12 @@ Verify with `grep -rn "@cnk/" packages/` after the rename — expect zero hits.
 - `AGENTS.md` (root): rewrite from scratch. Cover: workspaces layout, where
   to add new code (always under `packages/`), per-package conventions
   (cnk = adapter pattern + daemon discipline; notify = small CLI), how to add
-  a new adapter, how to wire a host agent (point at packages/cnk/README.md
+  a new adapter, how to wire a host agent (point at packages/daemon/README.md
   shim section). ~200 lines.
 - `CLAUDE.md` (root): delete.
 - `GEMINI.md` (root): delete.
 - `README.md` (root): minor tweak from commit `865778b` — point repo layout
-  block at `packages/cnk` and `packages/notify`. Add a one-line "Built from
+  block at `packages/daemon` and `packages/notify`. Add a one-line "Built from
   workspaces; see `packages/`" pointer. Keep the agentic-OS framing.
 
 ### 4. CHANGELOG reset
@@ -350,12 +350,12 @@ Verify with `grep -rn "@cnk/" packages/` after the rename — expect zero hits.
   `1257ff4` (2026-05-06); now deleted entirely. Reachable via `git log --all`.
 - Harness wiring directories: `.claude-plugin/`, `.codex/`, `.opencode/`,
   `.ag/`. Users wire their host agent against `cnk serve` directly per
-  `packages/cnk/README.md`.
+  `packages/daemon/README.md`.
 - Per-agent contract files `CLAUDE.md` and `GEMINI.md`. Single contract
   source is `AGENTS.md`.
 
 ### Added
-- npm-workspaces layout: `packages/cnk/`, `packages/notify/`,
+- npm-workspaces layout: `packages/daemon/`, `packages/notify/`,
   `packages/chanakya/` (umbrella shim re-exporting cnk). All packages
   `private: true` until first publish decision.
 
@@ -395,8 +395,8 @@ the doc + identity changes.
 | Risk | Mitigation |
 |---|---|
 | Deleted legacy docs were load-bearing for an open follow-up | Reachable via `git log --all` — `git show <hash>:docs/<path>`. No tag needed since nothing was published. |
-| Workspace `npm install` doesn't symlink correctly across rename | Both packages stay `private: true` with `version: 0.0.0`; npm workspaces resolves `@sanchaymittal/cnk` from `packages/cnk` regardless of registry state (registry returns 404 anyway, verified). |
-| Memory drawers reference `cnk/src/...` paths | Out of repo; not touched. They decay; new drawers use `packages/cnk/src/...`. |
+| Workspace `npm install` doesn't symlink correctly across rename | Both packages stay `private: true` with `version: 0.0.0`; npm workspaces resolves `@sanchaymittal/cnk` from `packages/daemon` regardless of registry state (registry returns 404 anyway, verified). |
+| Memory drawers reference `cnk/src/...` paths | Out of repo; not touched. They decay; new drawers use `packages/daemon/src/...`. |
 | `graphify-out/` regen is manual | PR1 deletes it; regenerate post-merge with `/graphify` skill if needed. Not blocking. |
 | Hidden cross-package relative imports | PR1 §4 grep gate. Build fails on red imports — caught before merge. |
 | `@cnk/relay` / `@cnk/notify` rename breaks an internal import I missed | PR2 §2 grep gate (`grep -rn "@cnk/" packages/` expects zero hits). Build fails red. |

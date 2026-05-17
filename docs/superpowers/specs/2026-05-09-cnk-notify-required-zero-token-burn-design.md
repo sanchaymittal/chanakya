@@ -8,7 +8,7 @@ Prior failed spec: `494cb05` (force-pushed off; rejected as "not good enough" wi
 
 ## §1 Problem
 
-`packages/cnk/src/mcp/tool-defs.ts:54-119` dispatch description states:
+`packages/daemon/src/mcp/tool-defs.ts:54-119` dispatch description states:
 
 > CANONICAL TERMINAL DELIVERY = `notify[]` (push) … Caller burns ZERO model tokens between dispatch and terminal … Use `tail` ONLY for human/CLI debugging — orchestrators MUST NOT poll.
 
@@ -211,8 +211,8 @@ Live smoke tests gain a meaningful side benefit — they now assert notify-file 
 - `npm run typecheck` clean
 - `npx vitest run` green (excluding live + race-28 baseline flake)
 - `CNK_LIVE_SMOKE=1 npx vitest run tests/live-claude-code.test.ts` green w/ notify-file CE delivered
-- `node packages/cnk/dist/cli.js dispatch --intent x --agent claude-code` (no --notify-*) → exit 1 + stderr `--notify-file or --notify-exec required`
-- `node packages/cnk/dist/cli.js dispatch --intent x --agent claude-code --notify-file /tmp/cnk-smoke.json` → returns `{subagentId}` + file populated on done
+- `node packages/daemon/dist/cli.js dispatch --intent x --agent claude-code` (no --notify-*) → exit 1 + stderr `--notify-file or --notify-exec required`
+- `node packages/daemon/dist/cli.js dispatch --intent x --agent claude-code --notify-file /tmp/cnk-smoke.json` → returns `{subagentId}` + file populated on done
 - MCP `mcp__cnk__dispatch` w/o notify → returns `isError:true` w/ `notify[] required` text
 
 ## §6 Migration

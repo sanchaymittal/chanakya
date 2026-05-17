@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Replace `packages/cnkcli`'s Ink/React rendering layer with `@opentui/core` + `@opentui/react`, achieving feature parity with the shipped TUI while structurally eliminating the sparse-bordered-Box ghost-render bug class observed in user screenshot 2026-05-12.
+**Goal:** Replace `packages/tui`'s Ink/React rendering layer with `@opentui/core` + `@opentui/react`, achieving feature parity with the shipped TUI while structurally eliminating the sparse-bordered-Box ghost-render bug class observed in user screenshot 2026-05-12.
 
 **Architecture:** Bottom-anchored composer + statusline + bounded inline live-tail. Persistent sidebar removed (incompatible with codex-style bottom-anchored model and source of current layout bug); agent selection moves to a modal `AgentPicker` overlay invoked by `/codingagent` or Tab. No scrollback emission in P1 — alt-screen + inline viewport only. P2 (DECSTBM/RI scrollback insertion) and P3 (two-region streaming controller) are separate plans.
 
@@ -15,53 +15,53 @@
 ## File Map
 
 **Created:**
-- `packages/cnkcli/src/ui/Composer.tsx` — bottom-anchored prompt input (replaces `Prompt.tsx`)
-- `packages/cnkcli/src/ui/LiveTail.tsx` — bounded inline event tail (replaces `TailPane.tsx`)
-- `packages/cnkcli/src/ui/AgentPicker.tsx` — modal overlay for adapter selection (new)
-- `packages/cnkcli/tests/ui/Composer.test.tsx`
-- `packages/cnkcli/tests/ui/LiveTail.test.tsx`
-- `packages/cnkcli/tests/ui/AgentPicker.test.tsx`
-- `packages/cnkcli/tests/ui/Statusline.test.tsx` (rewritten under opentui test-utils)
-- `packages/cnkcli/tests/ui/App.test.tsx` (rewritten under opentui test-utils)
+- `packages/tui/src/ui/Composer.tsx` — bottom-anchored prompt input (replaces `Prompt.tsx`)
+- `packages/tui/src/ui/LiveTail.tsx` — bounded inline event tail (replaces `TailPane.tsx`)
+- `packages/tui/src/ui/AgentPicker.tsx` — modal overlay for adapter selection (new)
+- `packages/tui/tests/ui/Composer.test.tsx`
+- `packages/tui/tests/ui/LiveTail.test.tsx`
+- `packages/tui/tests/ui/AgentPicker.test.tsx`
+- `packages/tui/tests/ui/Statusline.test.tsx` (rewritten under opentui test-utils)
+- `packages/tui/tests/ui/App.test.tsx` (rewritten under opentui test-utils)
 
 **Modified:**
-- `packages/cnkcli/package.json` — swap `ink` + `ink-testing-library` for `@opentui/core` + `@opentui/react`
-- `packages/cnkcli/tsconfig.json` — set `jsxImportSource: "@opentui/react"`
-- `packages/cnkcli/src/cli.ts` — replace `render()` import with `createCliRenderer` + `createRoot`
-- `packages/cnkcli/src/ui/App.tsx` — full rewrite using opentui components; remove Sidebar wiring; add AgentPicker modal state
-- `packages/cnkcli/src/ui/Statusline.tsx` — adapt to opentui `<box>` + `<text>`
-- `packages/cnkcli/tests/integration/app-dispatch-e2e.test.tsx` — rewrite using `@opentui/react/test-utils`
-- `packages/cnkcli/README.md` — update component diagram + install commands
+- `packages/tui/package.json` — swap `ink` + `ink-testing-library` for `@opentui/core` + `@opentui/react`
+- `packages/tui/tsconfig.json` — set `jsxImportSource: "@opentui/react"`
+- `packages/tui/src/cli.ts` — replace `render()` import with `createCliRenderer` + `createRoot`
+- `packages/tui/src/ui/App.tsx` — full rewrite using opentui components; remove Sidebar wiring; add AgentPicker modal state
+- `packages/tui/src/ui/Statusline.tsx` — adapt to opentui `<box>` + `<text>`
+- `packages/tui/tests/integration/app-dispatch-e2e.test.tsx` — rewrite using `@opentui/react/test-utils`
+- `packages/tui/README.md` — update component diagram + install commands
 
 **Removed:**
-- `packages/cnkcli/src/ui/Sidebar.tsx`
-- `packages/cnkcli/src/ui/TailPane.tsx`
-- `packages/cnkcli/src/ui/Prompt.tsx`
-- `packages/cnkcli/tests/ui/Sidebar.test.tsx` (if exists)
-- `packages/cnkcli/tests/ui/TailPane.test.tsx` (if exists)
-- `packages/cnkcli/tests/ui/Prompt.test.tsx` (if exists)
+- `packages/tui/src/ui/Sidebar.tsx`
+- `packages/tui/src/ui/TailPane.tsx`
+- `packages/tui/src/ui/Prompt.tsx`
+- `packages/tui/tests/ui/Sidebar.test.tsx` (if exists)
+- `packages/tui/tests/ui/TailPane.test.tsx` (if exists)
+- `packages/tui/tests/ui/Prompt.test.tsx` (if exists)
 
 **Untouched** (carry over unchanged):
-- `packages/cnkcli/src/main.ts`
-- `packages/cnkcli/src/daemon/` (client, adapters, types)
-- `packages/cnkcli/src/hooks/useSubagents.ts`
-- `packages/cnkcli/src/hooks/useTail.ts`
-- `packages/cnkcli/src/slash/` (parser, handlers)
-- `packages/cnkcli/src/state/active-agent.ts`
-- `packages/cnkcli/src/state/history.ts`
-- `packages/cnkcli/src/render/time.ts`
-- `packages/cnkcli/src/render/types.ts`
-- All non-ui tests in `packages/cnkcli/tests/`
+- `packages/tui/src/main.ts`
+- `packages/tui/src/daemon/` (client, adapters, types)
+- `packages/tui/src/hooks/useSubagents.ts`
+- `packages/tui/src/hooks/useTail.ts`
+- `packages/tui/src/slash/` (parser, handlers)
+- `packages/tui/src/state/active-agent.ts`
+- `packages/tui/src/state/history.ts`
+- `packages/tui/src/render/time.ts`
+- `packages/tui/src/render/types.ts`
+- All non-ui tests in `packages/tui/tests/`
 
 ---
 
 ### Task 1: Swap dependencies + tsconfig
 
 **Files:**
-- Modify: `packages/cnkcli/package.json`
-- Modify: `packages/cnkcli/tsconfig.json`
+- Modify: `packages/tui/package.json`
+- Modify: `packages/tui/tsconfig.json`
 
-- [ ] **Step 1: Update `packages/cnkcli/package.json` dependency block**
+- [ ] **Step 1: Update `packages/tui/package.json` dependency block**
 
 Replace the existing `dependencies` and `devDependencies` sections so the file contains exactly:
 
@@ -98,7 +98,7 @@ Replace the existing `dependencies` and `devDependencies` sections so the file c
 
 Note: `ink` and `ink-testing-library` are removed. `@opentui/react` provides its own test utilities via `@opentui/react/test-utils` so no separate test lib is needed.
 
-- [ ] **Step 2: Update `packages/cnkcli/tsconfig.json` JSX settings**
+- [ ] **Step 2: Update `packages/tui/tsconfig.json` JSX settings**
 
 Open the file and set `compilerOptions.jsx` to `"react-jsx"` and add `compilerOptions.jsxImportSource` to `"@opentui/react"`. The rest of the file must remain unchanged. Example final value:
 
@@ -131,7 +131,7 @@ Expected: workspace install succeeds; cnkcli build will FAIL because source stil
 - [ ] **Step 4: Commit**
 
 ```bash
-git add packages/cnkcli/package.json packages/cnkcli/tsconfig.json package-lock.json
+git add packages/tui/package.json packages/tui/tsconfig.json package-lock.json
 git commit -m "build(cnkcli): swap ink for @opentui/core + @opentui/react"
 ```
 
@@ -140,12 +140,12 @@ git commit -m "build(cnkcli): swap ink for @opentui/core + @opentui/react"
 ### Task 2: Hello-world boot in cli.ts
 
 **Files:**
-- Modify: `packages/cnkcli/src/cli.ts`
-- Test: `packages/cnkcli/tests/cli-boot.test.ts` (create)
+- Modify: `packages/tui/src/cli.ts`
+- Test: `packages/tui/tests/cli-boot.test.ts` (create)
 
 - [ ] **Step 1: Write the failing test**
 
-Create `packages/cnkcli/tests/cli-boot.test.ts`:
+Create `packages/tui/tests/cli-boot.test.ts`:
 
 ```ts
 import { describe, it, expect } from 'vitest'
@@ -171,12 +171,12 @@ describe('cnkcli boot — opentui smoke', () => {
 Run:
 
 ```bash
-cd packages/cnkcli && npx vitest run tests/cli-boot.test.ts
+cd packages/tui && npx vitest run tests/cli-boot.test.ts
 ```
 
 Expected: FAIL — `Cannot find module '@opentui/core'` or similar import error if `npm install` did not pull the package into `node_modules`. Run `npm install` from the repo root and retry. Test must pass before continuing — this confirms opentui is installed and its API surface matches the spec.
 
-- [ ] **Step 3: Rewrite `packages/cnkcli/src/cli.ts`**
+- [ ] **Step 3: Rewrite `packages/tui/src/cli.ts`**
 
 Replace the entire file contents with:
 
@@ -233,7 +233,7 @@ Note: `renderer.on?.('destroyed', resolve)` uses optional chaining because the e
 - [ ] **Step 4: Run cli-boot test to confirm it still passes**
 
 ```bash
-cd packages/cnkcli && npx vitest run tests/cli-boot.test.ts
+cd packages/tui && npx vitest run tests/cli-boot.test.ts
 ```
 
 Expected: PASS. The test imports the same modules cli.ts now uses.
@@ -249,7 +249,7 @@ Expected: cnkcli build will FAIL because `App.tsx` still imports from `ink`. Cap
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/cli.ts packages/cnkcli/tests/cli-boot.test.ts
+git add packages/tui/src/cli.ts packages/tui/tests/cli-boot.test.ts
 git commit -m "feat(cnkcli): boot via createCliRenderer + createRoot"
 ```
 
@@ -258,12 +258,12 @@ git commit -m "feat(cnkcli): boot via createCliRenderer + createRoot"
 ### Task 3: Port Statusline to opentui
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/Statusline.tsx`
-- Test: `packages/cnkcli/tests/ui/Statusline.test.tsx` (create or rewrite)
+- Modify: `packages/tui/src/ui/Statusline.tsx`
+- Test: `packages/tui/tests/ui/Statusline.test.tsx` (create or rewrite)
 
 - [ ] **Step 1: Write the failing test**
 
-Create `packages/cnkcli/tests/ui/Statusline.test.tsx`:
+Create `packages/tui/tests/ui/Statusline.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -319,12 +319,12 @@ The exact import path `@opentui/react/test-utils` is read from the `test-utils.t
 - [ ] **Step 2: Run test to verify it fails**
 
 ```bash
-cd packages/cnkcli && npx vitest run tests/ui/Statusline.test.tsx
+cd packages/tui && npx vitest run tests/ui/Statusline.test.tsx
 ```
 
 Expected: FAIL — Statusline still imports from `ink`.
 
-- [ ] **Step 3: Rewrite `packages/cnkcli/src/ui/Statusline.tsx`**
+- [ ] **Step 3: Rewrite `packages/tui/src/ui/Statusline.tsx`**
 
 Replace the entire file with:
 
@@ -371,7 +371,7 @@ export function Statusline({
 - [ ] **Step 4: Run test to verify pass**
 
 ```bash
-cd packages/cnkcli && npx vitest run tests/ui/Statusline.test.tsx
+cd packages/tui && npx vitest run tests/ui/Statusline.test.tsx
 ```
 
 Expected: PASS, 3 tests.
@@ -379,7 +379,7 @@ Expected: PASS, 3 tests.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/Statusline.tsx packages/cnkcli/tests/ui/Statusline.test.tsx
+git add packages/tui/src/ui/Statusline.tsx packages/tui/tests/ui/Statusline.test.tsx
 git commit -m "feat(cnkcli): port Statusline to opentui"
 ```
 
@@ -388,12 +388,12 @@ git commit -m "feat(cnkcli): port Statusline to opentui"
 ### Task 4: Composer component (replaces Prompt)
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/Composer.tsx`
-- Test: `packages/cnkcli/tests/ui/Composer.test.tsx` (create)
+- Create: `packages/tui/src/ui/Composer.tsx`
+- Test: `packages/tui/tests/ui/Composer.test.tsx` (create)
 
 - [ ] **Step 1: Write the failing test**
 
-Create `packages/cnkcli/tests/ui/Composer.test.tsx`:
+Create `packages/tui/tests/ui/Composer.test.tsx`:
 
 ```tsx
 import { describe, it, expect, vi } from 'vitest'
@@ -469,12 +469,12 @@ The `typeText` / `fireKey` helpers are common in TUI test libs; consult `@opentu
 - [ ] **Step 2: Run test to verify failure**
 
 ```bash
-cd packages/cnkcli && npx vitest run tests/ui/Composer.test.tsx
+cd packages/tui && npx vitest run tests/ui/Composer.test.tsx
 ```
 
 Expected: FAIL — module not found, Composer doesn't exist.
 
-- [ ] **Step 3: Implement `packages/cnkcli/src/ui/Composer.tsx`**
+- [ ] **Step 3: Implement `packages/tui/src/ui/Composer.tsx`**
 
 ```tsx
 import React, { useRef, useState } from 'react'
@@ -565,7 +565,7 @@ export function Composer({
 - [ ] **Step 4: Run test to verify pass**
 
 ```bash
-cd packages/cnkcli && npx vitest run tests/ui/Composer.test.tsx
+cd packages/tui && npx vitest run tests/ui/Composer.test.tsx
 ```
 
 Expected: PASS, 5 tests. If `key.name`, `key.meta`, or `key.sequence` shapes differ from opentui's actual KeyEvent type, adjust the predicates — but the test contract (submit on Enter, no submit on disabled, history cycle, Alt+Enter newline) stays.
@@ -573,7 +573,7 @@ Expected: PASS, 5 tests. If `key.name`, `key.meta`, or `key.sequence` shapes dif
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/Composer.tsx packages/cnkcli/tests/ui/Composer.test.tsx
+git add packages/tui/src/ui/Composer.tsx packages/tui/tests/ui/Composer.test.tsx
 git commit -m "feat(cnkcli): Composer component (bottom-anchored, useRef buf, history)"
 ```
 
@@ -582,12 +582,12 @@ git commit -m "feat(cnkcli): Composer component (bottom-anchored, useRef buf, hi
 ### Task 5: LiveTail component (replaces TailPane)
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/LiveTail.tsx`
-- Test: `packages/cnkcli/tests/ui/LiveTail.test.tsx` (create)
+- Create: `packages/tui/src/ui/LiveTail.tsx`
+- Test: `packages/tui/tests/ui/LiveTail.test.tsx` (create)
 
 - [ ] **Step 1: Write the failing test**
 
-Create `packages/cnkcli/tests/ui/LiveTail.test.tsx`:
+Create `packages/tui/tests/ui/LiveTail.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -636,12 +636,12 @@ describe('LiveTail (opentui)', () => {
 - [ ] **Step 2: Run test to verify failure**
 
 ```bash
-cd packages/cnkcli && npx vitest run tests/ui/LiveTail.test.tsx
+cd packages/tui && npx vitest run tests/ui/LiveTail.test.tsx
 ```
 
 Expected: FAIL — module not found.
 
-- [ ] **Step 3: Implement `packages/cnkcli/src/ui/LiveTail.tsx`**
+- [ ] **Step 3: Implement `packages/tui/src/ui/LiveTail.tsx`**
 
 ```tsx
 import React from 'react'
@@ -710,7 +710,7 @@ export function LiveTail({ events, subagentId }: LiveTailProps): React.ReactElem
 - [ ] **Step 4: Run test to verify pass**
 
 ```bash
-cd packages/cnkcli && npx vitest run tests/ui/LiveTail.test.tsx
+cd packages/tui && npx vitest run tests/ui/LiveTail.test.tsx
 ```
 
 Expected: PASS, 3 tests.
@@ -718,7 +718,7 @@ Expected: PASS, 3 tests.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/LiveTail.tsx packages/cnkcli/tests/ui/LiveTail.test.tsx
+git add packages/tui/src/ui/LiveTail.tsx packages/tui/tests/ui/LiveTail.test.tsx
 git commit -m "feat(cnkcli): LiveTail component (bounded, no border, replaces TailPane)"
 ```
 
@@ -727,12 +727,12 @@ git commit -m "feat(cnkcli): LiveTail component (bounded, no border, replaces Ta
 ### Task 6: AgentPicker modal
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/AgentPicker.tsx`
-- Test: `packages/cnkcli/tests/ui/AgentPicker.test.tsx` (create)
+- Create: `packages/tui/src/ui/AgentPicker.tsx`
+- Test: `packages/tui/tests/ui/AgentPicker.test.tsx` (create)
 
 - [ ] **Step 1: Write the failing test**
 
-Create `packages/cnkcli/tests/ui/AgentPicker.test.tsx`:
+Create `packages/tui/tests/ui/AgentPicker.test.tsx`:
 
 ```tsx
 import { describe, it, expect, vi } from 'vitest'
@@ -786,12 +786,12 @@ describe('AgentPicker (opentui)', () => {
 - [ ] **Step 2: Run test to verify failure**
 
 ```bash
-cd packages/cnkcli && npx vitest run tests/ui/AgentPicker.test.tsx
+cd packages/tui && npx vitest run tests/ui/AgentPicker.test.tsx
 ```
 
 Expected: FAIL — module not found.
 
-- [ ] **Step 3: Implement `packages/cnkcli/src/ui/AgentPicker.tsx`**
+- [ ] **Step 3: Implement `packages/tui/src/ui/AgentPicker.tsx`**
 
 ```tsx
 import React, { useState } from 'react'
@@ -845,10 +845,10 @@ export function AgentPicker({ selected, onSelect, onCancel }: AgentPickerProps):
 }
 ```
 
-Verify the `ADAPTER_NAMES` export in `packages/cnkcli/src/daemon/adapters.ts` is an array (or array-like) of `AdapterName`. If it is currently exported only as a TypeScript union type, add a named `ADAPTER_NAMES` constant in that file as part of this task:
+Verify the `ADAPTER_NAMES` export in `packages/tui/src/daemon/adapters.ts` is an array (or array-like) of `AdapterName`. If it is currently exported only as a TypeScript union type, add a named `ADAPTER_NAMES` constant in that file as part of this task:
 
 ```ts
-// packages/cnkcli/src/daemon/adapters.ts
+// packages/tui/src/daemon/adapters.ts
 export const ADAPTER_NAMES = [
   'claude-code',
   'codex',
@@ -862,7 +862,7 @@ export type AdapterName = (typeof ADAPTER_NAMES)[number]
 - [ ] **Step 4: Run test to verify pass**
 
 ```bash
-cd packages/cnkcli && npx vitest run tests/ui/AgentPicker.test.tsx
+cd packages/tui && npx vitest run tests/ui/AgentPicker.test.tsx
 ```
 
 Expected: PASS, 4 tests.
@@ -870,7 +870,7 @@ Expected: PASS, 4 tests.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/AgentPicker.tsx packages/cnkcli/tests/ui/AgentPicker.test.tsx packages/cnkcli/src/daemon/adapters.ts
+git add packages/tui/src/ui/AgentPicker.tsx packages/tui/tests/ui/AgentPicker.test.tsx packages/tui/src/daemon/adapters.ts
 git commit -m "feat(cnkcli): AgentPicker modal component"
 ```
 
@@ -879,12 +879,12 @@ git commit -m "feat(cnkcli): AgentPicker modal component"
 ### Task 7: Rewrite App composition
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/App.tsx` (full rewrite)
-- Test: `packages/cnkcli/tests/ui/App.test.tsx` (create or rewrite)
+- Modify: `packages/tui/src/ui/App.tsx` (full rewrite)
+- Test: `packages/tui/tests/ui/App.test.tsx` (create or rewrite)
 
 - [ ] **Step 1: Write the failing test**
 
-Create `packages/cnkcli/tests/ui/App.test.tsx`:
+Create `packages/tui/tests/ui/App.test.tsx`:
 
 ```tsx
 import { describe, it, expect, vi } from 'vitest'
@@ -942,12 +942,12 @@ describe('App composition (opentui)', () => {
 - [ ] **Step 2: Run test to verify failure**
 
 ```bash
-cd packages/cnkcli && npx vitest run tests/ui/App.test.tsx
+cd packages/tui && npx vitest run tests/ui/App.test.tsx
 ```
 
 Expected: FAIL — `App.tsx` still imports from `ink` so the import itself blows up.
 
-- [ ] **Step 3: Rewrite `packages/cnkcli/src/ui/App.tsx`**
+- [ ] **Step 3: Rewrite `packages/tui/src/ui/App.tsx`**
 
 ```tsx
 import React, { useState } from 'react'
@@ -1104,7 +1104,7 @@ export function App({ daemon }: AppProps): React.ReactElement {
 - [ ] **Step 4: Run test to verify pass**
 
 ```bash
-cd packages/cnkcli && npx vitest run tests/ui/App.test.tsx
+cd packages/tui && npx vitest run tests/ui/App.test.tsx
 ```
 
 Expected: PASS, 5 tests.
@@ -1120,7 +1120,7 @@ Expected: SUCCESS. All packages build. If TypeScript complains about `useRendere
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/App.tsx packages/cnkcli/tests/ui/App.test.tsx
+git add packages/tui/src/ui/App.tsx packages/tui/tests/ui/App.test.tsx
 git commit -m "feat(cnkcli): App composition on opentui (Sidebar removed, AgentPicker modal)"
 ```
 
@@ -1129,18 +1129,18 @@ git commit -m "feat(cnkcli): App composition on opentui (Sidebar removed, AgentP
 ### Task 8: Delete dead Ink files + adapt integration test
 
 **Files:**
-- Remove: `packages/cnkcli/src/ui/Sidebar.tsx`
-- Remove: `packages/cnkcli/src/ui/TailPane.tsx`
-- Remove: `packages/cnkcli/src/ui/Prompt.tsx`
-- Remove: `packages/cnkcli/tests/ui/Sidebar.test.tsx` (if exists)
-- Remove: `packages/cnkcli/tests/ui/TailPane.test.tsx` (if exists)
-- Remove: `packages/cnkcli/tests/ui/Prompt.test.tsx` (if exists)
-- Modify: `packages/cnkcli/tests/integration/app-dispatch-e2e.test.tsx`
+- Remove: `packages/tui/src/ui/Sidebar.tsx`
+- Remove: `packages/tui/src/ui/TailPane.tsx`
+- Remove: `packages/tui/src/ui/Prompt.tsx`
+- Remove: `packages/tui/tests/ui/Sidebar.test.tsx` (if exists)
+- Remove: `packages/tui/tests/ui/TailPane.test.tsx` (if exists)
+- Remove: `packages/tui/tests/ui/Prompt.test.tsx` (if exists)
+- Modify: `packages/tui/tests/integration/app-dispatch-e2e.test.tsx`
 
 - [ ] **Step 1: Inventory the dead files**
 
 ```bash
-cd packages/cnkcli && ls tests/ui/ src/ui/
+cd packages/tui && ls tests/ui/ src/ui/
 ```
 
 Note which of `Sidebar.tsx`, `TailPane.tsx`, `Prompt.tsx` and their tests exist.
@@ -1156,7 +1156,7 @@ The `|| true` handles cases where one of the tests didn't exist in the first pla
 
 - [ ] **Step 3: Rewrite the integration test**
 
-Open `packages/cnkcli/tests/integration/app-dispatch-e2e.test.tsx` and replace its contents with:
+Open `packages/tui/tests/integration/app-dispatch-e2e.test.tsx` and replace its contents with:
 
 ```tsx
 import { describe, it, expect, vi } from 'vitest'
@@ -1227,10 +1227,10 @@ git commit -m "refactor(cnkcli): remove Ink files; rewrite e2e on opentui test r
 ### Task 9: Update package docs + verify install path
 
 **Files:**
-- Modify: `packages/cnkcli/README.md`
+- Modify: `packages/tui/README.md`
 - Modify: `CHANGELOG.md` (repo root)
 
-- [ ] **Step 1: Open `packages/cnkcli/README.md`**
+- [ ] **Step 1: Open `packages/tui/README.md`**
 
 Find any references to Ink, `ink-testing-library`, `Sidebar`, `TailPane`, or `Prompt`. Replace with the new component names (`Composer`, `LiveTail`, `AgentPicker`) and update the install/diagrams.
 
@@ -1262,7 +1262,7 @@ Open `CHANGELOG.md` at the repo root. Add under the most-recent `## [Unreleased]
 ```bash
 cd ../.. && npm install
 npm run -ws build
-cd packages/cnkcli && npm link
+cd packages/tui && npm link
 which cnkcli
 ```
 
@@ -1271,7 +1271,7 @@ Expected: `which cnkcli` resolves to a path under `~/.nvm/.../bin/cnkcli`.
 - [ ] **Step 4: Headless smoke**
 
 ```bash
-timeout 1 node packages/cnkcli/dist/main.js < /dev/null 2>&1 | head -20
+timeout 1 node packages/tui/dist/main.js < /dev/null 2>&1 | head -20
 ```
 
 Expected: TUI boots, prints initial frame (statusline + composer prompt), then errors out on raw-mode-not-tty (non-TTY stdin). The error is acceptable; what matters is the frame renders without React/opentui warnings.
@@ -1281,7 +1281,7 @@ If the frame contains stretched bordered boxes — STOP. The structural fix did 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/README.md CHANGELOG.md
+git add packages/tui/README.md CHANGELOG.md
 git commit -m "docs(cnkcli): README + CHANGELOG for OpenTUI rewrite (Phase 1)"
 ```
 
@@ -1298,7 +1298,7 @@ cd /Users/sanchaymittal/github/chanakya/.claude/worktrees/stoic-feistel-0ccbff
 npm run -ws build && npm run -ws test 2>&1 | tail -30
 ```
 
-Expected: all builds succeed, all tests pass. The pre-existing race-28 baseline flake in `packages/cnk/` is unrelated to cnkcli; ignore it but capture the test totals.
+Expected: all builds succeed, all tests pass. The pre-existing race-28 baseline flake in `packages/daemon/` is unrelated to cnkcli; ignore it but capture the test totals.
 
 - [ ] **Step 2: Push branch**
 
@@ -1329,7 +1329,7 @@ gh pr create --title "feat(cnkcli): OpenTUI rewrite Phase 1 — renderer parity"
 
 - [x] Component tests for Composer, Statusline, LiveTail, AgentPicker, App (via `@opentui/react/test-utils`).
 - [x] Integration e2e: `tests/integration/app-dispatch-e2e.test.tsx` drives App composition end-to-end through a fake daemon.
-- [x] Headless smoke: `timeout 1 node packages/cnkcli/dist/main.js < /dev/null` boots without React/opentui warnings.
+- [x] Headless smoke: `timeout 1 node packages/tui/dist/main.js < /dev/null` boots without React/opentui warnings.
 - [ ] Live verify on a real terminal after merge: dispatch a long-running subagent, confirm no ghost borders and LiveTail bounded to 10 rows.
 EOF
 )"
@@ -1368,6 +1368,6 @@ P2 + P3 are explicitly out of scope, per the spec's phasing §9. Plan covers all
 
 **Placeholder scan:** No TBDs. Every code block contains compilable code. The two acknowledged unknowns are the exact opentui `KeyEvent` shape and the `@opentui/react/test-utils` export names — both are read from the live README at task time and named explicitly in the task ("if shape differs, adjust") so the implementer knows to verify rather than guess.
 
-**Type consistency:** `ADAPTER_NAMES` is introduced in Task 6 and used in Task 6 + Task 7. `AdapterName` type is re-exported from `daemon/adapters.ts` already. `DaemonClient` interface used in Task 7 + Task 8 matches the existing `packages/cnkcli/src/daemon/client.ts` shape (verified via package source). `SubRow` and `AgentEvent` types unchanged.
+**Type consistency:** `ADAPTER_NAMES` is introduced in Task 6 and used in Task 6 + Task 7. `AdapterName` type is re-exported from `daemon/adapters.ts` already. `DaemonClient` interface used in Task 7 + Task 8 matches the existing `packages/tui/src/daemon/client.ts` shape (verified via package source). `SubRow` and `AgentEvent` types unchanged.
 
 **Scope check:** P1 alone is ~600-900 LOC across 10 tasks. Each task is independently testable + committable. Single PR feasible. P2 and P3 are explicitly out of scope and have their own future plans.

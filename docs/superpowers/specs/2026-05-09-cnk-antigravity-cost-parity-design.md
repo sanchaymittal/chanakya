@@ -3,7 +3,7 @@
 **Status:** Draft (awaiting user review)
 **Author:** Claude (Opus 4.7) on `docs/cnk-antigravity-cost-parity`
 **Date:** 2026-05-09
-**Scope:** `packages/cnk/src/adapters/antigravity.ts` + 1 new file
+**Scope:** `packages/daemon/src/adapters/antigravity.ts` + 1 new file
 **Estimated delta:** ~120 LOC (1 new file ~70 LOC, adapter delta ~50 LOC) + tests
 
 ---
@@ -24,7 +24,7 @@ antigravity-gpt-oss-120b
 
 ### 1.2 Where the cnk adapter stands
 
-`packages/cnk/src/adapters/antigravity.ts` emits `message + done + error` only. It documents (lines 8–13):
+`packages/daemon/src/adapters/antigravity.ts` emits `message + done + error` only. It documents (lines 8–13):
 
 > AG's runAgent does not surface tool_call/tool_result events through its public logger interface. Usage events are unavailable because AG has no streaming token-count callback — snapshotUsage/diffUsage require a completed run and produce no yield-able event after drain.
 
@@ -32,7 +32,7 @@ That comment is correct in spirit but the underlying reason is stronger than sta
 
 ### 1.3 Precedent — Gemini PR #394 (2026-05-09)
 
-The gemini adapter just shipped cost parity with claude.ts using the canonical event shape from `packages/cnk/src/adapter.ts:30-55`:
+The gemini adapter just shipped cost parity with claude.ts using the canonical event shape from `packages/daemon/src/adapter.ts:30-55`:
 
 - `inputTokens` = uncached delta (matches claude.ts SDK semantics)
 - `cacheCreationInputTokens`, `ephemeral5mInputTokens`, `ephemeral1hInputTokens` = 0 unconditionally (gemini has no cache)
@@ -115,7 +115,7 @@ So the design requires switching the adapter's loader from `await import` → `c
 
 ### 4.2 Mechanism
 
-A new module `packages/cnk/src/adapters/antigravity-usage-patch.ts` exports:
+A new module `packages/daemon/src/adapters/antigravity-usage-patch.ts` exports:
 
 ```ts
 const INSTALLED = Symbol.for('cnk.antigravity.usage-patch')
@@ -338,7 +338,7 @@ Field-level rationale:
 
 ## 7. Tests
 
-Vitest, in `packages/cnk/tests/antigravity-adapter.test.ts` (extend existing file).
+Vitest, in `packages/daemon/tests/antigravity-adapter.test.ts` (extend existing file).
 
 ### 7.1 Existing tests
 
@@ -423,10 +423,10 @@ Pass an unrecognized model key (e.g. `antigravity-future-model`). Assert ratio f
 ## 11. Acceptance criteria
 
 1. `start()` of an antigravity dispatch emits exactly one `usage` event before its terminal `done` or `error` event, when at least one turn ran.
-2. The `usage` event matches the canonical `AgentEvent` shape from `packages/cnk/src/adapter.ts:30-55`, with the field values defined in §6.
+2. The `usage` event matches the canonical `AgentEvent` shape from `packages/daemon/src/adapter.ts:30-55`, with the field values defined in §6.
 3. Two concurrent antigravity dispatches each emit independent `usage` events, with token counts attributed correctly to their own runs.
 4. Existing `antigravity-adapter.test.ts` cases pass unmodified (other than the loader-signature update).
-5. `npm run build` and `npm run test` in `packages/cnk` are green.
+5. `npm run build` and `npm run test` in `packages/daemon` are green.
 6. Dashboard surfaces antigravity usage with `serviceTier: 'antigravity-estimate'` distinguishable from `claude` and `free-oauth` (gemini).
 
 ---

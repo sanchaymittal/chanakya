@@ -49,15 +49,15 @@
 - `__tests__/ActiveHistoryPanel.test.tsx`
 - `__tests__/LiveTail.test.tsx`
 - `__tests__/App.test.tsx`
-- `__tests__/markdown.test.ts` (location: `packages/cnkcli/src/render/__tests__/`)
-- `__tests__/useSubagents.test.ts` (location: `packages/cnkcli/src/hooks/__tests__/`)
+- `__tests__/markdown.test.ts` (location: `packages/tui/src/render/__tests__/`)
+- `__tests__/useSubagents.test.ts` (location: `packages/tui/src/hooks/__tests__/`)
 - `__tests__/phase.test.ts` (extends existing render/phase tests)
 
 ---
 
 ## Conventions
 
-- All test commands run from repo root: `bun --bun run vitest run packages/cnkcli/src/<path>/__tests__/<name>.test.tsx`
+- All test commands run from repo root: `bun --bun run vitest run packages/tui/src/<path>/__tests__/<name>.test.tsx`
 - Per memory rule [[reference_opentui_react_test_utils_recipe_2026_05_12]]: use `testRender(<C />, {width, height})` from `@opentui/react/testing`; assertions on `captureCharFrame()` output; key escape sequences need `act` + `mockInput.pressKeys()` wrappers
 - Per memory rule [[feedback_parallel_vitest_contention_macos_2026_05_14]]: do NOT run cnkcli + cnk vitest concurrently; run serially with `bun --bun run vitest run` per package
 - Per memory rule on opentui: `<text>` uses `fg` prop (NOT `color`); border = `border={true} borderStyle="single"`; component return type = `React.ReactNode` (NOT `React.ReactElement`)
@@ -68,7 +68,7 @@
 ## Task 1: Extend `usage` AgentEvent type with token fields
 
 **Files:**
-- Modify: `packages/cnkcli/src/render/types.ts:19`
+- Modify: `packages/tui/src/render/types.ts:19`
 - Test: (covered by Task 3 hook accumulator test — type-level change has no behavior to test on its own)
 
 - [ ] **Step 1: Edit `render/types.ts:19`**
@@ -85,13 +85,13 @@ With:
 
 - [ ] **Step 2: Verify tsc clean**
 
-Run: `cd packages/cnkcli && bun --bun run tsc --noEmit 2>&1 | tail -20`
+Run: `cd packages/tui && bun --bun run tsc --noEmit 2>&1 | tail -20`
 Expected: no new errors. Existing usage-event consumers all use object-destructuring; new optional fields don't break.
 
 - [ ] **Step 3: Commit**
 
 ```bash
-git add packages/cnkcli/src/render/types.ts
+git add packages/tui/src/render/types.ts
 git commit -m "feat(cnkcli): extend usage AgentEvent w/ token fields
 
 inputTokens/outputTokens/cachedTokens (optional) match what cnk
@@ -107,14 +107,14 @@ Refs: spec §4.11, advisor #2 B3"
 ## Task 2: Add `readAllUsageEvents` helper in `render/phase.ts`
 
 **Files:**
-- Modify: `packages/cnkcli/src/render/phase.ts`
-- Test: `packages/cnkcli/src/render/__tests__/phase.test.ts`
+- Modify: `packages/tui/src/render/phase.ts`
+- Test: `packages/tui/src/render/__tests__/phase.test.ts`
 
 **Why a separate file-read fn:** Per memory rule [[project_chanakya_cnkcli_chat_active_history_2026_05_13]], `tailEvents()` uses a 32KB tail window which silently misses early events on long-running JSONLs. Token accumulator MUST see all `usage` events to avoid undercount. Usage events are small (<1KB each) so full-file read is cheap.
 
 - [ ] **Step 1: Write the failing test**
 
-Append to `packages/cnkcli/src/render/__tests__/phase.test.ts` (file already exists from prior PRs):
+Append to `packages/tui/src/render/__tests__/phase.test.ts` (file already exists from prior PRs):
 
 ```ts
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -180,12 +180,12 @@ describe('readAllUsageEvents', () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/render/__tests__/phase.test.ts -t readAllUsageEvents`
+Run: `bun --bun run vitest run packages/tui/src/render/__tests__/phase.test.ts -t readAllUsageEvents`
 Expected: FAIL with "readAllUsageEvents is not a function" or similar import error.
 
 - [ ] **Step 3: Implement `readAllUsageEvents` in `render/phase.ts`**
 
-Add at end of `packages/cnkcli/src/render/phase.ts`:
+Add at end of `packages/tui/src/render/phase.ts`:
 
 ```ts
 import { readFileSync } from 'node:fs'
@@ -234,13 +234,13 @@ export function readAllUsageEvents(
 
 - [ ] **Step 4: Run tests, expect pass**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/render/__tests__/phase.test.ts`
+Run: `bun --bun run vitest run packages/tui/src/render/__tests__/phase.test.ts`
 Expected: all readAllUsageEvents tests PASS, all existing phase tests still PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/render/phase.ts packages/cnkcli/src/render/__tests__/phase.test.ts
+git add packages/tui/src/render/phase.ts packages/tui/src/render/__tests__/phase.test.ts
 git commit -m "feat(cnkcli): readAllUsageEvents — full-JSONL usage reader
 
 Token accumulator must NOT use tailEvents() 32KB window
@@ -256,12 +256,12 @@ Refs: spec §4.12, advisor #2 B3"
 ## Task 3: Accumulate tokens in `useSubagents` hook
 
 **Files:**
-- Modify: `packages/cnkcli/src/hooks/useSubagents.ts`
-- Test: `packages/cnkcli/src/hooks/__tests__/useSubagents.test.ts` (create if absent)
+- Modify: `packages/tui/src/hooks/useSubagents.ts`
+- Test: `packages/tui/src/hooks/__tests__/useSubagents.test.ts` (create if absent)
 
 - [ ] **Step 1: Write the failing test**
 
-Create `packages/cnkcli/src/hooks/__tests__/useSubagents.test.ts`:
+Create `packages/tui/src/hooks/__tests__/useSubagents.test.ts`:
 
 ```ts
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -326,7 +326,7 @@ describe('loadSubagents — token accumulator', () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/hooks/__tests__/useSubagents.test.ts`
+Run: `bun --bun run vitest run packages/tui/src/hooks/__tests__/useSubagents.test.ts`
 Expected: FAIL — `rows[0].tokensIn` is undefined.
 
 - [ ] **Step 3: Modify `hooks/useSubagents.ts`**
@@ -413,13 +413,13 @@ export function useSubagents(): SubRow[] {
 
 - [ ] **Step 4: Run tests, expect pass**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/hooks/__tests__/useSubagents.test.ts`
+Run: `bun --bun run vitest run packages/tui/src/hooks/__tests__/useSubagents.test.ts`
 Expected: both new tests PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/hooks/useSubagents.ts packages/cnkcli/src/hooks/__tests__/useSubagents.test.ts
+git add packages/tui/src/hooks/useSubagents.ts packages/tui/src/hooks/__tests__/useSubagents.test.ts
 git commit -m "feat(cnkcli): accumulate per-subagent token counts on SubRow
 
 Adds tokensIn/Out/Cached fields driven by readAllUsageEvents.
@@ -434,12 +434,12 @@ Refs: spec §4.12"
 ## Task 4: Extend markdown parser with `header` + `numbered` nodes
 
 **Files:**
-- Modify: `packages/cnkcli/src/render/markdown.ts`
-- Test: extend `packages/cnkcli/src/render/__tests__/markdown.test.ts` (created in PR #426)
+- Modify: `packages/tui/src/render/markdown.ts`
+- Test: extend `packages/tui/src/render/__tests__/markdown.test.ts` (created in PR #426)
 
 - [ ] **Step 1: Write the failing tests**
 
-Append to `packages/cnkcli/src/render/__tests__/markdown.test.ts`:
+Append to `packages/tui/src/render/__tests__/markdown.test.ts`:
 
 ```ts
 import { describe, it, expect } from 'vitest'
@@ -481,7 +481,7 @@ describe('parseMarkdown — header + numbered extensions', () => {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/render/__tests__/markdown.test.ts -t "header + numbered"`
+Run: `bun --bun run vitest run packages/tui/src/render/__tests__/markdown.test.ts -t "header + numbered"`
 Expected: FAIL — new node types don't exist.
 
 - [ ] **Step 3: Modify `render/markdown.ts`**
@@ -592,13 +592,13 @@ function parseLines(text: string): MdNode[] {
 
 - [ ] **Step 4: Run tests, expect pass**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/render/__tests__/markdown.test.ts`
+Run: `bun --bun run vitest run packages/tui/src/render/__tests__/markdown.test.ts`
 Expected: all new + existing markdown tests PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/render/markdown.ts packages/cnkcli/src/render/__tests__/markdown.test.ts
+git add packages/tui/src/render/markdown.ts packages/tui/src/render/__tests__/markdown.test.ts
 git commit -m "feat(cnkcli): markdown header + numbered MdNode types
 
 Detects # H1 / ## H2 / etc. headers and 'N. text' numbered
@@ -614,12 +614,12 @@ Refs: spec §4.10, advisor #2 N2"
 ## Task 5: New `BannerHeader.tsx`
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/BannerHeader.tsx`
-- Create test: `packages/cnkcli/src/ui/__tests__/BannerHeader.test.tsx`
+- Create: `packages/tui/src/ui/BannerHeader.tsx`
+- Create test: `packages/tui/src/ui/__tests__/BannerHeader.test.tsx`
 
 - [ ] **Step 1: Write the failing test**
 
-Create `packages/cnkcli/src/ui/__tests__/BannerHeader.test.tsx`:
+Create `packages/tui/src/ui/__tests__/BannerHeader.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -656,7 +656,7 @@ describe('BannerHeader', () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/BannerHeader.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/BannerHeader.test.tsx`
 Expected: FAIL — cannot import BannerHeader.
 
 - [ ] **Step 3: Create `ui/BannerHeader.tsx`**
@@ -714,13 +714,13 @@ export function BannerHeader({ version, bunVersion, adapters, cwd }: BannerHeade
 
 - [ ] **Step 4: Run test, expect pass**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/BannerHeader.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/BannerHeader.test.tsx`
 Expected: both tests PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/BannerHeader.tsx packages/cnkcli/src/ui/__tests__/BannerHeader.test.tsx
+git add packages/tui/src/ui/BannerHeader.tsx packages/tui/src/ui/__tests__/BannerHeader.test.tsx
 git commit -m "feat(cnkcli): BannerHeader — top-of-app brand row
 
 Mascot + name + version + bun + adapters + cwd. Narrow-mode
@@ -734,12 +734,12 @@ Refs: spec §4.1"
 ## Task 6: New `ToolCallGroup.tsx`
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/ToolCallGroup.tsx`
-- Create test: `packages/cnkcli/src/ui/__tests__/ToolCallGroup.test.tsx`
+- Create: `packages/tui/src/ui/ToolCallGroup.tsx`
+- Create test: `packages/tui/src/ui/__tests__/ToolCallGroup.test.tsx`
 
 - [ ] **Step 1: Write the failing test**
 
-Create `packages/cnkcli/src/ui/__tests__/ToolCallGroup.test.tsx`:
+Create `packages/tui/src/ui/__tests__/ToolCallGroup.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -795,7 +795,7 @@ describe('ToolCallGroup', () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/ToolCallGroup.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/ToolCallGroup.test.tsx`
 Expected: FAIL — cannot import ToolCallGroup.
 
 - [ ] **Step 3: Create `ui/ToolCallGroup.tsx`**
@@ -854,13 +854,13 @@ export function ToolCallGroup({ events }: ToolCallGroupProps): React.ReactNode {
 
 - [ ] **Step 4: Run test, expect pass**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/ToolCallGroup.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/ToolCallGroup.test.tsx`
 Expected: all 3 tests PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/ToolCallGroup.tsx packages/cnkcli/src/ui/__tests__/ToolCallGroup.test.tsx
+git add packages/tui/src/ui/ToolCallGroup.tsx packages/tui/src/ui/__tests__/ToolCallGroup.test.tsx
 git commit -m "feat(cnkcli): ToolCallGroup — claude-code-style ● tool + └ result
 
 Collates tool_call + tool_result by callId. Skill special-cased
@@ -874,12 +874,12 @@ Refs: spec §4.2"
 ## Task 7: New `ThinkingTicker.tsx`
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/ThinkingTicker.tsx`
-- Create test: `packages/cnkcli/src/ui/__tests__/ThinkingTicker.test.tsx`
+- Create: `packages/tui/src/ui/ThinkingTicker.tsx`
+- Create test: `packages/tui/src/ui/__tests__/ThinkingTicker.test.tsx`
 
 - [ ] **Step 1: Write the failing test**
 
-Create `packages/cnkcli/src/ui/__tests__/ThinkingTicker.test.tsx`:
+Create `packages/tui/src/ui/__tests__/ThinkingTicker.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -928,7 +928,7 @@ describe('ThinkingTicker', () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/ThinkingTicker.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/ThinkingTicker.test.tsx`
 Expected: FAIL — cannot import ThinkingTicker.
 
 - [ ] **Step 3: Create `ui/ThinkingTicker.tsx`**
@@ -972,13 +972,13 @@ export function ThinkingTicker({
 
 - [ ] **Step 4: Run test, expect pass**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/ThinkingTicker.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/ThinkingTicker.test.tsx`
 Expected: all 3 tests PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/ThinkingTicker.tsx packages/cnkcli/src/ui/__tests__/ThinkingTicker.test.tsx
+git add packages/tui/src/ui/ThinkingTicker.tsx packages/tui/src/ui/__tests__/ThinkingTicker.test.tsx
 git commit -m "feat(cnkcli): ThinkingTicker — per-subagent thinking indicator
 
 cnkcli-original verb list (NOT Anthropic-brand 'Tomfoolering').
@@ -992,12 +992,12 @@ Refs: spec §4.3, advisor #2 B2"
 ## Task 8: New `TaskList.tsx`
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/TaskList.tsx`
-- Create test: `packages/cnkcli/src/ui/__tests__/TaskList.test.tsx`
+- Create: `packages/tui/src/ui/TaskList.tsx`
+- Create test: `packages/tui/src/ui/__tests__/TaskList.test.tsx`
 
 - [ ] **Step 1: Write the failing test**
 
-Create `packages/cnkcli/src/ui/__tests__/TaskList.test.tsx`:
+Create `packages/tui/src/ui/__tests__/TaskList.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -1031,7 +1031,7 @@ describe('TaskList', () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/TaskList.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/TaskList.test.tsx`
 Expected: FAIL — cannot import TaskList.
 
 - [ ] **Step 3: Create `ui/TaskList.tsx`**
@@ -1076,13 +1076,13 @@ export function TaskList({ phase }: TaskListProps): React.ReactNode {
 
 - [ ] **Step 4: Run test, expect pass**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/TaskList.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/TaskList.test.tsx`
 Expected: both tests PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/TaskList.tsx packages/cnkcli/src/ui/__tests__/TaskList.test.tsx
+git add packages/tui/src/ui/TaskList.tsx packages/tui/src/ui/__tests__/TaskList.test.tsx
 git commit -m "feat(cnkcli): TaskList — static 4-phase progress tracker
 
 Maps subagent phase → ✓/■/□ for init/tool/message/done. cnk
@@ -1097,12 +1097,12 @@ Refs: spec §4.4"
 ## Task 9: New `AgentChip.tsx`
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/AgentChip.tsx`
-- Create test: `packages/cnkcli/src/ui/__tests__/AgentChip.test.tsx`
+- Create: `packages/tui/src/ui/AgentChip.tsx`
+- Create test: `packages/tui/src/ui/__tests__/AgentChip.test.tsx`
 
 - [ ] **Step 1: Write the failing test**
 
-Create `packages/cnkcli/src/ui/__tests__/AgentChip.test.tsx`:
+Create `packages/tui/src/ui/__tests__/AgentChip.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -1130,7 +1130,7 @@ describe('AgentChip', () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/AgentChip.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/AgentChip.test.tsx`
 Expected: FAIL — cannot import AgentChip.
 
 - [ ] **Step 3: Create `ui/AgentChip.tsx`**
@@ -1155,13 +1155,13 @@ export function AgentChip({ activeAgent }: AgentChipProps): React.ReactNode {
 
 - [ ] **Step 4: Run test, expect pass**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/AgentChip.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/AgentChip.test.tsx`
 Expected: both tests PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/AgentChip.tsx packages/cnkcli/src/ui/__tests__/AgentChip.test.tsx
+git add packages/tui/src/ui/AgentChip.tsx packages/tui/src/ui/__tests__/AgentChip.test.tsx
 git commit -m "feat(cnkcli): AgentChip — bordered @name above Composer
 
 Replaces in-line [agent] prefix in Composer. Hidden when no
@@ -1175,16 +1175,16 @@ Refs: spec §4.5"
 ## Task 10: Rewrite `Statusline.tsx` to 2-row claude-code-style footer
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/Statusline.tsx`
-- Modify test: `packages/cnkcli/src/ui/__tests__/Statusline.test.tsx`
+- Modify: `packages/tui/src/ui/Statusline.tsx`
+- Modify test: `packages/tui/src/ui/__tests__/Statusline.test.tsx`
 
 - [ ] **Step 1: Read existing Statusline test**
 
-Run: `cat packages/cnkcli/src/ui/__tests__/Statusline.test.tsx | head -50` to refresh on existing assertions; existing tests must keep passing structurally (allow text changes).
+Run: `cat packages/tui/src/ui/__tests__/Statusline.test.tsx | head -50` to refresh on existing assertions; existing tests must keep passing structurally (allow text changes).
 
 - [ ] **Step 2: Add new test for 2-row format**
 
-Append to `packages/cnkcli/src/ui/__tests__/Statusline.test.tsx`:
+Append to `packages/tui/src/ui/__tests__/Statusline.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -1233,7 +1233,7 @@ describe('Statusline — 2-row claude-code-style', () => {
 
 - [ ] **Step 3: Run test, expect fail**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/Statusline.test.tsx -t "2-row"`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/Statusline.test.tsx -t "2-row"`
 Expected: FAIL — props don't exist on Statusline.
 
 - [ ] **Step 4: Rewrite `ui/Statusline.tsx`**
@@ -1310,13 +1310,13 @@ export function Statusline({
 
 - [ ] **Step 5: Run all Statusline tests**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/Statusline.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/Statusline.test.tsx`
 Expected: all PASS (new + existing).
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/Statusline.tsx packages/cnkcli/src/ui/__tests__/Statusline.test.tsx
+git add packages/tui/src/ui/Statusline.tsx packages/tui/src/ui/__tests__/Statusline.test.tsx
 git commit -m "feat(cnkcli): Statusline — rewrite to 2-row claude-code-style
 
 Row 1: → cwd git:(branch) | bun X.Y · agent | intent | adapter
@@ -1333,12 +1333,12 @@ Refs: spec §4.6, advisor #2 N5"
 ## Task 11: Extend `HintLine.tsx` w/ `x` + `ctrl+x ctrl+k` keymap
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/HintLine.tsx`
-- Modify test: `packages/cnkcli/src/ui/__tests__/HintLine.test.tsx`
+- Modify: `packages/tui/src/ui/HintLine.tsx`
+- Modify test: `packages/tui/src/ui/__tests__/HintLine.test.tsx`
 
 - [ ] **Step 1: Add test**
 
-Append to `packages/cnkcli/src/ui/__tests__/HintLine.test.tsx`:
+Append to `packages/tui/src/ui/__tests__/HintLine.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -1360,7 +1360,7 @@ describe('HintLine — extended keymap', () => {
 
 - [ ] **Step 2: Run test, expect fail**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/HintLine.test.tsx -t "extended"`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/HintLine.test.tsx -t "extended"`
 Expected: FAIL — keymap text doesn't include `ctrl+x ctrl+k`.
 
 - [ ] **Step 3: Modify `ui/HintLine.tsx`**
@@ -1392,13 +1392,13 @@ export function HintLine({ focus }: HintLineProps): React.ReactNode {
 
 - [ ] **Step 4: Run tests, expect pass**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/HintLine.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/HintLine.test.tsx`
 Expected: all PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/HintLine.tsx packages/cnkcli/src/ui/__tests__/HintLine.test.tsx
+git add packages/tui/src/ui/HintLine.tsx packages/tui/src/ui/__tests__/HintLine.test.tsx
 git commit -m "feat(cnkcli): HintLine — x cancel + ctrl+x ctrl+k cancel-all
 
 Hint text only. Key wiring lands in T13 via App.tsx.
@@ -1411,12 +1411,12 @@ Refs: spec §4.7"
 ## Task 12: Extend `ActiveHistoryPanel.tsx` — tokens column + `●/○` markers + tree-glyph
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/ActiveHistoryPanel.tsx`
-- Modify test: `packages/cnkcli/src/ui/__tests__/ActiveHistoryPanel.test.tsx`
+- Modify: `packages/tui/src/ui/ActiveHistoryPanel.tsx`
+- Modify test: `packages/tui/src/ui/__tests__/ActiveHistoryPanel.test.tsx`
 
 - [ ] **Step 1: Add test**
 
-Append to `packages/cnkcli/src/ui/__tests__/ActiveHistoryPanel.test.tsx`:
+Append to `packages/tui/src/ui/__tests__/ActiveHistoryPanel.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -1460,7 +1460,7 @@ describe('ActiveHistoryPanel — extensions', () => {
 
 - [ ] **Step 2: Run test, expect fail**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/ActiveHistoryPanel.test.tsx -t "extensions"`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/ActiveHistoryPanel.test.tsx -t "extensions"`
 Expected: FAIL — markers + tokens absent.
 
 - [ ] **Step 3: Modify `ui/ActiveHistoryPanel.tsx`**
@@ -1582,13 +1582,13 @@ export function ActiveHistoryPanel({
 
 - [ ] **Step 4: Run tests, expect pass**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/ActiveHistoryPanel.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/ActiveHistoryPanel.test.tsx`
 Expected: all PASS (new + existing).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/ActiveHistoryPanel.tsx packages/cnkcli/src/ui/__tests__/ActiveHistoryPanel.test.tsx
+git add packages/tui/src/ui/ActiveHistoryPanel.tsx packages/tui/src/ui/__tests__/ActiveHistoryPanel.test.tsx
 git commit -m "feat(cnkcli): ActiveHistoryPanel — ●/○ markers + tokens column
 
 Selected row = ● in theme.accent; unselected = ○ in theme.dim.
@@ -1602,12 +1602,12 @@ Refs: spec §4.8"
 ## Task 13: Wire ToolCallGroup + ThinkingTicker + TaskList + header/numbered markdown into `LiveTail.tsx`
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/LiveTail.tsx`
-- Modify test: `packages/cnkcli/src/ui/__tests__/LiveTail.test.tsx`
+- Modify: `packages/tui/src/ui/LiveTail.tsx`
+- Modify test: `packages/tui/src/ui/__tests__/LiveTail.test.tsx`
 
 - [ ] **Step 1: Add test for new behavior**
 
-Append to `packages/cnkcli/src/ui/__tests__/LiveTail.test.tsx`:
+Append to `packages/tui/src/ui/__tests__/LiveTail.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -1659,7 +1659,7 @@ describe('LiveTail — claude-code-style rendering', () => {
 
 - [ ] **Step 2: Run test, expect fail**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/LiveTail.test.tsx -t "claude-code-style"`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/LiveTail.test.tsx -t "claude-code-style"`
 Expected: FAIL — ToolCallGroup not yet wired; markdown header/numbered not yet rendered.
 
 - [ ] **Step 3: Modify `ui/LiveTail.tsx`**
@@ -1788,13 +1788,13 @@ export function LiveTail({ events, subagentId }: LiveTailProps): React.ReactNode
 
 - [ ] **Step 4: Run tests, expect pass**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/LiveTail.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/LiveTail.test.tsx`
 Expected: all PASS (new + existing).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/LiveTail.tsx packages/cnkcli/src/ui/__tests__/LiveTail.test.tsx
+git add packages/tui/src/ui/LiveTail.tsx packages/tui/src/ui/__tests__/LiveTail.test.tsx
 git commit -m "feat(cnkcli): LiveTail wires ToolCallGroup + markdown header/numbered
 
 tool_call + tool_result events handled exclusively by
@@ -1810,12 +1810,12 @@ Refs: spec §4.9, §4.10"
 ## Task 14: Wire BannerHeader + AgentChip + ThinkingTicker + TaskList in `App.tsx` + extend key handlers
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/App.tsx`
-- Modify test: `packages/cnkcli/src/ui/__tests__/App.test.tsx`
+- Modify: `packages/tui/src/ui/App.tsx`
+- Modify test: `packages/tui/src/ui/__tests__/App.test.tsx`
 
 - [ ] **Step 1: Add integration test**
 
-Append to `packages/cnkcli/src/ui/__tests__/App.test.tsx`:
+Append to `packages/tui/src/ui/__tests__/App.test.tsx`:
 
 ```tsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -1857,7 +1857,7 @@ describe('App — claude-code visual clone integration', () => {
 
 - [ ] **Step 2: Run test, expect fail**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/App.test.tsx -t "claude-code visual clone"`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/App.test.tsx -t "claude-code visual clone"`
 Expected: FAIL — BannerHeader not yet mounted.
 
 - [ ] **Step 3: Modify `ui/App.tsx`**
@@ -2020,23 +2020,23 @@ const chordTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
 - [ ] **Step 4: Run tests, expect pass**
 
-Run: `bun --bun run vitest run packages/cnkcli/src/ui/__tests__/App.test.tsx`
+Run: `bun --bun run vitest run packages/tui/src/ui/__tests__/App.test.tsx`
 Expected: all PASS (new + existing).
 
 - [ ] **Step 5: Run full cnkcli suite**
 
-Run: `bun --bun run vitest run packages/cnkcli`
+Run: `bun --bun run vitest run packages/tui`
 Expected: ALL PASS, count ≥ 206 (current main baseline). NO test deletions.
 
 - [ ] **Step 6: tsc clean**
 
-Run: `cd packages/cnkcli && bun --bun run tsc --noEmit 2>&1 | tail -20`
+Run: `cd packages/tui && bun --bun run tsc --noEmit 2>&1 | tail -20`
 Expected: no new errors.
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/App.tsx packages/cnkcli/src/ui/__tests__/App.test.tsx
+git add packages/tui/src/ui/App.tsx packages/tui/src/ui/__tests__/App.test.tsx
 git commit -m "feat(cnkcli): App mounts BannerHeader + AgentChip + ticker + tasklist
 
 Top-of-app banner. AgentChip above Composer. ThinkingTicker +
@@ -2052,38 +2052,38 @@ Refs: spec §4 (all components wired)"
 ## Task 15: Build verification + PTY visual smoke + README/CHANGELOG
 
 **Files:**
-- Modify: `packages/cnkcli/README.md`
-- Modify: `packages/cnkcli/CHANGELOG.md` (if present) or root `CHANGELOG.md`
+- Modify: `packages/tui/README.md`
+- Modify: `packages/tui/CHANGELOG.md` (if present) or root `CHANGELOG.md`
 
 - [ ] **Step 1: Build cnkcli**
 
-Run: `cd packages/cnkcli && bun --bun run build 2>&1 | tail -20`
+Run: `cd packages/tui && bun --bun run build 2>&1 | tail -20`
 Expected: build succeeds, `dist/main.js` updated.
 
 - [ ] **Step 2: Run full cnkcli test suite**
 
-Run: `bun --bun run vitest run packages/cnkcli`
+Run: `bun --bun run vitest run packages/tui`
 Expected: ALL PASS, count ≥ 206.
 
 - [ ] **Step 3: Run full cnk test suite (sanity — cnk source untouched)**
 
-Run: `bun --bun run vitest run packages/cnk`
+Run: `bun --bun run vitest run packages/daemon`
 Expected: PASSES same as main baseline (current main: 620 pass per memory).
 
 - [ ] **Step 4: PTY smoke render at 120x40**
 
 Run:
 ```bash
-script -q /tmp/cnkcli-render.txt /bin/sh -c 'stty rows 40 cols 120; bun packages/cnkcli/dist/main.js </dev/null' || true
+script -q /tmp/cnkcli-render.txt /bin/sh -c 'stty rows 40 cols 120; bun packages/tui/dist/main.js </dev/null' || true
 sleep 2
-pkill -f "bun packages/cnkcli/dist/main.js" 2>/dev/null
+pkill -f "bun packages/tui/dist/main.js" 2>/dev/null
 cat /tmp/cnkcli-render.txt | head -40
 ```
 Expected: `cnkcli` + version visible in top rows; statusline shows `→ <cwd> git:(branch) | bun ...` near bottom.
 
 - [ ] **Step 5: Update README**
 
-In `packages/cnkcli/README.md`, add or update UX section:
+In `packages/tui/README.md`, add or update UX section:
 
 ```markdown
 ## UX (Claude Code-style visual)
@@ -2129,7 +2129,7 @@ Add entry to root `CHANGELOG.md`:
 - [ ] **Step 7: Commit docs**
 
 ```bash
-git add packages/cnkcli/README.md CHANGELOG.md
+git add packages/tui/README.md CHANGELOG.md
 git commit -m "docs(cnkcli): README + CHANGELOG for claude-code visual clone"
 ```
 

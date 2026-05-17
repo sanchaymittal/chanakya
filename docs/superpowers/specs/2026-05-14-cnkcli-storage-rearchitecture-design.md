@@ -12,9 +12,9 @@
 Replace SQLite (`better-sqlite3` + `bun:sqlite`) entirely as the cnk daemon's control-plane storage. Migrate to per-concern append-only JSONL logs on the filesystem. Unify daemon + cnkcli on the Bun runtime.
 
 ### In scope
-- `packages/cnk` daemon — control plane (subs, pids, seqs)
-- `packages/cnkcli` daemon-client — drops `bun:sqlite` read path, uses filesystem read instead
-- `packages/cnk-statusline` daemon-client — drops `better-sqlite3` read path
+- `packages/daemon` daemon — control plane (subs, pids, seqs)
+- `packages/tui` daemon-client — drops `bun:sqlite` read path, uses filesystem read instead
+- `packages/daemon-statusline` daemon-client — drops `better-sqlite3` read path
 - Replace `proper-lockfile` (Bun-incompat) with cross-runtime atomic-mkdir singleton lock
 - Single-PR cutover, no compat read of legacy `cnk.db`
 
@@ -388,14 +388,14 @@ Cold replay of 100k control-plane records < 500ms on dev SSD. Cross-recovery sca
 
 ### §9.2 Shebang + dist
 
-- `packages/cnkcli/dist/main.js` shebang: `#!/usr/bin/env bun` (unchanged).
-- `packages/cnk/dist/main.js` shebang changes: `#!/usr/bin/env node` → `#!/usr/bin/env bun`.
-- Drop `CNK_NODE_PATH` env var + workaround comment block in `packages/cnkcli/src/cli.ts:16-24` (PR #424).
+- `packages/tui/dist/main.js` shebang: `#!/usr/bin/env bun` (unchanged).
+- `packages/daemon/dist/main.js` shebang changes: `#!/usr/bin/env node` → `#!/usr/bin/env bun`.
+- Drop `CNK_NODE_PATH` env var + workaround comment block in `packages/tui/src/cli.ts:16-24` (PR #424).
 - Drop fallback `defaultSpawn` node-not-execPath logic; restore `process.execPath` (now Bun for both).
 
 ### §9.3 Test runner
 
-`packages/cnk` test runner switches from `node --test`/`vitest --runner node` to `bun --bun run vitest`. Same as `packages/cnkcli`.
+`packages/daemon` test runner switches from `node --test`/`vitest --runner node` to `bun --bun run vitest`. Same as `packages/tui`.
 
 ---
 
@@ -412,7 +412,7 @@ Cold replay of 100k control-plane records < 500ms on dev SSD. Cross-recovery sca
 7. Update `cnkcli/src/render/pids.ts` — drop `bun:sqlite`, read `~/.cnk/pids.snap.json` + tail.
 8. Update `cnk-statusline/src/pids.ts` — drop `better-sqlite3`, read snapshot.
 9. Delete: `event-protocol/sqlite.ts`, all raw-SQL files.
-10. Update `packages/cnk/package.json` — drop `better-sqlite3` + `proper-lockfile`, add nothing (all replacements use stdlib).
+10. Update `packages/daemon/package.json` — drop `better-sqlite3` + `proper-lockfile`, add nothing (all replacements use stdlib).
 11. Update test suite — 88-baseline-failure SQLite-under-Bun tests should now pass (now zero SQLite under any runtime).
 12. Update README.md + AGENTS.md storage section.
 
@@ -436,69 +436,69 @@ await fs.rm(path.join(homeCnk(), 'cnkd.lock.d.next'), { recursive: true, force: 
 
 The new lock directory `cnkd.lock.d/` is named with `.d` suffix specifically to avoid the legacy-file collision identified in Opus 4.7 review §10.2 P1.
 
-`packages/cnk/src/client/paths.ts:18` `lockPath()` export — DELETE (proper-lockfile only consumer). Replace with `singletonLockDir()` returning the new directory path.
+`packages/daemon/src/client/paths.ts:18` `lockPath()` export — DELETE (proper-lockfile only consumer). Replace with `singletonLockDir()` returning the new directory path.
 
 ### §10.3 Coupling map — files to change
 
 Per §1.5 of context audit:
 
 **Delete or rewrite (tight coupling, ~4 modules)**:
-- `packages/cnk/src/event-protocol/sqlite.ts` — DELETE
-- `packages/cnk/src/event-protocol/sub-store.ts` — REWRITE (JSONL-backed)
-- `packages/cnk/src/event-protocol/sequencer.ts` — REWRITE
-- `packages/cnk/src/daemon/pid-store.ts` — REWRITE
+- `packages/daemon/src/event-protocol/sqlite.ts` — DELETE
+- `packages/daemon/src/event-protocol/sub-store.ts` — REWRITE (JSONL-backed)
+- `packages/daemon/src/event-protocol/sequencer.ts` — REWRITE
+- `packages/daemon/src/daemon/pid-store.ts` — REWRITE
 
 **Update (moderate coupling)**:
-- `packages/cnk/src/event-protocol/broker.ts:7`
-- `packages/cnk/src/event-protocol/transient-subs.ts:14`
-- `packages/cnk/src/event-protocol/registry.ts`
-- `packages/cnk/src/event-protocol/gc.ts`
-- `packages/cnk/src/daemon/spawn-runner.ts:9`
-- `packages/cnk/src/cli/run-subagent.ts:13`
-- `packages/cnk/src/cli/status.ts:1,10` — has direct `new Database(dbPath())` outside openDb() wrapper (Opus review §10.3 P2). Full rewrite to read snapshot.
-- `packages/cnk/src/daemon/re-attach.ts:2,45-48` — has ad-hoc `CREATE TABLE subagent_pids` outside the canonical schema (Opus review §10.3 P2). Full rewrite to load `~/.cnk/pids.snap.json` + tail.
-- `packages/cnk/src/client/spawn.ts` (drop proper-lockfile + node-not-bun fallback)
-- `packages/cnk/src/client/paths.ts:18,21` (drop `dbPath` + `lockPath` exports; add `singletonLockDir`, `subsLogPath`, `subsSnapPath`, `pidsLogPath`, `pidsSnapPath`, `subSeqsLogPath`, `subSeqsSnapPath`, `subjectSeqsLogPath`, `subjectSeqsSnapPath` helpers).
+- `packages/daemon/src/event-protocol/broker.ts:7`
+- `packages/daemon/src/event-protocol/transient-subs.ts:14`
+- `packages/daemon/src/event-protocol/registry.ts`
+- `packages/daemon/src/event-protocol/gc.ts`
+- `packages/daemon/src/daemon/spawn-runner.ts:9`
+- `packages/daemon/src/cli/run-subagent.ts:13`
+- `packages/daemon/src/cli/status.ts:1,10` — has direct `new Database(dbPath())` outside openDb() wrapper (Opus review §10.3 P2). Full rewrite to read snapshot.
+- `packages/daemon/src/daemon/re-attach.ts:2,45-48` — has ad-hoc `CREATE TABLE subagent_pids` outside the canonical schema (Opus review §10.3 P2). Full rewrite to load `~/.cnk/pids.snap.json` + tail.
+- `packages/daemon/src/client/spawn.ts` (drop proper-lockfile + node-not-bun fallback)
+- `packages/daemon/src/client/paths.ts:18,21` (drop `dbPath` + `lockPath` exports; add `singletonLockDir`, `subsLogPath`, `subsSnapPath`, `pidsLogPath`, `pidsSnapPath`, `subSeqsLogPath`, `subSeqsSnapPath`, `subjectSeqsLogPath`, `subjectSeqsSnapPath` helpers).
 
 **Update (loose coupling)**:
-- `packages/cnk-statusline/src/pids.ts:1` (drop better-sqlite3)
-- `packages/cnk-statusline/tests/pids.test.ts:2` (rewrite fixture)
-- `packages/cnkcli/src/cli.ts:15-30` (drop CNK_NODE_PATH workaround)
-- `packages/cnkcli/src/render/pids.ts:1` (drop bun:sqlite)
-- `packages/cnkcli/tests/hooks/useSubagents.test.ts:5` (rewrite fixture)
+- `packages/daemon-statusline/src/pids.ts:1` (drop better-sqlite3)
+- `packages/daemon-statusline/tests/pids.test.ts:2` (rewrite fixture)
+- `packages/tui/src/cli.ts:15-30` (drop CNK_NODE_PATH workaround)
+- `packages/tui/src/render/pids.ts:1` (drop bun:sqlite)
+- `packages/tui/tests/hooks/useSubagents.test.ts:5` (rewrite fixture)
 
 **Tests — REWRITE (existing tests import closeDb/openDb directly, must be rewritten not deleted; per Opus review §10.3 P2)**:
-- `packages/cnk/tests/pid-store.test.ts`
-- `packages/cnk/tests/unit/event-protocol/sequencer.test.ts`
-- `packages/cnk/tests/unit/event-protocol/subscribe.test.ts`
-- `packages/cnk/tests/unit/event-protocol/dispatch-notify.test.ts`
-- `packages/cnk/tests/unit/event-protocol/broker.test.ts`
-- `packages/cnk/tests/unit/event-protocol/broker-seq-rewind.test.ts`
-- `packages/cnk/tests/unit/event-protocol/sub-store.test.ts`
-- `packages/cnk/tests/unit/event-protocol/gc-transient-ttl.test.ts`
-- `packages/cnk/tests/unit/event-protocol/dispatch-validate-notify.test.ts`
-- `packages/cnk/tests/unit/event-protocol/registry.test.ts`
-- `packages/cnk/tests/unit/event-protocol/gc.test.ts`
-- `packages/cnk/tests/unit/event-protocol/subscribe-tool.test.ts`
-- `packages/cnk/tests/unit/event-protocol/sqlite.test.ts` — DELETE (SQLite no longer exists)
-- `packages/cnk/tests/unit/event-protocol/sqlite-dir-mode.test.ts` — REPURPOSE as `home-dir-mode.test.ts` (0o700 on ~/.cnk, 0o600 on logs)
-- `packages/cnk/tests/integration/phase-b-e2e.test.ts`
-- `packages/cnk/tests/integration/event-protocol-mvp.test.ts`
-- `packages/cnk/tests/unit/daemon/pid-store-singleton.test.ts`
-- `packages/cnk/tests/client-paths.test.ts` (dbPath/lockPath removed; snapshot/log path helpers added)
+- `packages/daemon/tests/pid-store.test.ts`
+- `packages/daemon/tests/unit/event-protocol/sequencer.test.ts`
+- `packages/daemon/tests/unit/event-protocol/subscribe.test.ts`
+- `packages/daemon/tests/unit/event-protocol/dispatch-notify.test.ts`
+- `packages/daemon/tests/unit/event-protocol/broker.test.ts`
+- `packages/daemon/tests/unit/event-protocol/broker-seq-rewind.test.ts`
+- `packages/daemon/tests/unit/event-protocol/sub-store.test.ts`
+- `packages/daemon/tests/unit/event-protocol/gc-transient-ttl.test.ts`
+- `packages/daemon/tests/unit/event-protocol/dispatch-validate-notify.test.ts`
+- `packages/daemon/tests/unit/event-protocol/registry.test.ts`
+- `packages/daemon/tests/unit/event-protocol/gc.test.ts`
+- `packages/daemon/tests/unit/event-protocol/subscribe-tool.test.ts`
+- `packages/daemon/tests/unit/event-protocol/sqlite.test.ts` — DELETE (SQLite no longer exists)
+- `packages/daemon/tests/unit/event-protocol/sqlite-dir-mode.test.ts` — REPURPOSE as `home-dir-mode.test.ts` (0o700 on ~/.cnk, 0o600 on logs)
+- `packages/daemon/tests/integration/phase-b-e2e.test.ts`
+- `packages/daemon/tests/integration/event-protocol-mvp.test.ts`
+- `packages/daemon/tests/unit/daemon/pid-store-singleton.test.ts`
+- `packages/daemon/tests/client-paths.test.ts` (dbPath/lockPath removed; snapshot/log path helpers added)
 
 Rewrite budget: ~17 test files, primarily fixture/setup swaps (`openDb()`/`closeDb()` → JSONL fixture writers from `tests/helpers/jsonl-fixture.ts`). Bulk of test bodies unchanged.
 
 **Tests — new**:
-- `packages/cnk/tests/jsonl-store.test.ts` (AppendLog + Snapshot unit)
-- `packages/cnk/tests/singleton-lock.test.ts` (atomic-mkdir lock + stale heal + legacy-file-collision unlink)
-- `packages/cnk/tests/boot-replay.test.ts` (cold replay perf + 6 crash recovery scenarios §11)
-- `packages/cnk/tests/compaction.test.ts` (split critical section + atomic rename + crash safety)
-- `packages/cnk/tests/cross-recovery.test.ts` (subject-seq reconciliation from events/*.jsonl after sync loss)
-- `packages/cnk/tests/bun-parity.test.ts` (`bun --bun -e "fs.fdatasyncSync(...)"` smoke)
-- `packages/cnk/tests/soak/100k-crash-soak.test.ts` (merge-gate: 100k seq updates × 5 random crashes, minutes-scale)
-- `packages/cnk/tests/soak/1m-seq-updates.test.ts` (FOLLOW-UP, nightly, NOT merge-gate per Opus review §11.4)
-- `packages/cnk/tests/helpers/jsonl-fixture.ts` (new fixture helpers for the rewritten tests above)
+- `packages/daemon/tests/jsonl-store.test.ts` (AppendLog + Snapshot unit)
+- `packages/daemon/tests/singleton-lock.test.ts` (atomic-mkdir lock + stale heal + legacy-file-collision unlink)
+- `packages/daemon/tests/boot-replay.test.ts` (cold replay perf + 6 crash recovery scenarios §11)
+- `packages/daemon/tests/compaction.test.ts` (split critical section + atomic rename + crash safety)
+- `packages/daemon/tests/cross-recovery.test.ts` (subject-seq reconciliation from events/*.jsonl after sync loss)
+- `packages/daemon/tests/bun-parity.test.ts` (`bun --bun -e "fs.fdatasyncSync(...)"` smoke)
+- `packages/daemon/tests/soak/100k-crash-soak.test.ts` (merge-gate: 100k seq updates × 5 random crashes, minutes-scale)
+- `packages/daemon/tests/soak/1m-seq-updates.test.ts` (FOLLOW-UP, nightly, NOT merge-gate per Opus review §11.4)
+- `packages/daemon/tests/helpers/jsonl-fixture.ts` (new fixture helpers for the rewritten tests above)
 
 ---
 
@@ -534,7 +534,7 @@ Rewrite budget: ~17 test files, primarily fixture/setup swaps (`openDb()`/`close
 
 ### §11.3 Bun parity
 
-- Full `packages/cnk` test suite runs under `bun --bun run vitest`. Required: **0 failures attributable to SQLite/native bindings** (the 88 baseline failures per memory must go to 0).
+- Full `packages/daemon` test suite runs under `bun --bun run vitest`. Required: **0 failures attributable to SQLite/native bindings** (the 88 baseline failures per memory must go to 0).
 - Daemon spawn path under Bun without `CNK_NODE_PATH` — verified by spawn test.
 - File watcher tests on macOS local + Linux CI.
 - **Bun fdatasync parity smoke** (per Opus review §11.3 P3): `bun --bun -e "const fs = require('fs'); const fd = fs.openSync('/tmp/cnk-bun-smoke', 'a'); fs.fdatasyncSync(fd); fs.closeSync(fd);"` exits 0 on both macOS + Linux.
