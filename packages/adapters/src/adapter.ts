@@ -1,0 +1,66 @@
+/**
+ * AgentAdapter contract. Every supported coding-agent backend implements this
+ * interface; the cnk dispatch tool drives the AsyncIterable returned by `start`
+ * and writes each AgentEvent as one JSONL line under ~/.cnk/subagents/<id>.jsonl.
+ */
+
+export interface QuotaState {
+  remaining: number | 'unknown'
+  resetAt?: Date
+  healthy: boolean
+}
+
+export type AgentErrorKind =
+  | 'rate_limit'
+  | 'context_overflow'
+  | 'content_filter'
+  | 'auth'
+  | 'transient'
+  | 'unknown'
+
+export type AgentEvent =
+  | { type: 'thought'; text: string }
+  | { type: 'agent_init_started' }
+  | { type: 'agent_init_ok' }
+  | { type: 'agent_init_failed'; reason: string }
+  | { type: 'tool_call'; name: string; args: Record<string, unknown>; callId: string }
+  | { type: 'tool_result'; callId: string; result: unknown; isError?: boolean }
+  | { type: 'message'; text: string }
+  | {
+      type: 'usage'
+      inputTokens: number
+      outputTokens: number
+      cachedTokens: number
+      cacheCreationInputTokens?: number
+      ephemeral5mInputTokens?: number
+      ephemeral1hInputTokens?: number
+      reasoningOutputTokens?: number
+      model?: string
+      messageId?: string
+      stopReason?: string
+      serviceTier?: string
+      speed?: string
+      serverToolUse?: { web_search_requests?: number; web_fetch_requests?: number }
+      sessionLevel?: boolean
+      sessionId?: string
+      costUsd?: number
+      durationMs?: number
+      durationApiMs?: number
+      numTurns?: number
+    }
+  | { type: 'done'; summary: string }
+  | { type: 'error'; kind: AgentErrorKind; message: string; retryable: boolean; retryAfterMs?: number }
+
+export interface AgentAdapterStartArgs {
+  intent: string
+  model?: string
+  cwd: string
+  signal?: AbortSignal
+}
+
+export interface AgentAdapter {
+  readonly name: string
+  supportedModels(): readonly string[]
+  start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent>
+  cancel(): Promise<void>
+}

@@ -51,7 +51,7 @@ export function readActiveModel(adapter: AdapterName | null): string | null {
   const models = readState().selectedModels
   const selected = models?.[adapter]
   if (selected && isModelForAdapter(adapter, selected)) return selected
-  return defaultModelForAdapter(adapter)
+  return defaultModelForAdapter(adapter) ?? null
 }
 
 export function writeActiveModel(adapter: AdapterName, model: string): void {

@@ -2,6 +2,7 @@ import { startDaemon } from '../daemon/index.js'
 import { sockPath, daemonLogPath } from '../runtime/state-paths.js'
 import { reAttachSubagents } from '../daemon/re-attach.js'
 import { drainAndExit, gracefulShutdown } from '../daemon/graceful-shutdown.js'
+import { closeStores } from '@sanchaymittal/cnk-event'
 import fs from 'node:fs'
 
 const DRAIN_TIMEOUT_MS = 30_000
@@ -29,7 +30,9 @@ export async function runDaemonCli(argv: string[]): Promise<number> {
         })
         // §16 step 1: stop RPC server + GC tick (stopRpc also unlinks sock)
         await handle.close()
-        // §16 steps 3–8: flush stores + release lock + remove cnkd.json/sock/lock residue
+        // §16 step 3: flush stores before the low-level runtime cleanup.
+        await closeStores()
+        // §16 steps 4–8: release lock + remove cnkd.json/sock/lock residue
         await gracefulShutdown(reason)
         process.exit(0)
       })()
