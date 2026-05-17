@@ -12,8 +12,8 @@ Interactive TUI for cnk — k9s-for-cnk persistent shell, built on
   curl -fsSL https://bun.sh/install | bash
   ```
 
-- Node ≥ 20 (for the rest of the cnk workspace — cnk daemon, cnk-notify,
-  cnk-statusline all remain on Node/npm)
+- Node ≥ 20 (for the rest of the cnk workspace — cnk daemon and cnk-notify
+  remain on Node/npm)
 - cnk daemon available (`cnk serve` or auto-spawned on launch)
 
 ## Install
@@ -185,6 +185,4 @@ bun --bun run vitest
 ## Related
 
 - [cnk daemon](../cnk/README.md) — core daemon this TUI connects to
-- [cnk-statusline](../cnk-statusline/README.md) — single-line statusline for
-  Claude Code's `statusLine.command`
 - [Design spec](../../docs/superpowers/specs/2026-05-10-cnkcli-tui-design.md)

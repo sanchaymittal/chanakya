@@ -10,20 +10,18 @@ repository. It supersedes the deleted `CLAUDE.md` and `GEMINI.md`.
 
 - `packages/cnk/` — daemon + thin CLI + MCP shim + adapters
 - `packages/notify/` — `cnk-notify` CLI shim for `kind=exec` subscriber transport
-- `packages/cnk-statusline/` — `cnk-statusline` Node bin for Claude Code
-  statusline integration. Read-only consumer of `~/.cnk/pids.snap.json` +
-  `~/.cnk/events/<subject>.jsonl`. No source coupling to `cnk`.
 - `packages/cnkcli/` — `cnkcli` OpenTUI interactive TUI; k9s-for-cnk.
   Bottom-anchored composer, bounded inline LiveTail of the selected
   subagent's events, 2-row statusline, modal AgentPicker (Tab to open),
   slash commands (`/codingagent`, `/dispatch`, `/cancel`, `/help`,
   `/quit`). Read+write client of the cnk daemon (UDS-RPC `dispatch` /
   `cancel`) plus `fs.watch` on `~/.cnk/subagents/<id>.jsonl`. Auto-spawns
-  daemon on launch. Zero LLM tokens charged for the TUI itself.
+  daemon on launch. Zero LLM tokens charged for the TUI itself. This is
+  the live monitoring surface now; the standalone statusline package was
+  removed.
   **Runtime: Bun ≥1.3.0** — `@opentui/core` ships native Zig bindings via
   FFI which Node `--experimental-ffi` does not support in Node 24.
-  **The cnk daemon also runs under Bun ≥1.3.** cnk-notify and cnk-statusline
-  stay on Node ≥20.
+  **The cnk daemon also runs under Bun ≥1.3.** cnk-notify stays on Node ≥20.
 
 All packages are `private: true` with `version: 0.0.0`. Nothing is
 published to npm. Versions are placeholders until a future release decision.
@@ -231,8 +229,8 @@ See `packages/cnk/README.md` for the full CLI/MCP surface.
   for the pattern).
 - Don't claim work complete on the strength of a build pass alone — verify
   against the documented baseline (cnk: 613 pass + 11 skip [6 skipped test
-  files = live + tier3 without build]; notify: 4 pass; cnk-statusline: 45
-  pass; cnkcli: 179 pass [178 unit + 1 integration via real daemon]).
+  files = live + tier3 without build]; notify: 4 pass; cnkcli: 179 pass
+  [178 unit + 1 integration via real daemon]).
 - Don't use `CNK_NODE_PATH` — that workaround is retired. The daemon spawns
   under Bun directly; `process.execPath` inside a Bun process correctly
   resolves to the Bun binary.
