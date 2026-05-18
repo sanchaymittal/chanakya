@@ -31,7 +31,7 @@ export const TOOL_DEFS = [
       'Spawn a subagent in the named coding-agent. Non-blocking: returns {subagentId} immediately; the daemon runs the worker in a detached pump. ' +
       'TERMINAL DELIVERY: caller MUST pass at least one NotifyTarget in `notify[]` (push). The daemon writes a CloudEvents terminal envelope to each on `done`/`error`. ' +
       'Caller burns ZERO model tokens between dispatch and terminal — the inbound channel is owned by the harness/OS (file write or exec spawn). ' +
-      'Optional `skills` propagates a compact skill manifest to the child adapter intent and metadata. ' +
+      'Optional `skills` records a compact skill manifest for adapter-native access and terminal metadata. ' +
       'Echo `parentContext` ({harness,sessionId,callId,...}) so the terminal envelope can be correlated by the harness wake-hook. ' +
       'Use `tail` ONLY for human/CLI debugging or when streaming progress to a TTY — orchestrators MUST NOT poll.',
     inputSchema: {
@@ -95,7 +95,7 @@ export const TOOL_DEFS = [
         skills: {
           type: 'array',
           description:
-            'Optional compact skill manifest propagated into the child adapter intent and terminal metadata. Keep entries short; the daemon applies a hard byte cap when rendering the child prelude.',
+            'Optional compact skill manifest passed to adapters for provider-native access and echoed in terminal metadata. The daemon does not prepend skill content to the child prompt.',
           items: SKILL_MANIFEST_ITEM_SCHEMA,
         },
       },

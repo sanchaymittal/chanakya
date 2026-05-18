@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Ship `packages/cnkcli/` — a standalone Ink-based TUI for cnk: persistent shell with sidebar of active subagents (cross-session), tail pane for the selected subagent, 2-row statusline, and a prompt that dispatches to a single active agent. Phase 1 covers scaffold + core slash commands (`/codingagent`, `/dispatch`, `/cancel`, `/help`, `/quit`), prompt history, `Shift+Enter` newline, and a hardcoded adapter enum.
+**Goal:** Ship `packages/tui/` — a standalone Ink-based TUI for cnk: persistent shell with sidebar of active subagents (cross-session), tail pane for the selected subagent, 2-row statusline, and a prompt that dispatches to a single active agent. Phase 1 covers scaffold + core slash commands (`/codingagent`, `/dispatch`, `/cancel`, `/help`, `/quit`), prompt history, `Shift+Enter` newline, and a hardcoded adapter enum.
 
-**Architecture:** Standalone npm workspace package mirroring `packages/cnk-statusline/`. Ink (React-for-terminal) renderer. Read path = `better-sqlite3` RO over `~/.cnk/cnk.db` plus `fs.watch` (kqueue/inotify) on `~/.cnk/subagents/` — same primitive `cnk run` (PR #405) uses. Write path = `UdsClient` from `packages/cnk/src/client/uds-client.ts` against the cnk daemon's existing UDS-RPC handlers (`dispatch`, `cancel`). Vendor-copy stable render helpers from `cnk-statusline` to avoid cross-package coupling. `ensureDaemonRunning()` auto-spawns the daemon on launch.
+**Architecture:** Standalone npm workspace package mirroring `packages/daemon-statusline/`. Ink (React-for-terminal) renderer. Read path = `better-sqlite3` RO over `~/.cnk/cnk.db` plus `fs.watch` (kqueue/inotify) on `~/.cnk/subagents/` — same primitive `cnk run` (PR #405) uses. Write path = `UdsClient` from `packages/daemon/src/client/uds-client.ts` against the cnk daemon's existing UDS-RPC handlers (`dispatch`, `cancel`). Vendor-copy stable render helpers from `cnk-statusline` to avoid cross-package coupling. `ensureDaemonRunning()` auto-spawns the daemon on launch.
 
-**Tech Stack:** TypeScript (ES2022, bundler resolution), Node ≥20, Ink 5, React 18, better-sqlite3 11, vitest 4, ink-testing-library 4. Bin: `cnkcli`. Workspace: `packages/cnkcli/`. No bundler — `tsc` only.
+**Tech Stack:** TypeScript (ES2022, bundler resolution), Node ≥20, Ink 5, React 18, better-sqlite3 11, vitest 4, ink-testing-library 4. Bin: `cnkcli`. Workspace: `packages/tui/`. No bundler — `tsc` only.
 
 **Source spec:** `docs/superpowers/specs/2026-05-10-cnkcli-tui-design.md`
 
@@ -15,7 +15,7 @@
 ## File Structure
 
 ```
-packages/cnkcli/
+packages/tui/
 ├── package.json                # workspace member; bin: cnkcli
 ├── tsconfig.json               # mirrors cnk-statusline (ES2022, bundler, strict)
 ├── src/
@@ -73,15 +73,15 @@ packages/cnkcli/
 ## Task 1: Scaffold package + workspace registration
 
 **Files:**
-- Create: `packages/cnkcli/package.json`
-- Create: `packages/cnkcli/tsconfig.json`
-- Create: `packages/cnkcli/src/main.ts`
-- Create: `packages/cnkcli/src/cli.ts`
-- Create: `packages/cnkcli/.gitignore`
+- Create: `packages/tui/package.json`
+- Create: `packages/tui/tsconfig.json`
+- Create: `packages/tui/src/main.ts`
+- Create: `packages/tui/src/cli.ts`
+- Create: `packages/tui/.gitignore`
 
 The root `package.json` already has `"workspaces": ["packages/*"]` so the new directory is auto-included. No root edit.
 
-- [ ] **Step 1: Create `packages/cnkcli/package.json`**
+- [ ] **Step 1: Create `packages/tui/package.json`**
 
 ```json
 {
@@ -114,7 +114,7 @@ The root `package.json` already has `"workspaces": ["packages/*"]` so the new di
 }
 ```
 
-- [ ] **Step 2: Create `packages/cnkcli/tsconfig.json`**
+- [ ] **Step 2: Create `packages/tui/tsconfig.json`**
 
 ```json
 {
@@ -137,7 +137,7 @@ The root `package.json` already has `"workspaces": ["packages/*"]` so the new di
 }
 ```
 
-- [ ] **Step 3: Create `packages/cnkcli/.gitignore`**
+- [ ] **Step 3: Create `packages/tui/.gitignore`**
 
 ```
 dist/
@@ -145,7 +145,7 @@ node_modules/
 *.log
 ```
 
-- [ ] **Step 4: Create `packages/cnkcli/src/main.ts`** (bin entry — unconditional invocation; never use `import.meta.url == argv[1]` gate per `feedback_esm_bin_split_files_not_argv_gate_2026_05_10`)
+- [ ] **Step 4: Create `packages/tui/src/main.ts`** (bin entry — unconditional invocation; never use `import.meta.url == argv[1]` gate per `feedback_esm_bin_split_files_not_argv_gate_2026_05_10`)
 
 ```typescript
 #!/usr/bin/env node
@@ -154,7 +154,7 @@ import { main } from './cli.js'
 void main()
 ```
 
-- [ ] **Step 5: Create `packages/cnkcli/src/cli.ts`** (placeholder — fills in by Task 13)
+- [ ] **Step 5: Create `packages/tui/src/cli.ts`** (placeholder — fills in by Task 13)
 
 ```typescript
 export async function main(): Promise<void> {
@@ -170,12 +170,12 @@ Run from repo root:
 npm install && npm run -w @sanchaymittal/cnkcli build
 ```
 
-Expected: dependency tree resolves; `packages/cnkcli/dist/main.js` and `dist/cli.js` exist; chmod from `#!/usr/bin/env node` shebang preserved by tsc only at runtime via Node — no bin permission rewrite needed (npm link handles it).
+Expected: dependency tree resolves; `packages/tui/dist/main.js` and `dist/cli.js` exist; chmod from `#!/usr/bin/env node` shebang preserved by tsc only at runtime via Node — no bin permission rewrite needed (npm link handles it).
 
 - [ ] **Step 7: Smoke run**
 
 ```bash
-node packages/cnkcli/dist/main.js
+node packages/tui/dist/main.js
 ```
 
 Expected stdout: `cnkcli scaffold ok`
@@ -183,7 +183,7 @@ Expected stdout: `cnkcli scaffold ok`
 - [ ] **Step 8: Commit**
 
 ```bash
-git add packages/cnkcli/
+git add packages/tui/
 git commit -m "feat(cnkcli): scaffold package with bin entry"
 ```
 
@@ -194,36 +194,36 @@ git commit -m "feat(cnkcli): scaffold package with bin entry"
 The spec calls for vendor-copy (not shared package) of `phase.ts`, `time.ts`, `render.ts`, `types.ts`, `paths.ts`, `pids.ts`, `cwd-filter.ts`. Total ~250 LOC, all stable. Tests come along.
 
 **Files:**
-- Create: `packages/cnkcli/src/render/types.ts`
-- Create: `packages/cnkcli/src/render/time.ts`
-- Create: `packages/cnkcli/src/render/paths.ts`
-- Create: `packages/cnkcli/src/render/phase.ts`
-- Create: `packages/cnkcli/src/render/pids.ts`
-- Create: `packages/cnkcli/src/render/cwd-filter.ts`
-- Create: `packages/cnkcli/src/render/render.ts`
-- Create: `packages/cnkcli/tests/render/time.test.ts`
-- Create: `packages/cnkcli/tests/render/render.test.ts`
-- Create: `packages/cnkcli/tests/render/phase.test.ts`
+- Create: `packages/tui/src/render/types.ts`
+- Create: `packages/tui/src/render/time.ts`
+- Create: `packages/tui/src/render/paths.ts`
+- Create: `packages/tui/src/render/phase.ts`
+- Create: `packages/tui/src/render/pids.ts`
+- Create: `packages/tui/src/render/cwd-filter.ts`
+- Create: `packages/tui/src/render/render.ts`
+- Create: `packages/tui/tests/render/time.test.ts`
+- Create: `packages/tui/tests/render/render.test.ts`
+- Create: `packages/tui/tests/render/phase.test.ts`
 
 - [ ] **Step 1: Copy seven files verbatim from cnk-statusline**
 
 ```bash
-mkdir -p packages/cnkcli/src/render packages/cnkcli/tests/render
-cp packages/cnk-statusline/src/types.ts       packages/cnkcli/src/render/types.ts
-cp packages/cnk-statusline/src/time.ts        packages/cnkcli/src/render/time.ts
-cp packages/cnk-statusline/src/paths.ts       packages/cnkcli/src/render/paths.ts
-cp packages/cnk-statusline/src/phase.ts       packages/cnkcli/src/render/phase.ts
-cp packages/cnk-statusline/src/pids.ts        packages/cnkcli/src/render/pids.ts
-cp packages/cnk-statusline/src/cwd-filter.ts  packages/cnkcli/src/render/cwd-filter.ts
-cp packages/cnk-statusline/src/render.ts      packages/cnkcli/src/render/render.ts
+mkdir -p packages/tui/src/render packages/tui/tests/render
+cp packages/daemon-statusline/src/types.ts       packages/tui/src/render/types.ts
+cp packages/daemon-statusline/src/time.ts        packages/tui/src/render/time.ts
+cp packages/daemon-statusline/src/paths.ts       packages/tui/src/render/paths.ts
+cp packages/daemon-statusline/src/phase.ts       packages/tui/src/render/phase.ts
+cp packages/daemon-statusline/src/pids.ts        packages/tui/src/render/pids.ts
+cp packages/daemon-statusline/src/cwd-filter.ts  packages/tui/src/render/cwd-filter.ts
+cp packages/daemon-statusline/src/render.ts      packages/tui/src/render/render.ts
 ```
 
 - [ ] **Step 2: Copy three test files**
 
 ```bash
-cp packages/cnk-statusline/tests/time.test.ts    packages/cnkcli/tests/render/time.test.ts
-cp packages/cnk-statusline/tests/render.test.ts  packages/cnkcli/tests/render/render.test.ts
-cp packages/cnk-statusline/tests/phase.test.ts   packages/cnkcli/tests/render/phase.test.ts
+cp packages/daemon-statusline/tests/time.test.ts    packages/tui/tests/render/time.test.ts
+cp packages/daemon-statusline/tests/render.test.ts  packages/tui/tests/render/render.test.ts
+cp packages/daemon-statusline/tests/phase.test.ts   packages/tui/tests/render/phase.test.ts
 ```
 
 - [ ] **Step 3: Adjust import paths in copied tests**
@@ -241,7 +241,7 @@ Expected: all tests PASS (these are already-passing tests in cnk-statusline; cop
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/render/ packages/cnkcli/tests/render/
+git add packages/tui/src/render/ packages/tui/tests/render/
 git commit -m "feat(cnkcli): vendor-copy stable render helpers from cnk-statusline"
 ```
 
@@ -250,11 +250,11 @@ git commit -m "feat(cnkcli): vendor-copy stable render helpers from cnk-statusli
 ## Task 3: Daemon client wrapper (`dispatch` + `cancel`)
 
 **Files:**
-- Create: `packages/cnkcli/src/daemon/adapters.ts`
-- Create: `packages/cnkcli/src/daemon/client.ts`
-- Create: `packages/cnkcli/tests/daemon/client.test.ts`
+- Create: `packages/tui/src/daemon/adapters.ts`
+- Create: `packages/tui/src/daemon/client.ts`
+- Create: `packages/tui/tests/daemon/client.test.ts`
 
-- [ ] **Step 1: Create `packages/cnkcli/src/daemon/adapters.ts`** (hardcoded enum — Phase 3 promotes to RPC)
+- [ ] **Step 1: Create `packages/tui/src/daemon/adapters.ts`** (hardcoded enum — Phase 3 promotes to RPC)
 
 ```typescript
 export const ADAPTERS = ['claude-code', 'codex', 'gemini', 'opencode', 'antigravity'] as const
@@ -267,7 +267,7 @@ export function isAdapterName(s: string): s is AdapterName {
 
 - [ ] **Step 2: Write failing test for client wrapper**
 
-`packages/cnkcli/tests/daemon/client.test.ts`:
+`packages/tui/tests/daemon/client.test.ts`:
 
 ```typescript
 import { describe, it, expect, vi } from 'vitest'
@@ -317,7 +317,7 @@ npm run -w @sanchaymittal/cnkcli test -- tests/daemon
 
 Expected: FAIL — `Cannot find module '../../src/daemon/client.js'`.
 
-- [ ] **Step 4: Create `packages/cnkcli/src/daemon/client.ts`**
+- [ ] **Step 4: Create `packages/tui/src/daemon/client.ts`**
 
 ```typescript
 import type { UdsClient } from '@sanchaymittal/cnk/dist/client/uds-client.js'
@@ -370,7 +370,7 @@ Expected: PASS (2/2).
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/daemon/ packages/cnkcli/tests/daemon/
+git add packages/tui/src/daemon/ packages/tui/tests/daemon/
 git commit -m "feat(cnkcli): daemon RPC client wrapper for dispatch + cancel"
 ```
 
@@ -379,8 +379,8 @@ git commit -m "feat(cnkcli): daemon RPC client wrapper for dispatch + cancel"
 ## Task 4: Active-agent state file (`cnkcli-state.json`)
 
 **Files:**
-- Create: `packages/cnkcli/src/state/active-agent.ts`
-- Create: `packages/cnkcli/tests/state/active-agent.test.ts`
+- Create: `packages/tui/src/state/active-agent.ts`
+- Create: `packages/tui/tests/state/active-agent.test.ts`
 
 - [ ] **Step 1: Write failing test**
 
@@ -436,7 +436,7 @@ Expected: FAIL — module not found.
 
 - [ ] **Step 3: Create implementation**
 
-`packages/cnkcli/src/state/active-agent.ts`:
+`packages/tui/src/state/active-agent.ts`:
 
 ```typescript
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
@@ -484,7 +484,7 @@ Expected: PASS (4/4).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/state/active-agent.ts packages/cnkcli/tests/state/active-agent.test.ts
+git add packages/tui/src/state/active-agent.ts packages/tui/tests/state/active-agent.test.ts
 git commit -m "feat(cnkcli): active-agent state file (last-writer-wins)"
 ```
 
@@ -493,8 +493,8 @@ git commit -m "feat(cnkcli): active-agent state file (last-writer-wins)"
 ## Task 5: Prompt history file
 
 **Files:**
-- Create: `packages/cnkcli/src/state/history.ts`
-- Create: `packages/cnkcli/tests/state/history.test.ts`
+- Create: `packages/tui/src/state/history.ts`
+- Create: `packages/tui/tests/state/history.test.ts`
 
 - [ ] **Step 1: Write failing test**
 
@@ -554,7 +554,7 @@ Expected: FAIL — module not found.
 
 - [ ] **Step 3: Create implementation**
 
-`packages/cnkcli/src/state/history.ts`:
+`packages/tui/src/state/history.ts`:
 
 ```typescript
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync } from 'node:fs'
@@ -600,7 +600,7 @@ Expected: PASS (4/4).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/state/history.ts packages/cnkcli/tests/state/history.test.ts
+git add packages/tui/src/state/history.ts packages/tui/tests/state/history.test.ts
 git commit -m "feat(cnkcli): prompt history (~/.cnk/cnkcli-history, 500-cap)"
 ```
 
@@ -609,10 +609,10 @@ git commit -m "feat(cnkcli): prompt history (~/.cnk/cnkcli-history, 500-cap)"
 ## Task 6: Slash command parser + handler registry
 
 **Files:**
-- Create: `packages/cnkcli/src/slash/parser.ts`
-- Create: `packages/cnkcli/src/slash/handlers.ts`
-- Create: `packages/cnkcli/tests/slash/parser.test.ts`
-- Create: `packages/cnkcli/tests/slash/handlers.test.ts`
+- Create: `packages/tui/src/slash/parser.ts`
+- Create: `packages/tui/src/slash/handlers.ts`
+- Create: `packages/tui/tests/slash/parser.test.ts`
+- Create: `packages/tui/tests/slash/handlers.test.ts`
 
 - [ ] **Step 1: Write failing test for parser**
 
@@ -656,7 +656,7 @@ Expected: FAIL — module not found.
 
 - [ ] **Step 3: Create parser**
 
-`packages/cnkcli/src/slash/parser.ts`:
+`packages/tui/src/slash/parser.ts`:
 
 ```typescript
 export interface ParsedSlash {
@@ -698,7 +698,7 @@ npm run -w @sanchaymittal/cnkcli test -- tests/slash/parser
 
 - [ ] **Step 5: Write failing test for handler registry**
 
-`packages/cnkcli/tests/slash/handlers.test.ts`:
+`packages/tui/tests/slash/handlers.test.ts`:
 
 ```typescript
 import { describe, it, expect, vi } from 'vitest'
@@ -765,7 +765,7 @@ describe('runHandler', () => {
 
 - [ ] **Step 7: Create handler registry**
 
-`packages/cnkcli/src/slash/handlers.ts`:
+`packages/tui/src/slash/handlers.ts`:
 
 ```typescript
 import { ADAPTERS, isAdapterName, type AdapterName } from '../daemon/adapters.js'
@@ -821,7 +821,7 @@ npm run -w @sanchaymittal/cnkcli test -- tests/slash
 - [ ] **Step 9: Commit**
 
 ```bash
-git add packages/cnkcli/src/slash/ packages/cnkcli/tests/slash/
+git add packages/tui/src/slash/ packages/tui/tests/slash/
 git commit -m "feat(cnkcli): slash parser + handler registry for core commands"
 ```
 
@@ -830,8 +830,8 @@ git commit -m "feat(cnkcli): slash parser + handler registry for core commands"
 ## Task 7: Subagents-list hook (poll cnk.db + fs.watch)
 
 **Files:**
-- Create: `packages/cnkcli/src/hooks/useSubagents.ts`
-- Create: `packages/cnkcli/tests/hooks/useSubagents.test.ts`
+- Create: `packages/tui/src/hooks/useSubagents.ts`
+- Create: `packages/tui/tests/hooks/useSubagents.test.ts`
 
 The pure data-loading function `loadSubagents()` is unit-testable. The Ink `useSubagents()` hook composes it; we test only the pure function in this task.
 
@@ -889,7 +889,7 @@ npm run -w @sanchaymittal/cnkcli test -- tests/hooks
 
 - [ ] **Step 3: Create hook + pure loader**
 
-`packages/cnkcli/src/hooks/useSubagents.ts`:
+`packages/tui/src/hooks/useSubagents.ts`:
 
 ```typescript
 import { useEffect, useState } from 'react'
@@ -944,7 +944,7 @@ export function useSubagents(): SubRow[] {
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/hooks/useSubagents.ts packages/cnkcli/tests/hooks/useSubagents.test.ts
+git add packages/tui/src/hooks/useSubagents.ts packages/tui/tests/hooks/useSubagents.test.ts
 git commit -m "feat(cnkcli): useSubagents hook (poll cnk.db + fs.watch)"
 ```
 
@@ -953,8 +953,8 @@ git commit -m "feat(cnkcli): useSubagents hook (poll cnk.db + fs.watch)"
 ## Task 8: Tail hook (`useTail`)
 
 **Files:**
-- Create: `packages/cnkcli/src/hooks/useTail.ts`
-- Create: `packages/cnkcli/tests/hooks/useTail.test.ts`
+- Create: `packages/tui/src/hooks/useTail.ts`
+- Create: `packages/tui/tests/hooks/useTail.test.ts`
 
 - [ ] **Step 1: Write failing test (pure loader form)**
 
@@ -999,7 +999,7 @@ describe('loadTailEvents', () => {
 
 - [ ] **Step 3: Create implementation**
 
-`packages/cnkcli/src/hooks/useTail.ts`:
+`packages/tui/src/hooks/useTail.ts`:
 
 ```typescript
 import { useEffect, useState } from 'react'
@@ -1033,7 +1033,7 @@ export function useTail(subagentId: string | null): AgentEvent[] {
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/hooks/useTail.ts packages/cnkcli/tests/hooks/useTail.test.ts
+git add packages/tui/src/hooks/useTail.ts packages/tui/tests/hooks/useTail.test.ts
 git commit -m "feat(cnkcli): useTail hook (fs.watch selected jsonl)"
 ```
 
@@ -1042,8 +1042,8 @@ git commit -m "feat(cnkcli): useTail hook (fs.watch selected jsonl)"
 ## Task 9: Sidebar component
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/Sidebar.tsx`
-- Create: `packages/cnkcli/tests/ui/Sidebar.test.tsx`
+- Create: `packages/tui/src/ui/Sidebar.tsx`
+- Create: `packages/tui/tests/ui/Sidebar.test.tsx`
 
 - [ ] **Step 1: Write failing snapshot test**
 
@@ -1081,7 +1081,7 @@ npm run -w @sanchaymittal/cnkcli test -- tests/ui/Sidebar
 
 - [ ] **Step 3: Create component**
 
-`packages/cnkcli/src/ui/Sidebar.tsx`:
+`packages/tui/src/ui/Sidebar.tsx`:
 
 ```tsx
 import React from 'react'
@@ -1128,7 +1128,7 @@ export function Sidebar({ rows, selectedId }: SidebarProps): React.ReactElement 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/Sidebar.tsx packages/cnkcli/tests/ui/Sidebar.test.tsx
+git add packages/tui/src/ui/Sidebar.tsx packages/tui/tests/ui/Sidebar.test.tsx
 git commit -m "feat(cnkcli): Sidebar component (active subagent list)"
 ```
 
@@ -1137,8 +1137,8 @@ git commit -m "feat(cnkcli): Sidebar component (active subagent list)"
 ## Task 10: TailPane component
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/TailPane.tsx`
-- Create: `packages/cnkcli/tests/ui/TailPane.test.tsx`
+- Create: `packages/tui/src/ui/TailPane.tsx`
+- Create: `packages/tui/tests/ui/TailPane.test.tsx`
 
 - [ ] **Step 1: Write failing snapshot test**
 
@@ -1173,7 +1173,7 @@ describe('TailPane', () => {
 
 - [ ] **Step 3: Create component**
 
-`packages/cnkcli/src/ui/TailPane.tsx`:
+`packages/tui/src/ui/TailPane.tsx`:
 
 ```tsx
 import React from 'react'
@@ -1220,7 +1220,7 @@ export function TailPane({ events, subagentId }: TailPaneProps): React.ReactElem
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/TailPane.tsx packages/cnkcli/tests/ui/TailPane.test.tsx
+git add packages/tui/src/ui/TailPane.tsx packages/tui/tests/ui/TailPane.test.tsx
 git commit -m "feat(cnkcli): TailPane component (per-subagent event stream)"
 ```
 
@@ -1229,8 +1229,8 @@ git commit -m "feat(cnkcli): TailPane component (per-subagent event stream)"
 ## Task 11: Statusline component (2-row reuse `renderLine`)
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/Statusline.tsx`
-- Create: `packages/cnkcli/tests/ui/Statusline.test.tsx`
+- Create: `packages/tui/src/ui/Statusline.tsx`
+- Create: `packages/tui/tests/ui/Statusline.test.tsx`
 
 - [ ] **Step 1: Write failing snapshot test**
 
@@ -1269,7 +1269,7 @@ describe('Statusline', () => {
 
 - [ ] **Step 3: Create component**
 
-`packages/cnkcli/src/ui/Statusline.tsx`:
+`packages/tui/src/ui/Statusline.tsx`:
 
 ```tsx
 import React from 'react'
@@ -1314,7 +1314,7 @@ export function Statusline({ rows, selected, daemonOk, activeAgent }: Statusline
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/Statusline.tsx packages/cnkcli/tests/ui/Statusline.test.tsx
+git add packages/tui/src/ui/Statusline.tsx packages/tui/tests/ui/Statusline.test.tsx
 git commit -m "feat(cnkcli): Statusline component (2-row aggregate + selection)"
 ```
 
@@ -1323,8 +1323,8 @@ git commit -m "feat(cnkcli): Statusline component (2-row aggregate + selection)"
 ## Task 12: Prompt component (history + Shift+Enter + Ctrl-E)
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/Prompt.tsx`
-- Create: `packages/cnkcli/tests/ui/Prompt.test.tsx`
+- Create: `packages/tui/src/ui/Prompt.tsx`
+- Create: `packages/tui/tests/ui/Prompt.test.tsx`
 
 Ink does not natively distinguish `Shift+Enter` from `Enter`. Many terminals send `\r` for both; some send `\x1b\r` for Shift+Enter (Kitty / iTerm w/ modifyOtherKeys). Treat the rare alt-enter sequence as newline; bare Enter submits. Also support `Ctrl-J` as the universal newline fallback (matches codex). Document this in `/help`.
 
@@ -1371,7 +1371,7 @@ describe('Prompt', () => {
 
 - [ ] **Step 3: Create component**
 
-`packages/cnkcli/src/ui/Prompt.tsx`:
+`packages/tui/src/ui/Prompt.tsx`:
 
 ```tsx
 import React, { useState } from 'react'
@@ -1443,7 +1443,7 @@ export function Prompt({ activeAgent, onSubmit, history }: PromptProps): React.R
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/Prompt.tsx packages/cnkcli/tests/ui/Prompt.test.tsx
+git add packages/tui/src/ui/Prompt.tsx packages/tui/tests/ui/Prompt.test.tsx
 git commit -m "feat(cnkcli): Prompt component (history + alt-Enter newline)"
 ```
 
@@ -1452,12 +1452,12 @@ git commit -m "feat(cnkcli): Prompt component (history + alt-Enter newline)"
 ## Task 13: App composition + daemon spawn + keybind dispatch
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/App.tsx`
-- Modify: `packages/cnkcli/src/cli.ts`
+- Create: `packages/tui/src/ui/App.tsx`
+- Modify: `packages/tui/src/cli.ts`
 
 This wires everything together. No new test in this task — Task 14's integration test exercises the full path.
 
-- [ ] **Step 1: Create `packages/cnkcli/src/ui/App.tsx`**
+- [ ] **Step 1: Create `packages/tui/src/ui/App.tsx`**
 
 ```tsx
 import React, { useState } from 'react'
@@ -1561,7 +1561,7 @@ export function App({ daemon }: AppProps): React.ReactElement {
 
 (Help-overlay map iterator above is intentionally minimal — replace with `<Text key={i}>{l}</Text>` lines in the implementation pass; left compact here to keep the plan readable.)
 
-- [ ] **Step 2: Replace `packages/cnkcli/src/cli.ts`**
+- [ ] **Step 2: Replace `packages/tui/src/cli.ts`**
 
 ```typescript
 import React from 'react'
@@ -1604,7 +1604,7 @@ Expected: zero TypeScript errors. Fix any imports — App.tsx help-overlay place
 - [ ] **Step 4: Smoke run (no daemon)**
 
 ```bash
-node packages/cnkcli/dist/main.js
+node packages/tui/dist/main.js
 ```
 
 Expected: TUI opens; sidebar shows "no active subagents"; statusline shows `cnk · 0 active · daemon✓`; prompt shows `>` cursor. Press `q` to quit.
@@ -1612,7 +1612,7 @@ Expected: TUI opens; sidebar shows "no active subagents"; statusline shows `cnk 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/App.tsx packages/cnkcli/src/cli.ts
+git add packages/tui/src/ui/App.tsx packages/tui/src/cli.ts
 git commit -m "feat(cnkcli): App composition + daemon auto-spawn + keybinds"
 ```
 
@@ -1621,7 +1621,7 @@ git commit -m "feat(cnkcli): App composition + daemon auto-spawn + keybinds"
 ## Task 14: Integration test — real daemon dispatch round-trip
 
 **Files:**
-- Create: `packages/cnkcli/tests/integration/dispatch-roundtrip.test.ts`
+- Create: `packages/tui/tests/integration/dispatch-roundtrip.test.ts`
 
 This test spawns a real cnk daemon in a temp `CNK_HOME`, dispatches a `mock` adapter subagent via `DaemonClient`, and asserts the row appears in `loadSubagents()` within 500 ms.
 
@@ -1697,12 +1697,12 @@ npm run -w @sanchaymittal/cnk build
 npm run -w @sanchaymittal/cnkcli test -- tests/integration
 ```
 
-Expected: PASS (1/1) within ~10s. If it fails because `'mock'` is not in the production adapter enum (it isn't), the test still passes the dispatch RPC because the daemon accepts arbitrary agent strings and routes via `getAdapter()`. If the daemon rejects, change `'mock' as never` to `'claude-code'` and pass `_adapterOptions` to force the test fixture — see `packages/cnk/test/dispatch.test.ts` for the pattern.
+Expected: PASS (1/1) within ~10s. If it fails because `'mock'` is not in the production adapter enum (it isn't), the test still passes the dispatch RPC because the daemon accepts arbitrary agent strings and routes via `getAdapter()`. If the daemon rejects, change `'mock' as never` to `'claude-code'` and pass `_adapterOptions` to force the test fixture — see `packages/daemon/test/dispatch.test.ts` for the pattern.
 
 - [ ] **Step 4: Smoke recipe (npm link + bin invocation)**
 
 ```bash
-cd packages/cnkcli && npm link && which cnkcli && cnkcli
+cd packages/tui && npm link && which cnkcli && cnkcli
 ```
 
 Expected: `which cnkcli` prints a path under `node`'s bin dir (e.g. `/Users/.../bin/cnkcli`). Running `cnkcli` opens the TUI. Press `q` to quit.
@@ -1710,7 +1710,7 @@ Expected: `which cnkcli` prints a path under `node`'s bin dir (e.g. `/Users/.../
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/tests/integration/
+git add packages/tui/tests/integration/
 git commit -m "test(cnkcli): integration round-trip via real daemon"
 ```
 
@@ -1719,10 +1719,10 @@ git commit -m "test(cnkcli): integration round-trip via real daemon"
 ## Task 15: Package README + AGENTS.md note
 
 **Files:**
-- Create: `packages/cnkcli/README.md`
+- Create: `packages/tui/README.md`
 - Modify: `AGENTS.md` (append a one-line entry under the package table, if such a table exists; otherwise skip the AGENTS.md edit and ship README only)
 
-- [ ] **Step 1: Create `packages/cnkcli/README.md`**
+- [ ] **Step 1: Create `packages/tui/README.md`**
 
 ```markdown
 # @sanchaymittal/cnkcli
@@ -1734,7 +1734,7 @@ Interactive TUI for cnk — k9s-for-cnk persistent shell.
 ```sh
 npm install -g @sanchaymittal/cnkcli
 # or, in this monorepo:
-cd packages/cnkcli && npm link
+cd packages/tui && npm link
 ```
 
 ## Run
@@ -1788,7 +1788,7 @@ See `docs/superpowers/specs/2026-05-10-cnkcli-tui-design.md`.
 - [ ] **Step 2: Commit**
 
 ```bash
-git add packages/cnkcli/README.md
+git add packages/tui/README.md
 git commit -m "docs(cnkcli): package README"
 ```
 
@@ -1809,7 +1809,7 @@ git push -u origin feat/cnkcli-tui-phase1
 gh pr create --title "feat(cnkcli): standalone interactive TUI (Phase 1)" --body "$(cat <<'EOF'
 ## Summary
 
-- New `packages/cnkcli/` standalone bin — Ink-based TUI for cnk
+- New `packages/tui/` standalone bin — Ink-based TUI for cnk
 - Sidebar of active subagents (cross-session aggregator), tail pane for selected, 2-row statusline, prompt with history + Alt+Enter newline
 - Slash commands: `/codingagent`, `/dispatch`, `/cancel`, `/help`, `/quit`
 - Free-text routes to single active agent (router mode); zero LLM in cnkcli

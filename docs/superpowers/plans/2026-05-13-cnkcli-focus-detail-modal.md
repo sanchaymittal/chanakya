@@ -15,53 +15,53 @@
 ## File Structure
 
 **Create:**
-- `packages/cnkcli/src/render/intent.ts` — readIntent + cached getIntent
-- `packages/cnkcli/src/ui/theme.ts` — color tokens + NO_COLOR fallback
-- `packages/cnkcli/src/ui/HintLine.tsx` — focus-aware keybind hints
-- `packages/cnkcli/src/ui/DetailModal.tsx` — bordered JSONL drill-down
-- `packages/cnkcli/tests/render/intent.test.ts`
-- `packages/cnkcli/tests/ui/theme.test.ts`
-- `packages/cnkcli/tests/ui/HintLine.test.tsx`
-- `packages/cnkcli/tests/ui/DetailModal.test.tsx`
+- `packages/tui/src/render/intent.ts` — readIntent + cached getIntent
+- `packages/tui/src/ui/theme.ts` — color tokens + NO_COLOR fallback
+- `packages/tui/src/ui/HintLine.tsx` — focus-aware keybind hints
+- `packages/tui/src/ui/DetailModal.tsx` — bordered JSONL drill-down
+- `packages/tui/tests/render/intent.test.ts`
+- `packages/tui/tests/ui/theme.test.ts`
+- `packages/tui/tests/ui/HintLine.test.tsx`
+- `packages/tui/tests/ui/DetailModal.test.tsx`
 
 **Modify:**
-- `packages/cnk/src/subagent-store.ts` — add `intent?: string` to `subagent_started` event type
-- `packages/cnk/src/tools/dispatch.ts` — emit `intent` in subagent_started event
-- `packages/cnkcli/src/render/types.ts` — add `intent?: string` to HistoryRow + extend subagent_started type
-- `packages/cnkcli/src/render/phase.ts` — add `firstEventTs()` + `readHeadLines()`
-- `packages/cnkcli/src/render/history.ts` — fix running skip + wallSec + intent attach
-- `packages/cnkcli/src/hooks/useSubagents.ts` — attach intent via getIntent
-- `packages/cnkcli/src/ui/Composer.tsx` — disabled visual (drop █ + dim)
-- `packages/cnkcli/src/ui/Statusline.tsx` — theme colors
-- `packages/cnkcli/src/ui/ActiveHistoryPanel.tsx` — intent column + focus border + colors
-- `packages/cnkcli/src/ui/ChatView.tsx` — render DetailModal when focus='modal', HintLine always
-- `packages/cnkcli/src/ui/App.tsx` — focus state machine + Esc precedence + routing
-- `packages/cnkcli/tests/ui/App.test.tsx` — focus transition tests
-- `packages/cnkcli/tests/ui/ChatView.test.tsx` — DetailModal wired
-- `packages/cnkcli/tests/ui/ActiveHistoryPanel.test.tsx` — intent column + focus border
-- `packages/cnkcli/tests/ui/Composer.test.tsx` — disabled visual
-- `packages/cnkcli/tests/render/history.test.ts` — running filter + wallSec
-- `packages/cnkcli/README.md` — keybind table + focus model docs
-- `packages/cnkcli/CHANGELOG.md`
+- `packages/daemon/src/subagent-store.ts` — add `intent?: string` to `subagent_started` event type
+- `packages/daemon/src/tools/dispatch.ts` — emit `intent` in subagent_started event
+- `packages/tui/src/render/types.ts` — add `intent?: string` to HistoryRow + extend subagent_started type
+- `packages/tui/src/render/phase.ts` — add `firstEventTs()` + `readHeadLines()`
+- `packages/tui/src/render/history.ts` — fix running skip + wallSec + intent attach
+- `packages/tui/src/hooks/useSubagents.ts` — attach intent via getIntent
+- `packages/tui/src/ui/Composer.tsx` — disabled visual (drop █ + dim)
+- `packages/tui/src/ui/Statusline.tsx` — theme colors
+- `packages/tui/src/ui/ActiveHistoryPanel.tsx` — intent column + focus border + colors
+- `packages/tui/src/ui/ChatView.tsx` — render DetailModal when focus='modal', HintLine always
+- `packages/tui/src/ui/App.tsx` — focus state machine + Esc precedence + routing
+- `packages/tui/tests/ui/App.test.tsx` — focus transition tests
+- `packages/tui/tests/ui/ChatView.test.tsx` — DetailModal wired
+- `packages/tui/tests/ui/ActiveHistoryPanel.test.tsx` — intent column + focus border
+- `packages/tui/tests/ui/Composer.test.tsx` — disabled visual
+- `packages/tui/tests/render/history.test.ts` — running filter + wallSec
+- `packages/tui/README.md` — keybind table + focus model docs
+- `packages/tui/CHANGELOG.md`
 
 ---
 
 ## Task 1: cnk daemon — add `intent` to `subagent_started` event
 
 **Files:**
-- Modify: `packages/cnk/src/subagent-store.ts:27`
-- Modify: `packages/cnk/src/tools/dispatch.ts:180-186`
+- Modify: `packages/daemon/src/subagent-store.ts:27`
+- Modify: `packages/daemon/src/tools/dispatch.ts:180-186`
 
 - [ ] **Step 1: Read current type + emit site**
 
 ```bash
-sed -n '25,30p' /Users/sanchaymittal/github/chanakya/packages/cnk/src/subagent-store.ts
-sed -n '178,188p' /Users/sanchaymittal/github/chanakya/packages/cnk/src/tools/dispatch.ts
+sed -n '25,30p' /Users/sanchaymittal/github/chanakya/packages/daemon/src/subagent-store.ts
+sed -n '178,188p' /Users/sanchaymittal/github/chanakya/packages/daemon/src/tools/dispatch.ts
 ```
 
 - [ ] **Step 2: Extend `subagent_started` event type**
 
-Edit `packages/cnk/src/subagent-store.ts` line 27. Find:
+Edit `packages/daemon/src/subagent-store.ts` line 27. Find:
 
 ```ts
   | { type: 'subagent_started'; agent: string; model?: string; cwd: string }
@@ -77,7 +77,7 @@ Replace with:
 
 - [ ] **Step 3: Pass `intent` from dispatch RPC into emitted event**
 
-Edit `packages/cnk/src/tools/dispatch.ts:180-186`. Find:
+Edit `packages/daemon/src/tools/dispatch.ts:180-186`. Find:
 
 ```ts
       appendEvent(subagentId, {
@@ -107,8 +107,8 @@ Without a test, a future refactor could drop `input.intent` from the appendEvent
 Find an existing dispatch-related test:
 
 ```bash
-grep -rn "subagent_started" packages/cnk/tests/ 2>&1 | head -5
-ls packages/cnk/tests/
+grep -rn "subagent_started" packages/daemon/tests/ 2>&1 | head -5
+ls packages/daemon/tests/
 ```
 
 Add an assertion that the emitted `subagent_started` event includes the dispatched intent. If a test file like `tools/dispatch.test.ts` exists, append:
@@ -137,7 +137,7 @@ it('subagent_started event includes the dispatched intent', async () => {
 If no existing dispatch test file uses a real daemon, add a minimal type-level assertion in a new test file:
 
 ```ts
-// packages/cnk/tests/subagent-started-intent.test.ts
+// packages/daemon/tests/subagent-started-intent.test.ts
 import { describe, it, expect } from 'vitest'
 
 describe('subagent_started event type', () => {
@@ -157,7 +157,7 @@ describe('subagent_started event type', () => {
 - [ ] **Step 5: Run cnk build + tests**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnk
+cd /Users/sanchaymittal/github/chanakya/packages/daemon
 npm run build 2>&1 | tail -5
 bun --bun run vitest run 2>&1 | tail -10
 ```
@@ -168,7 +168,7 @@ Expected: tsc clean. Existing + new test pass.
 
 ```bash
 cd /Users/sanchaymittal/github/chanakya
-git add packages/cnk/src/subagent-store.ts packages/cnk/src/tools/dispatch.ts
+git add packages/daemon/src/subagent-store.ts packages/daemon/src/tools/dispatch.ts
 git commit -m "feat(cnk): persist dispatch intent in subagent_started event
 
 Adds optional intent field to subagent_started event payload.
@@ -187,12 +187,12 @@ commit in this PR)."
 ## Task 2: cnkcli types — HistoryRow.intent + subagent_started.intent
 
 **Files:**
-- Modify: `packages/cnkcli/src/render/types.ts`
+- Modify: `packages/tui/src/render/types.ts`
 
 - [ ] **Step 1: Read current types**
 
 ```bash
-cat /Users/sanchaymittal/github/chanakya/packages/cnkcli/src/render/types.ts
+cat /Users/sanchaymittal/github/chanakya/packages/tui/src/render/types.ts
 ```
 
 - [ ] **Step 2: Extend `subagent_started` AgentEvent variant**
@@ -228,7 +228,7 @@ export interface HistoryRow {
 - [ ] **Step 4: Build check**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 npm run build 2>&1 | tail -5
 ```
 
@@ -238,7 +238,7 @@ Expected: tsc clean.
 
 ```bash
 cd /Users/sanchaymittal/github/chanakya
-git add packages/cnkcli/src/render/types.ts
+git add packages/tui/src/render/types.ts
 git commit -m "feat(cnkcli): extend types for intent column
 
 - subagent_started AgentEvent gains optional intent string
@@ -253,14 +253,14 @@ listHistorySubagents (next commit)."
 ## Task 3: phase.ts — firstEventTs + readHeadLines
 
 **Files:**
-- Modify: `packages/cnkcli/src/render/phase.ts`
-- Modify: `packages/cnkcli/tests/render/phase.test.ts` (or create if absent)
+- Modify: `packages/tui/src/render/phase.ts`
+- Modify: `packages/tui/tests/render/phase.test.ts` (or create if absent)
 
 - [ ] **Step 1: Read current phase.ts**
 
 ```bash
-cat /Users/sanchaymittal/github/chanakya/packages/cnkcli/src/render/phase.ts
-ls /Users/sanchaymittal/github/chanakya/packages/cnkcli/tests/render/
+cat /Users/sanchaymittal/github/chanakya/packages/tui/src/render/phase.ts
+ls /Users/sanchaymittal/github/chanakya/packages/tui/tests/render/
 ```
 
 Existing functions: `readTailLines`, `tailEvents`, `lastEventTs`, `classifyPhase`. New: `readHeadLines` + `firstEventTs` (mirror tail-side pair).
@@ -329,13 +329,13 @@ describe('firstEventTs', () => {
 - [ ] **Step 3: Run test → expect FAIL**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/render/phase.test.ts 2>&1 | tail -10
 ```
 
 - [ ] **Step 4: Implement `firstEventTs` + `readHeadLines` in phase.ts**
 
-Add to `packages/cnkcli/src/render/phase.ts`. Mirror `readTailLines` but reading from the START of the file:
+Add to `packages/tui/src/render/phase.ts`. Mirror `readTailLines` but reading from the START of the file:
 
 ```ts
 function readHeadLines(subagentId: string, maxBytes: number): RawLine[] {
@@ -387,7 +387,7 @@ bun --bun run vitest run tests/render/phase.test.ts 2>&1 | tail -10
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/render/phase.ts packages/cnkcli/tests/render/phase.test.ts
+git add packages/tui/src/render/phase.ts packages/tui/tests/render/phase.test.ts
 git commit -m "feat(cnkcli): firstEventTs + readHeadLines (mirror of tail)
 
 Reads first 4KB of JSONL, returns ts of first parsed line.
@@ -403,12 +403,12 @@ PR #422 review)."
 ## Task 4: intent.ts — readIntent + cached getIntent
 
 **Files:**
-- Create: `packages/cnkcli/src/render/intent.ts`
-- Create: `packages/cnkcli/tests/render/intent.test.ts`
+- Create: `packages/tui/src/render/intent.ts`
+- Create: `packages/tui/tests/render/intent.test.ts`
 
 - [ ] **Step 1: Write failing test**
 
-Create `packages/cnkcli/tests/render/intent.test.ts`:
+Create `packages/tui/tests/render/intent.test.ts`:
 
 ```ts
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -485,13 +485,13 @@ describe('readIntent + getIntent', () => {
 - [ ] **Step 2: Run test → expect FAIL (module not found)**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/render/intent.test.ts 2>&1 | tail -10
 ```
 
 - [ ] **Step 3: Implement intent.ts**
 
-Create `packages/cnkcli/src/render/intent.ts`:
+Create `packages/tui/src/render/intent.ts`:
 
 ```ts
 import { openSync, readSync, closeSync, existsSync, statSync } from 'node:fs'
@@ -585,7 +585,7 @@ bun --bun run vitest run tests/render/intent.test.ts 2>&1 | tail -10
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/render/intent.ts packages/cnkcli/tests/render/intent.test.ts
+git add packages/tui/src/render/intent.ts packages/tui/tests/render/intent.test.ts
 git commit -m "feat(cnkcli): readIntent + cached getIntent
 
 Reads first JSONL line, extracts intent field from subagent_started
@@ -603,18 +603,18 @@ Used by ActiveHistoryPanel intent column."
 ## Task 5: history.ts — fix running skip + wallSec + intent attach
 
 **Files:**
-- Modify: `packages/cnkcli/src/render/history.ts`
-- Modify: `packages/cnkcli/tests/render/history.test.ts`
+- Modify: `packages/tui/src/render/history.ts`
+- Modify: `packages/tui/tests/render/history.test.ts`
 
 - [ ] **Step 1: Read current implementation**
 
 ```bash
-cat /Users/sanchaymittal/github/chanakya/packages/cnkcli/src/render/history.ts
+cat /Users/sanchaymittal/github/chanakya/packages/tui/src/render/history.ts
 ```
 
 - [ ] **Step 2: Write failing tests for the 3 changes**
 
-Append to `packages/cnkcli/tests/render/history.test.ts`:
+Append to `packages/tui/tests/render/history.test.ts`:
 
 ```ts
 import { _clearIntentCache } from '../../src/render/intent.js'
@@ -699,7 +699,7 @@ The existing `seed()` helper from PR #422's test file writes `events` array as J
 - [ ] **Step 3: Run tests → expect FAILs**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/render/history.test.ts 2>&1 | tail -20
 ```
 
@@ -707,7 +707,7 @@ Expected: 4 new tests fail (current code: running-skip dead → idActive shows i
 
 - [ ] **Step 4: Update `listHistorySubagents` implementation**
 
-Edit `packages/cnkcli/src/render/history.ts`. Add imports:
+Edit `packages/tui/src/render/history.ts`. Add imports:
 
 ```ts
 import { listLiveSubagents, defaultIsAlive } from './pids.js'
@@ -785,7 +785,7 @@ bun --bun run vitest run tests/render/history.test.ts 2>&1 | tail -15
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/render/history.ts packages/cnkcli/tests/render/history.test.ts
+git add packages/tui/src/render/history.ts packages/tui/tests/render/history.test.ts
 git commit -m "fix(cnkcli): history.ts running skip + wallSec + intent attach
 
 Addresses PR #422 review comments inline:
@@ -806,12 +806,12 @@ daemon change."
 ## Task 6: useSubagents — attach intent to active rows
 
 **Files:**
-- Modify: `packages/cnkcli/src/hooks/useSubagents.ts`
+- Modify: `packages/tui/src/hooks/useSubagents.ts`
 
 - [ ] **Step 1: Read current useSubagents**
 
 ```bash
-cat /Users/sanchaymittal/github/chanakya/packages/cnkcli/src/hooks/useSubagents.ts
+cat /Users/sanchaymittal/github/chanakya/packages/tui/src/hooks/useSubagents.ts
 ```
 
 Currently `loadSubagents` maps live PIDs → SubRow. Need to attach `intent` field.
@@ -868,7 +868,7 @@ export function loadSubagents(
 - [ ] **Step 3: Build check**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 npm run build 2>&1 | tail -5
 ```
 
@@ -883,7 +883,7 @@ Expected: no new failures.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/hooks/useSubagents.ts
+git add packages/tui/src/hooks/useSubagents.ts
 git commit -m "feat(cnkcli): attach intent to active SubRow
 
 loadSubagents now reads intent from JSONL (cached) for each live
@@ -896,12 +896,12 @@ ActiveHistoryPanel intent column."
 ## Task 7: theme.ts — color tokens + NO_COLOR fallback
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/theme.ts`
-- Create: `packages/cnkcli/tests/ui/theme.test.ts`
+- Create: `packages/tui/src/ui/theme.ts`
+- Create: `packages/tui/tests/ui/theme.test.ts`
 
 - [ ] **Step 1: Write failing test**
 
-Create `packages/cnkcli/tests/ui/theme.test.ts`:
+Create `packages/tui/tests/ui/theme.test.ts`:
 
 ```ts
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -958,13 +958,13 @@ beforeEach(() => {
 - [ ] **Step 2: Run test → expect FAIL**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/ui/theme.test.ts 2>&1 | tail -10
 ```
 
 - [ ] **Step 3: Implement theme.ts**
 
-Create `packages/cnkcli/src/ui/theme.ts`:
+Create `packages/tui/src/ui/theme.ts`:
 
 ```ts
 /**
@@ -1033,7 +1033,7 @@ bun --bun run vitest run tests/ui/theme.test.ts 2>&1 | tail -15
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/theme.ts packages/cnkcli/tests/ui/theme.test.ts
+git add packages/tui/src/ui/theme.ts packages/tui/tests/ui/theme.test.ts
 git commit -m "feat(cnkcli): theme — Tokyo Night palette + NO_COLOR fallback
 
 Single source of truth for cnkcli colors. NO_COLOR env var (per
@@ -1050,12 +1050,12 @@ consistent per-phase coloring across Statusline + ActiveHistoryPanel
 ## Task 8: Statusline — apply theme
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/Statusline.tsx`
+- Modify: `packages/tui/src/ui/Statusline.tsx`
 
 - [ ] **Step 1: Read current Statusline**
 
 ```bash
-cat /Users/sanchaymittal/github/chanakya/packages/cnkcli/src/ui/Statusline.tsx
+cat /Users/sanchaymittal/github/chanakya/packages/tui/src/ui/Statusline.tsx
 ```
 
 - [ ] **Step 2: Wrap segments with theme colors**
@@ -1088,7 +1088,7 @@ return (
 - [ ] **Step 3: Run Statusline tests**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/ui/Statusline.test.tsx 2>&1 | tail -15
 ```
 
@@ -1097,7 +1097,7 @@ Tests assert string content — color attributes don't affect captureCharFrame t
 - [ ] **Step 4: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/Statusline.tsx
+git add packages/tui/src/ui/Statusline.tsx
 git commit -m "feat(cnkcli): Statusline applies theme colors
 
 Splits the single-line render into colored segments:
@@ -1115,20 +1115,20 @@ Existing tests pass (captureCharFrame ignores color attrs)."
 ## Task 9: Composer — disabled visual
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/Composer.tsx`
-- Modify: `packages/cnkcli/tests/ui/Composer.test.tsx`
+- Modify: `packages/tui/src/ui/Composer.tsx`
+- Modify: `packages/tui/tests/ui/Composer.test.tsx`
 
 - [ ] **Step 1: Read current Composer**
 
 ```bash
-cat /Users/sanchaymittal/github/chanakya/packages/cnkcli/src/ui/Composer.tsx
+cat /Users/sanchaymittal/github/chanakya/packages/tui/src/ui/Composer.tsx
 ```
 
 Note: Composer takes `disabled: boolean`. Currently when disabled, the useKeyboard early-returns but the render still shows `[agent] > buf█`.
 
 - [ ] **Step 2: Write failing tests**
 
-Append to `packages/cnkcli/tests/ui/Composer.test.tsx`:
+Append to `packages/tui/tests/ui/Composer.test.tsx`:
 
 ```tsx
 it('drops █ cursor when disabled', async () => {
@@ -1166,13 +1166,13 @@ it('keeps █ cursor when enabled', async () => {
 - [ ] **Step 3: Run test → first one FAILs**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/ui/Composer.test.tsx -t "disabled" 2>&1 | tail -10
 ```
 
 - [ ] **Step 4: Update Composer render**
 
-Edit `packages/cnkcli/src/ui/Composer.tsx`. Add theme import:
+Edit `packages/tui/src/ui/Composer.tsx`. Add theme import:
 
 ```tsx
 import { theme } from './theme.js'
@@ -1201,7 +1201,7 @@ bun --bun run vitest run tests/ui/Composer.test.tsx 2>&1 | tail -15
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/Composer.tsx packages/cnkcli/tests/ui/Composer.test.tsx
+git add packages/tui/src/ui/Composer.tsx packages/tui/tests/ui/Composer.test.tsx
 git commit -m "feat(cnkcli): Composer disabled visual — drop █ cursor + dim
 
 When disabled (e.g., focus shifted to panel/modal), Composer
@@ -1215,12 +1215,12 @@ HintLine separately tells user where keys ARE going."
 ## Task 10: HintLine component
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/HintLine.tsx`
-- Create: `packages/cnkcli/tests/ui/HintLine.test.tsx`
+- Create: `packages/tui/src/ui/HintLine.tsx`
+- Create: `packages/tui/tests/ui/HintLine.test.tsx`
 
 - [ ] **Step 1: Write failing test**
 
-Create `packages/cnkcli/tests/ui/HintLine.test.tsx`:
+Create `packages/tui/tests/ui/HintLine.test.tsx`:
 
 ```tsx
 import { describe, it, expect } from 'vitest'
@@ -1271,13 +1271,13 @@ describe('HintLine', () => {
 - [ ] **Step 2: Run test → expect FAIL**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/ui/HintLine.test.tsx 2>&1 | tail -10
 ```
 
 - [ ] **Step 3: Implement HintLine**
 
-Create `packages/cnkcli/src/ui/HintLine.tsx`:
+Create `packages/tui/src/ui/HintLine.tsx`:
 
 ```tsx
 import React from 'react'
@@ -1313,7 +1313,7 @@ bun --bun run vitest run tests/ui/HintLine.test.tsx 2>&1 | tail -10
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/HintLine.tsx packages/cnkcli/tests/ui/HintLine.test.tsx
+git add packages/tui/src/ui/HintLine.tsx packages/tui/tests/ui/HintLine.test.tsx
 git commit -m "feat(cnkcli): HintLine — focus-aware keybind hints
 
 Single-row hint above Statusline. When focus='composer' returns
@@ -1328,12 +1328,12 @@ Rendered in theme.dim so it's visible-but-secondary."
 ## Task 11: DetailModal component
 
 **Files:**
-- Create: `packages/cnkcli/src/ui/DetailModal.tsx`
-- Create: `packages/cnkcli/tests/ui/DetailModal.test.tsx`
+- Create: `packages/tui/src/ui/DetailModal.tsx`
+- Create: `packages/tui/tests/ui/DetailModal.test.tsx`
 
 - [ ] **Step 1: Write failing test**
 
-Create `packages/cnkcli/tests/ui/DetailModal.test.tsx`:
+Create `packages/tui/tests/ui/DetailModal.test.tsx`:
 
 ```tsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -1424,7 +1424,7 @@ describe('DetailModal', () => {
 - [ ] **Step 2: Run test → expect FAIL**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/ui/DetailModal.test.tsx 2>&1 | tail -10
 ```
 
@@ -1435,7 +1435,7 @@ bun --bun run vitest run tests/ui/DetailModal.test.tsx 2>&1 | tail -10
 - `borderStyle: BorderStyle` — values: `"single" | "double" | "rounded" | "heavy"`
 - `borderColor: RGBA` — takes RGBA tuple `[r, g, b, a]` NOT hex string. **Skip `borderColor` prop in this PR** — use default. Theme tokens are hex; conversion would require new helper.
 
-Create `packages/cnkcli/src/ui/DetailModal.tsx`:
+Create `packages/tui/src/ui/DetailModal.tsx`:
 
 ```tsx
 import React from 'react'
@@ -1521,7 +1521,7 @@ If border glyphs aren't rendering, check opentui-react's box API. Possible varia
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/DetailModal.tsx packages/cnkcli/tests/ui/DetailModal.test.tsx
+git add packages/tui/src/ui/DetailModal.tsx packages/tui/tests/ui/DetailModal.test.tsx
 git commit -m "feat(cnkcli): DetailModal — bordered JSONL drill-down
 
 Full-screen modal with single-line border. Header shows
@@ -1538,18 +1538,18 @@ Used when focus='modal' (set on Enter from panel)."
 ## Task 12: ActiveHistoryPanel — intent column + focus border + colors
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/ActiveHistoryPanel.tsx`
-- Modify: `packages/cnkcli/tests/ui/ActiveHistoryPanel.test.tsx`
+- Modify: `packages/tui/src/ui/ActiveHistoryPanel.tsx`
+- Modify: `packages/tui/tests/ui/ActiveHistoryPanel.test.tsx`
 
 - [ ] **Step 1: Read current ActiveHistoryPanel**
 
 ```bash
-cat /Users/sanchaymittal/github/chanakya/packages/cnkcli/src/ui/ActiveHistoryPanel.tsx
+cat /Users/sanchaymittal/github/chanakya/packages/tui/src/ui/ActiveHistoryPanel.tsx
 ```
 
 - [ ] **Step 2: Write failing tests**
 
-Append to `packages/cnkcli/tests/ui/ActiveHistoryPanel.test.tsx`:
+Append to `packages/tui/tests/ui/ActiveHistoryPanel.test.tsx`:
 
 ```tsx
 import type { PanelFocus } from '../../src/ui/HintLine.js'
@@ -1593,13 +1593,13 @@ it('renders intent "?" when row.intent is undefined', async () => {
 - [ ] **Step 3: Run tests → expect FAILs**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/ui/ActiveHistoryPanel.test.tsx 2>&1 | tail -15
 ```
 
 - [ ] **Step 4: Update ActiveHistoryPanel**
 
-Edit `packages/cnkcli/src/ui/ActiveHistoryPanel.tsx`.
+Edit `packages/tui/src/ui/ActiveHistoryPanel.tsx`.
 
 Add imports:
 
@@ -1702,7 +1702,7 @@ If nested text fails, refactor row to use `<box flexDirection="row">` containing
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/ActiveHistoryPanel.tsx packages/cnkcli/tests/ui/ActiveHistoryPanel.test.tsx
+git add packages/tui/src/ui/ActiveHistoryPanel.tsx packages/tui/tests/ui/ActiveHistoryPanel.test.tsx
 git commit -m "feat(cnkcli): ActiveHistoryPanel intent + focus + colors
 
 - Intent column (width-conditional, drops at width<100)
@@ -1719,12 +1719,12 @@ panelFocus prop drives which header is highlighted."
 ## Task 13: App.tsx — focus state machine + Esc precedence
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/App.tsx`
-- Modify: `packages/cnkcli/tests/ui/App.test.tsx`
+- Modify: `packages/tui/src/ui/App.tsx`
+- Modify: `packages/tui/tests/ui/App.test.tsx`
 
 - [ ] **Step 1: Add focus state + Esc precedence**
 
-Edit `packages/cnkcli/src/ui/App.tsx`. Add imports:
+Edit `packages/tui/src/ui/App.tsx`. Add imports:
 
 ```tsx
 import type { Focus, PanelFocus } from './HintLine.js'
@@ -1841,7 +1841,7 @@ Pass new props to ChatView + Composer:
 
 - [ ] **Step 2: Add focus transition tests**
 
-Append to `packages/cnkcli/tests/ui/App.test.tsx`:
+Append to `packages/tui/tests/ui/App.test.tsx`:
 
 ```tsx
 it('Esc cycles Composer → Panel → Composer (no rows)', async () => {
@@ -1894,14 +1894,14 @@ it('Esc from Composer with rows → Panel focus', async () => {
 - [ ] **Step 3: Run tests**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/ui/App.test.tsx 2>&1 | tail -20
 ```
 
 - [ ] **Step 4: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/App.tsx packages/cnkcli/tests/ui/App.test.tsx
+git add packages/tui/src/ui/App.tsx packages/tui/tests/ui/App.test.tsx
 git commit -m "feat(cnkcli): App focus state machine + Esc precedence
 
 State: focus ∈ {composer, panel, modal}, panelFocus ∈ {active, history},
@@ -1927,12 +1927,12 @@ Composer disabled when focus !== 'composer'."
 ## Task 14: ChatView — render DetailModal + HintLine
 
 **Files:**
-- Modify: `packages/cnkcli/src/ui/ChatView.tsx`
-- Modify: `packages/cnkcli/tests/ui/ChatView.test.tsx`
+- Modify: `packages/tui/src/ui/ChatView.tsx`
+- Modify: `packages/tui/tests/ui/ChatView.test.tsx`
 
 - [ ] **Step 1: Add new props + conditional render**
 
-Edit `packages/cnkcli/src/ui/ChatView.tsx`. Add imports:
+Edit `packages/tui/src/ui/ChatView.tsx`. Add imports:
 
 ```tsx
 import { DetailModal } from './DetailModal.js'
@@ -1984,7 +1984,7 @@ return (
 
 - [ ] **Step 2: Update tests**
 
-In `packages/cnkcli/tests/ui/ChatView.test.tsx`, every existing `<ChatView .../>` needs new props (focus, panelFocus, modalSubagentId, modalScroll). Add `focus="composer" panelFocus="active" modalSubagentId={null} modalScroll={0}` to each.
+In `packages/tui/tests/ui/ChatView.test.tsx`, every existing `<ChatView .../>` needs new props (focus, panelFocus, modalSubagentId, modalScroll). Add `focus="composer" panelFocus="active" modalSubagentId={null} modalScroll={0}` to each.
 
 Add new test:
 
@@ -2021,14 +2021,14 @@ it('renders DetailModal when focus=modal and modalSubagentId set', async () => {
 - [ ] **Step 3: Run tests**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/ui/ChatView.test.tsx 2>&1 | tail -15
 ```
 
 - [ ] **Step 4: Commit**
 
 ```bash
-git add packages/cnkcli/src/ui/ChatView.tsx packages/cnkcli/tests/ui/ChatView.test.tsx
+git add packages/tui/src/ui/ChatView.tsx packages/tui/tests/ui/ChatView.test.tsx
 git commit -m "feat(cnkcli): ChatView wires DetailModal + HintLine
 
 When focus='modal' and modalSubagentId set, render DetailModal in
@@ -2042,11 +2042,11 @@ HintLine always renders (above Statusline in App.tsx layout chain)."
 ## Task 15: Integration test — full focus flow
 
 **Files:**
-- Modify: `packages/cnkcli/tests/integration/app-dispatch-e2e.test.tsx`
+- Modify: `packages/tui/tests/integration/app-dispatch-e2e.test.tsx`
 
 - [ ] **Step 1: Add full focus-flow test**
 
-Append to `packages/cnkcli/tests/integration/app-dispatch-e2e.test.tsx`:
+Append to `packages/tui/tests/integration/app-dispatch-e2e.test.tsx`:
 
 ```tsx
 it('full focus flow: Composer → Esc → Panel → Enter → Modal → Esc → Panel → Esc → Composer', async () => {
@@ -2108,14 +2108,14 @@ it('full focus flow: Composer → Esc → Panel → Enter → Modal → Esc → 
 - [ ] **Step 2: Run integration suite**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run tests/integration/app-dispatch-e2e.test.tsx 2>&1 | tail -20
 ```
 
 - [ ] **Step 3: Commit**
 
 ```bash
-git add packages/cnkcli/tests/integration/app-dispatch-e2e.test.tsx
+git add packages/tui/tests/integration/app-dispatch-e2e.test.tsx
 git commit -m "test(cnkcli): integration — full focus flow
 
 Composer → Esc → Panel → Enter → Modal → Esc → Panel → Esc → Composer
@@ -2127,12 +2127,12 @@ Verifies Esc precedence ladder + Enter modal trigger + hint lines."
 ## Task 16: README + CHANGELOG
 
 **Files:**
-- Modify: `packages/cnkcli/README.md`
-- Modify: `packages/cnkcli/CHANGELOG.md`
+- Modify: `packages/tui/README.md`
+- Modify: `packages/tui/CHANGELOG.md`
 
 - [ ] **Step 1: Update README**
 
-Edit `packages/cnkcli/README.md`. Find the Keybinds section. Replace with focus-aware table:
+Edit `packages/tui/README.md`. Find the Keybinds section. Replace with focus-aware table:
 
 ```markdown
 ## Keybinds
@@ -2207,7 +2207,7 @@ Insert above the most recent entry:
 - [ ] **Step 3: Commit**
 
 ```bash
-git add packages/cnkcli/README.md packages/cnkcli/CHANGELOG.md
+git add packages/tui/README.md packages/tui/CHANGELOG.md
 git commit -m "docs(cnkcli): focus state + DetailModal + intent docs"
 ```
 
@@ -2220,7 +2220,7 @@ git commit -m "docs(cnkcli): focus state + DetailModal + intent docs"
 - [ ] **Step 1: Full suite**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 bun --bun run vitest run 2>&1 | tail -15
 ```
 
@@ -2229,7 +2229,7 @@ Expected: ≥175 pass (147 baseline + ~30 new). 1 pre-existing daemon-roundtrip 
 - [ ] **Step 2: cnk side tests**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnk
+cd /Users/sanchaymittal/github/chanakya/packages/daemon
 bun --bun run vitest run 2>&1 | tail -10
 ```
 
@@ -2247,7 +2247,7 @@ Expected: all packages tsc-clean.
 - [ ] **Step 4: Smoke test**
 
 ```bash
-cd /Users/sanchaymittal/github/chanakya/packages/cnkcli
+cd /Users/sanchaymittal/github/chanakya/packages/tui
 timeout 2 /Users/sanchaymittal/.bun/bin/bun dist/main.js < /dev/null 2>&1 | head -5
 echo "exit=$?"
 ```

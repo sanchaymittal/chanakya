@@ -13,7 +13,7 @@ Stop condition is **not** "looks like Claude Code". Stop condition is **the per-
 
 LOC budget: **target 1500, ceiling 2500** for cnkcli/src changes (tests excluded). Trending over → drop in order: (1) ThinkingTicker, (2) ToolCallGroup collapsing, (3) BannerHeader animation polish.
 
-Diff side: chassis evolution only. No new package, no new runtime, no new daemon contract change beyond enriching the existing `usage` event TYPE shape in cnkcli render/types.ts (the daemon already emits `inputTokens/outputTokens` — verified `packages/cnk/src/adapters/{claude,codex,opencode,gemini,antigravity,mock}.ts`).
+Diff side: chassis evolution only. No new package, no new runtime, no new daemon contract change beyond enriching the existing `usage` event TYPE shape in cnkcli render/types.ts (the daemon already emits `inputTokens/outputTokens` — verified `packages/daemon/src/adapters/{claude,codex,opencode,gemini,antigravity,mock}.ts`).
 
 ## §1 — Per-element parity checklist
 
@@ -23,7 +23,7 @@ Cross-referenced to the 5 user-provided screenshots `Screenshot 2026-05-14 at 1.
 |---|-------------------------------------------------------------------------|---------------------|----------------------|
 | 1 | ASCII mascot top-left (anteater)                                        | ⊜ substitute        | Chanakya ASCII (cube/rook/lotus). Anteater = Anthropic brand. |
 | 2 | App name header `Claude Code`                                           | ⊜ substitute        | `cnkcli` |
-| 3 | Version line `v2.1.140`                                                 | ⊕ add               | Read from `packages/cnkcli/package.json` at bundle time. |
+| 3 | Version line `v2.1.140`                                                 | ⊕ add               | Read from `packages/tui/package.json` at bundle time. |
 | 4 | Model + tier line `Opus 4.7 (1M context) with xhigh effort · Claude Max`| ⊜ substitute        | `bun X.Y · adapters: claude codex opencode gemini antigravity mock` |
 | 5 | Path line `~/github/chanakya`                                           | ⊕ add               | `process.cwd()` with `~` collapse. |
 | 6 | Promo line `[*] [*] [*] · Share Claude Code and earn $10 · /passes`     | ✗ out-of-scope      | Anthropic-account promo. Drop. |
@@ -228,7 +228,7 @@ ThinkingTicker + TaskList sit ABOVE LiveTail inside ChatView (BEFORE the tail ro
 - `App.test.tsx`: integration — `x` key in panel focus invokes cancel; `ctrl+x ctrl+k` chord invokes cancel-all.
 
 ### 7.3 PTY visual smoke
-- `script -q render.txt /bin/sh -c 'stty rows 40 cols 120; bun packages/cnkcli/dist/main.js'` (memory rule [[project_chanakya_cnkcli_chat_active_history_2026_05_13]]: macOS `script` needs `stty rows/cols`).
+- `script -q render.txt /bin/sh -c 'stty rows 40 cols 120; bun packages/tui/dist/main.js'` (memory rule [[project_chanakya_cnkcli_chat_active_history_2026_05_13]]: macOS `script` needs `stty rows/cols`).
 - Visual assertion: banner row 1-6 contains "cnkcli", composer row 39 contains `>`, statusline row 37-38, agent panel rows 32-36.
 
 ## §8 — Out-of-scope (deferred, justified)
@@ -289,7 +289,7 @@ Each phase = independent commit. If P12 (LiveTail wiring) breaks rendering, P1-P
 - [ ] All cnk vitest pass (≥620) — should be unchanged, smoke check.
 - [ ] PTY smoke render at 120x40 visually resembles screenshot #1 layout block.
 - [ ] PTY smoke render at NO_COLOR=1 still readable.
-- [ ] No new dependencies in `packages/cnkcli/package.json`.
+- [ ] No new dependencies in `packages/tui/package.json`.
 - [ ] README + CHANGELOG entries added.
 
 ## §13 — Risks
@@ -302,7 +302,7 @@ Each phase = independent commit. If P12 (LiveTail wiring) breaks rendering, P1-P
 | ToolCallGroup orphan tool_call (no matching result)      | Render `●` alone with `└ (no result yet)` placeholder; replaced when result arrives. |
 | Token accumulator undercounts on long JSONL >32KB        | **MITIGATED**: `readAllUsageEvents` reads full file (NOT 32KB tail window). Per memory rule on `tailEvents` truncation. Costs one full-file read per subagent per refresh — usage events are small, accumulator runs every 1s tick, JSONLs rarely exceed a few MB. Acceptable. |
 | Markdown extension regex too greedy                      | Unit tests cover both positive and negative cases (`5.5 inches` should NOT become numbered bullet; `\d+\. ` requires the space). |
-| Skill emit-shape drift if daemon adapter renames it      | Verified at spec-write time: `packages/cnk/src/adapters/claude.ts:260-261` emits `{type:'tool_call', name: String(b.name ?? '')}` w/ `b.name` from upstream tool_use block. Claude Code's `Skill` tool emits as `name='Skill'`. If renamed upstream, ToolCallGroup falls back to generic render — no crash. |
+| Skill emit-shape drift if daemon adapter renames it      | Verified at spec-write time: `packages/daemon/src/adapters/claude.ts:260-261` emits `{type:'tool_call', name: String(b.name ?? '')}` w/ `b.name` from upstream tool_use block. Claude Code's `Skill` tool emits as `name='Skill'`. If renamed upstream, ToolCallGroup falls back to generic render — no crash. |
 
 ## §14 — Stop conditions for autonomous run
 

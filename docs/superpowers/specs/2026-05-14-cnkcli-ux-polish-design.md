@@ -22,10 +22,10 @@ Bring cnkcli's chat view closer to Claude Code CLI's look-and-feel per user-shar
 
 ## §2 Existing surface
 
-- `packages/cnkcli/src/ui/theme.ts` — Tokyo Night palette (accent/dim/ok/err/warn/info/fg/muted), honors `NO_COLOR` env var. **Reuse as-is.**
-- `packages/cnkcli/src/ui/LiveTail.tsx` — renders `AgentEvent[]` via `summarize(e)` returning a plain string. **REWRITE** to render React nodes (per-event type with colors + markdown).
-- `packages/cnkcli/src/ui/ChatView.tsx` — orchestrator, owns viewport height + emitter. No changes for this PR.
-- `packages/cnkcli/src/ui/Composer.tsx` — input. No changes.
+- `packages/tui/src/ui/theme.ts` — Tokyo Night palette (accent/dim/ok/err/warn/info/fg/muted), honors `NO_COLOR` env var. **Reuse as-is.**
+- `packages/tui/src/ui/LiveTail.tsx` — renders `AgentEvent[]` via `summarize(e)` returning a plain string. **REWRITE** to render React nodes (per-event type with colors + markdown).
+- `packages/tui/src/ui/ChatView.tsx` — orchestrator, owns viewport height + emitter. No changes for this PR.
+- `packages/tui/src/ui/Composer.tsx` — input. No changes.
 
 ## §3 User-message identification block
 
@@ -81,7 +81,7 @@ NOT supported in this PR:
 
 Parser shape:
 ```typescript
-// packages/cnkcli/src/render/markdown.ts (NEW)
+// packages/tui/src/render/markdown.ts (NEW)
 export interface MdNode {
   type: 'text' | 'bold' | 'italic' | 'code' | 'codeblock' | 'bullet'
   content: string
@@ -94,14 +94,14 @@ LiveTail's assistant message branch passes `e.text` through `parseMarkdown`, ren
 ## §6 Files changed
 
 ### NEW
-- `packages/cnkcli/src/render/markdown.ts` (lightweight parser, ~80 LOC)
-- `packages/cnkcli/tests/render/markdown.test.ts` (unit tests for parser, ~120 LOC)
-- `packages/cnkcli/tests/ui/LiveTail-colors.test.ts` (visual snapshot of LiveTail w/ colors enabled, ~80 LOC)
+- `packages/tui/src/render/markdown.ts` (lightweight parser, ~80 LOC)
+- `packages/tui/tests/render/markdown.test.ts` (unit tests for parser, ~120 LOC)
+- `packages/tui/tests/ui/LiveTail-colors.test.ts` (visual snapshot of LiveTail w/ colors enabled, ~80 LOC)
 
 ### MODIFIED
-- `packages/cnkcli/src/ui/LiveTail.tsx` — rewrite `summarize` to return React nodes per event-type w/ colors + markdown
-- `packages/cnkcli/src/render/types.ts` — add `user_prompt` event type OR `role` field on `message` (pick the path of least churn in existing tests)
-- `packages/cnkcli/src/ui/theme.ts` — possibly add `userBlock` colors if differentiation needed (optional)
+- `packages/tui/src/ui/LiveTail.tsx` — rewrite `summarize` to return React nodes per event-type w/ colors + markdown
+- `packages/tui/src/render/types.ts` — add `user_prompt` event type OR `role` field on `message` (pick the path of least churn in existing tests)
+- `packages/tui/src/ui/theme.ts` — possibly add `userBlock` colors if differentiation needed (optional)
 
 ## §7 Test matrix
 

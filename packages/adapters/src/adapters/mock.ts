@@ -13,6 +13,7 @@ import type {
 export interface MockAdapterOptions {
   events?: AgentEvent[]
   delayMs?: number
+  onStart?: (args: AgentAdapterStartArgs) => void
   /**
    * Test-only: if true, the mock keeps yielding events after abort instead
    * of short-circuiting to a cancelled-error. Used to reproduce the
@@ -43,6 +44,7 @@ export class MockAdapter implements AgentAdapter {
   }
 
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
+    this._options.onStart?.(args)
     this._abort = new AbortController()
     const ac = this._abort
     args.signal?.addEventListener('abort', () => ac.abort(), { once: true })

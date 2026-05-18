@@ -7,7 +7,7 @@
 
 ## Goal
 
-Rebuild `packages/cnkcli` on **OpenTUI** (`@opentui/core` + `@opentui/react`), porting the rendering architecture proven in `openai/codex` (`codex-rs/tui/`). The current Ink/React implementation paints stretched bordered boxes when content is sparse (visible in user screenshot 2026-05-12: ghost `| |` stacks above the sidebar + tail pane). The class of bug is structural to Ink's full-screen alt-buffer + `flexGrow` model when used with bordered Boxes whose content varies.
+Rebuild `packages/tui` on **OpenTUI** (`@opentui/core` + `@opentui/react`), porting the rendering architecture proven in `openai/codex` (`codex-rs/tui/`). The current Ink/React implementation paints stretched bordered boxes when content is sparse (visible in user screenshot 2026-05-12: ghost `| |` stacks above the sidebar + tail pane). The class of bug is structural to Ink's full-screen alt-buffer + `flexGrow` model when used with bordered Boxes whose content varies.
 
 The literal user directive — *"clone the work of codex... use that as base to build upon"* — is interpreted as **port codex's rendering insights into TS**, not fork the Rust binary (rationale in §11).
 
@@ -19,7 +19,7 @@ The literal user directive — *"clone the work of codex... use that as base to 
 
 ## The bug the rewrite addresses
 
-`packages/cnkcli/src/ui/App.tsx:131-136`:
+`packages/tui/src/ui/App.tsx:131-136`:
 
 ```tsx
 <Box flexDirection="column">
@@ -161,8 +161,8 @@ P1 ships as a single PR that replaces cnkcli's rendering layer wholesale. P2 + P
 
 ## §10 Migration
 
-- Existing `packages/cnkcli/src/{daemon,hooks,slash,state}/` — keep. The bug isn't there.
-- Existing `packages/cnkcli/src/ui/` — full rewrite under opentui-react. Old files removed in same PR.
+- Existing `packages/tui/src/{daemon,hooks,slash,state}/` — keep. The bug isn't there.
+- Existing `packages/tui/src/ui/` — full rewrite under opentui-react. Old files removed in same PR.
 - Existing 67 tests — `ui/*` tests rewritten against opentui test harness; non-ui tests carry over.
 - npm dependencies: remove `ink`, `ink-testing-library`, `@types/react` (stays via opentui-react). Add `@opentui/core`, `@opentui/react`. React 19 bump required by opentui peer dep (spec originally said React 18; corrected during Task 1 implementation).
 - **Runtime: Bun (cnkcli only).** `@opentui/core` ships native Zig bindings via `bun-ffi-structs` and requires Bun runtime (or Node with `--experimental-ffi` which Node 24 doesn't support). cnkcli's `bin` shebang becomes `#!/usr/bin/env bun`. Tests run via `bun --bun run vitest`. Other workspace packages (cnk daemon, cnk-notify, cnk-statusline) stay on Node — daemon stays in-process callable via Bun's Node compat. Discovered at Task 2 implementer time when vitest+Node failed with `bun-ffi-structs requires Bun or Node.js with node:ffi enabled`; advisor pivoted to Bun rather than fall back to Path B Rust fork because sst/opencode (158k★ production precedent) runs on Bun for the same reason.

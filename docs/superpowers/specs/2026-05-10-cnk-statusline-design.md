@@ -41,10 +41,10 @@ manually.
 
 ## Package boundary
 
-New workspace package: `packages/cnk-statusline/`.
+New workspace package: `packages/daemon-statusline/`.
 
 - Standalone npm bin: `cnk-statusline` (script entrypoint at
-  `packages/cnk-statusline/dist/cli.js`).
+  `packages/daemon-statusline/dist/cli.js`).
 - Imports zero source from `@sanchaymittal/cnk`. Couples to cnk only via
   two **stable filesystem contracts**, documented in this spec and the
   package README:
@@ -53,7 +53,7 @@ New workspace package: `packages/cnk-statusline/`.
   - `<CNK_HOME>/subagents/<subagent_id>.jsonl` (append-only event JSONL).
     Line format: `{ id: number, ts: ISO8601, event: AgentEvent | { type: 'subagent_started', agent, cwd } }`.
 - `CNK_HOME` defaults to `~/.cnk`. Honour the same override variable cnk
-  uses (`packages/cnk/src/client/paths.ts`).
+  uses (`packages/daemon/src/client/paths.ts`).
 - Single runtime dependency: `better-sqlite3` (already in cnk's tree, well
   understood). No transitive cnk imports.
 
@@ -64,7 +64,7 @@ install cnk as a binary but want the statusline as a separate npm install.
 ## High-level architecture
 
 ```
-Claude Code         packages/cnk-statusline           cnk daemon (separate proc)
+Claude Code         packages/daemon-statusline           cnk daemon (separate proc)
   │                          │                                   │
   │  spawn statusline cmd    │                                   │
   │   pipe stdin JSON        │                                   │
@@ -206,7 +206,7 @@ Document in package README:
 
 ```bash
 # One-time install
-cd packages/cnk-statusline && npm link
+cd packages/daemon-statusline && npm link
 which cnk-statusline   # ~/.nvm/versions/node/.../bin/cnk-statusline
 
 # Wire into Claude Code
@@ -258,7 +258,7 @@ stdout.
 
 ## Testing
 
-### Unit tests (`packages/cnk-statusline/tests/`)
+### Unit tests (`packages/daemon-statusline/tests/`)
 
 - `phase.test.ts` — `classifyPhase` against fixtures: empty events,
   tool_call without result, tool_call with matching result, thought
@@ -297,7 +297,7 @@ on a machine with 20 live subagents. Use `node --prof` if budget breaks.
 ## Open questions for review
 
 1. Package name: `cnk-statusline` matches existing `cnk-notify` pattern.
-   Alternative: nest under `packages/cnk/` as `cnk statusline` subcommand
+   Alternative: nest under `packages/daemon/` as `cnk statusline` subcommand
    — would couple the two and trip the AGENTS.md parity rule. Spec
    commits to standalone package; flag if you'd prefer the subcommand
    path.

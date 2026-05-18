@@ -1,11 +1,13 @@
 # chanakya
 
-An agentic OS for coding agents. One process tree where any parent agent
-can spawn any other agent in its own SDK, with shared event semantics,
-push-notify, and provider-native auth.
+An agentic OS for coding agents. CNK is a provider-agnostic aggregator for
+coding-agent adapters with model selection per provider: any parent harness can
+spawn another coding agent as an ephemeral subagent, using that provider's
+native subscription and auth, with shared event semantics and push-notify on
+completion.
 
 > **Current offering: `packages/daemon/`** — cross-provider subagent relay
-> (daemon + thin CLI + MCP shim). The legacy `chanakya run` orchestrator
+> (daemon + thin CLI + MCP shim + TUI). The legacy `chanakya run` orchestrator
 > has been removed; reachable via `git log --all`. All new work lives
 > under `packages/`.
 
@@ -13,16 +15,23 @@ push-notify, and provider-native auth.
 
 ## What it is
 
-A coding-agent doesn't run in isolation any more. You want a Claude Code
-session to fan work out to a Gemini free-tier subagent. You want a Codex
-loop to call into OpenCode for the parts Codex is bad at. You want a CI
-job to dispatch any of them and get a structured event back when the work
-is done.
+A coding agent should not be locked to the model family of the harness it is
+running in. Claude Code, Codex, Gemini CLI, OpenCode, CI, or a shell can act as
+the parent. CNK lets that parent dispatch bounded work to the best available
+agent adapter and provider-specific model for the job: Gemini for routine
+implementation, Antigravity for heavier synthesis, Claude/Codex/OpenCode when
+those subscriptions or toolchains fit better.
+
+The dispatched agent is intentionally ephemeral. It starts with one task, uses
+its own provider-native memory/auth, emits structured events, and exits. That
+makes it useful as a subagent: isolated context, clear completion boundary, and
+no long-lived conversation to manage.
 
 chanakya is the substrate that makes this uniform:
 
-- **One daemon** owns the process tree, JSONL event log, SQLite state,
-  and notification dispatch.
+- **One daemon** owns the process tree, adapter event streams, CloudEvents
+  terminal logs, append-only JSONL control-plane stores, and notification
+  dispatch.
 - **One event protocol** (CloudEvents-shaped, `dev.cnk.subagent.*`) so
   every adapter speaks the same wire format.
 - **Two doors, same surface** — a CLI (`cnk <subcmd>`) for shells, CI,
@@ -31,6 +40,9 @@ chanakya is the substrate that makes this uniform:
 - **Provider-native auth** — each adapter reads its own provider's home
   dir (`~/.claude/`, `~/.codex/`, `~/.gemini/`, …). chanakya holds no
   API keys.
+- **Subscription-aware routing** — use the current parent harness for
+  orchestration, then spend another provider's subscription/model where it is a
+  better fit.
 - **Notify-default** — register a file or exec callback per dispatch;
   the daemon pushes a terminal CE envelope when the subagent finishes.
   No polling unless you want it.
@@ -44,7 +56,7 @@ Adapters today: `claude-code`, `codex`, `gemini`, `opencode`,
 
 ```bash
 npm install            # installs all workspace packages
-npm run build          # builds packages/daemon + packages/notify
+npm run build          # builds all workspace packages
 
 # Sync — blocks until terminal, prints CE envelope, exit code per terminal kind.
 cnk run --agent claude-code 'print Hello, World! and exit'
@@ -116,7 +128,6 @@ packages/
   daemon/          — current product: daemon + CLI + MCP shim + TUI
   notify/          — kind=exec subscriber transport helper (cnk-notify CLI)
 docs/              — cnk-related specs + design docs (under docs/superpowers/)
-skills/            — utility skills (caveman/, cavecrew/, compress/)
 ```
 
 Built from npm workspaces; see `packages/`.

@@ -10,9 +10,16 @@
  */
 
 import { EventEmitter } from 'node:events'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildSpawnArgs, GeminiAgentAdapter } from '../src/adapters/gemini.js'
+import {
+  buildSpawnArgs,
+  GeminiAgentAdapter,
+  prepareGeminiChildEnv,
+} from '../src/adapters/gemini.js'
 
 const INTENT_SIZE_THRESHOLD = 32 * 1024 // 32KB
 
@@ -61,7 +68,7 @@ function fakeChild() {
 type FakeChild = ReturnType<typeof fakeChild>
 
 function makeAdapter(child: FakeChild) {
-  const adapter = new GeminiAgentAdapter()
+  const adapter = new GeminiAgentAdapter({ isolatedHome: false })
   adapter._spawn = (_cmd: string, _args: string[], _opts: any): any => {
     // Emit 'spawn' asynchronously so waitForChildSpawn resolves
     queueMicrotask(() => child.emit('spawn'))
@@ -156,6 +163,49 @@ describe('buildSpawnArgs — intent argv injection + size (#1, #3)', () => {
   })
 })
 
+describe('prepareGeminiChildEnv', () => {
+  it('creates a minimal HOME that preserves auth selection and disables high-overhead harness features', () => {
+    const realHome = mkdtempSync(join(tmpdir(), 'cnk-gemini-real-'))
+    const isolatedHome = mkdtempSync(join(tmpdir(), 'cnk-gemini-child-'))
+    const realGemini = join(realHome, '.gemini')
+    mkdirSync(realGemini, { recursive: true })
+    writeFileSync(join(realGemini, 'settings.json'), JSON.stringify({
+      security: { auth: { selectedType: 'oauth-personal' } },
+      skills: { enabled: true },
+      mcpServers: { heavy: { command: 'heavy' } },
+    }))
+    writeFileSync(join(realGemini, 'oauth_creds.json'), '{}')
+
+    const originalHome = process.env.HOME
+    process.env.HOME = realHome
+    try {
+      const env = prepareGeminiChildEnv(
+        { isolatedHomeDir: isolatedHome },
+        { PATH: '/bin', HOME: realHome },
+      )
+      expect(env.HOME).toBe(isolatedHome)
+      expect(existsSync(join(isolatedHome, '.gemini', 'oauth_creds.json'))).toBe(true)
+
+      const settings = JSON.parse(readFileSync(join(isolatedHome, '.gemini', 'settings.json'), 'utf8'))
+      expect(settings.security.auth.selectedType).toBe('oauth-personal')
+      expect(settings.skills.enabled).toBe(false)
+      expect(settings.admin.extensions.enabled).toBe(false)
+      expect(settings.admin.mcp.enabled).toBe(false)
+    } finally {
+      if (originalHome === undefined) {
+        delete process.env.HOME
+      } else {
+        process.env.HOME = originalHome
+      }
+    }
+  })
+
+  it('returns base env unchanged when isolatedHome=false', () => {
+    const baseEnv = { HOME: '/real', PATH: '/bin' }
+    expect(prepareGeminiChildEnv({ isolatedHome: false }, baseEnv)).toBe(baseEnv)
+  })
+})
+
 // ─── finding #4: abort during stream → child SIGTERM ────────────────────────
 
 describe('GeminiAgentAdapter — abort propagates SIGTERM (#4)', () => {
@@ -211,7 +261,7 @@ describe('GeminiAgentAdapter — abort propagates SIGTERM (#4)', () => {
 
 describe('GeminiAgentAdapter — harvest', () => {
   it('end-to-end harvest: yields populated session-level usage + done.summary', async () => {
-    const adapter = new GeminiAgentAdapter()
+    const adapter = new GeminiAgentAdapter({ isolatedHome: false })
 
     // ── fake child that streams the captured 0.38.1 result event sequence ──
     const emitter = new EventEmitter()

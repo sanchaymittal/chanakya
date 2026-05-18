@@ -5,7 +5,7 @@
 **Placeholder name:** `cnkcli` (final name TBD — leave the bin entry stable
 once chosen; consumers will hard-link).
 **Scope:** Cross-harness terminal UI. Provider-agnostic. Read+write client of
-the cnk daemon. Companion to `packages/cnk-statusline/` (single-line CC
+the cnk daemon. Companion to `packages/daemon-statusline/` (single-line CC
 plugin) — covers the same gap on harnesses that have no statusline primitive
 (codex, gemini, opencode, AG) by owning its own surface.
 
@@ -73,10 +73,10 @@ new orchestrator-side burn.
 
 ## Package boundary
 
-New workspace package: `packages/cnkcli/`.
+New workspace package: `packages/tui/`.
 
 - Standalone npm bin: `cnkcli` (script entrypoint at
-  `packages/cnkcli/dist/main.js`). Mirrors `packages/cnk-statusline` split:
+  `packages/tui/dist/main.js`). Mirrors `packages/daemon-statusline` split:
   `src/main.ts` (bin, unconditional `main()`) + `src/cli.ts` (exports).
   See feedback memory `feedback_esm_bin_split_files_not_argv_gate_2026_05_10`
   — never use `import.meta.url == argv[1]` gate; broken under `npm link`.
@@ -103,14 +103,14 @@ New workspace package: `packages/cnkcli/`.
   posture. Justified by the interactive-UI scope; raw ANSI would be the
   alternative and carries 5–10× more boilerplate for sidebar/scroll/input.
 - Render helpers (`phase.ts`, `time.ts`, `render.ts`) are **vendor-copied**
-  from `packages/cnk-statusline/src/` into `packages/cnkcli/src/render/`.
+  from `packages/daemon-statusline/src/` into `packages/tui/src/render/`.
   Avoids cross-package coupling; the helpers are ~50 LOC each and stable.
   If a third helper grows, promote to a shared package then.
 
 ## High-level architecture
 
 ```
-operator's terminal pane               packages/cnkcli                 cnk daemon
+operator's terminal pane               packages/tui                 cnk daemon
          │                                    │                            │
          │  $ cnkcli                          │                            │
          ├──────────────────────────────────► │                            │
@@ -186,8 +186,8 @@ operator's terminal pane               packages/cnkcli                 cnk daemo
 - **Statusline** (bottom strip, 1–2 rows): row 1 = global aggregate, row 2 =
   selected subagent detail. Row 2 collapses if nothing selected. Reuses the
   `phase.ts` + `time.ts` + `render.ts` rendering helpers from
-  `packages/cnk-statusline/src/` — extract these into a tiny shared module
-  (`packages/cnk-statusline/src/render.ts` already does the per-subagent
+  `packages/daemon-statusline/src/` — extract these into a tiny shared module
+  (`packages/daemon-statusline/src/render.ts` already does the per-subagent
   one-line render; export it).
 - **Prompt** (bottom): single-line input. Free-text dispatches to active
   agent. Slash commands route to handler table. Tab completes slash names.
@@ -261,7 +261,7 @@ sharp edge. Cancellation is `Ctrl-X` (and `/cancel`).
 
 ### Write path (dispatch + cancel)
 
-- All mutations go through `UdsClient` (`packages/cnk/src/client/uds-client.js`).
+- All mutations go through `UdsClient` (`packages/daemon/src/client/uds-client.js`).
 - Same envelope shape as `cnk dispatch` CLI — cnkcli is a peer client of the
   same RPC surface, not a parallel implementation.
 - On dispatch: optimistically insert pending row in sidebar with placeholder
@@ -342,7 +342,7 @@ Multiple cnkcli instances may run concurrently (e.g., one per tmux pane).
 - New workspace member added to root `package.json` workspaces array.
 - TS build via `tsc` (mirrors cnk-statusline; no bundler).
 - Bin entry: `bin/cnkcli`.
-- Smoke recipe: `npm install && npm run build && cd packages/cnkcli &&
+- Smoke recipe: `npm install && npm run build && cd packages/tui &&
   npm link && which cnkcli && cnkcli` (must open TUI; q to quit; exit 0).
 - Tests: `vitest` w/ `ink-testing-library` for component snapshots, plus
   integration tests that spawn a fake daemon (reuse cnk's test fixtures
@@ -387,7 +387,7 @@ Multiple cnkcli instances may run concurrently (e.g., one per tmux pane).
 - **Component tests** (Ink + `ink-testing-library`): sidebar render, tail
   scroll, prompt input, slash parsing, keybind dispatch.
 - **Integration tests:** spawn a real cnk daemon (existing test harness in
-  `packages/cnk/test/`), dispatch a no-op subagent, assert sidebar row
+  `packages/daemon/test/`), dispatch a no-op subagent, assert sidebar row
   appears within 200 ms, terminal envelope flips row to `recent` within
   500 ms of completion.
 - **Visual regression:** capture render output as plain-text snapshots

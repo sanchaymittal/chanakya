@@ -5,7 +5,14 @@
  */
 
 import { spawn, type ChildProcessByStdio } from 'node:child_process'
-import { readdirSync, readFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import type { Readable } from 'node:stream'
@@ -20,6 +27,16 @@ const DEFAULT_MODELS = [
   'gemini-2.5-flash',
   'gemini-2.5-pro',
 ] as const
+
+export interface GeminiAdapterOptions {
+  /**
+   * Run Gemini CLI with a CNK-managed HOME that symlinks auth files but disables
+   * Gemini skills/extensions/MCP. This cuts harness prompt overhead while still
+   * using provider-native auth. Default: true.
+   */
+  isolatedHome?: boolean
+  isolatedHomeDir?: string
+}
 
 // When intent goes via stdin, the child has a writable stdin pipe; otherwise null.
 type GeminiChildProcess =
@@ -274,6 +291,79 @@ export function buildSpawnArgs(opts: {
   return { spawnArgs, stdinData: null }
 }
 
+const GEMINI_AUTH_FILES = [
+  'oauth_creds.json',
+  'google_accounts.json',
+  'installation_id',
+  'trustedFolders.json',
+] as const
+
+export function prepareGeminiChildEnv(
+  opts: GeminiAdapterOptions = {},
+  baseEnv: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  if (opts.isolatedHome === false) return baseEnv
+
+  const realHome = os.homedir()
+  const realGeminiDir = path.join(realHome, '.gemini')
+  const isolatedHome = opts.isolatedHomeDir ?? path.join(realHome, '.cnk', 'gemini-home')
+  const isolatedGeminiDir = path.join(isolatedHome, '.gemini')
+  mkdirSync(isolatedGeminiDir, { recursive: true, mode: 0o700 })
+
+  for (const file of GEMINI_AUTH_FILES) {
+    const src = path.join(realGeminiDir, file)
+    const dest = path.join(isolatedGeminiDir, file)
+    if (!existsSync(src) || existsSync(dest)) continue
+    try {
+      symlinkSync(src, dest)
+    } catch {
+      // Non-fatal: missing auth still surfaces as a normal Gemini CLI auth error.
+    }
+  }
+
+  const selectedType = readGeminiAuthType(path.join(realGeminiDir, 'settings.json'))
+  writeFileSync(
+    path.join(isolatedGeminiDir, 'settings.json'),
+    JSON.stringify({
+      security: { auth: { selectedType } },
+      skills: { enabled: false },
+      admin: {
+        extensions: { enabled: false },
+        mcp: { enabled: false },
+      },
+    }, null, 2),
+    { mode: 0o600 },
+  )
+
+  return {
+    ...baseEnv,
+    HOME: isolatedHome,
+  }
+}
+
+function readGeminiAuthType(settingsPath: string): string {
+  try {
+    const parsed = JSON.parse(readFileSync(settingsPath, 'utf8')) as unknown
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      'security' in parsed &&
+      parsed.security &&
+      typeof parsed.security === 'object' &&
+      'auth' in parsed.security &&
+      parsed.security.auth &&
+      typeof parsed.security.auth === 'object' &&
+      'selectedType' in parsed.security.auth &&
+      typeof parsed.security.auth.selectedType === 'string'
+    ) {
+      return parsed.security.auth.selectedType
+    }
+  } catch {
+    // Default below preserves the common OAuth subscription path.
+  }
+  return 'oauth-personal'
+}
+
 type SpawnFn = typeof spawn
 
 export class GeminiAgentAdapter implements AgentAdapter {
@@ -283,6 +373,8 @@ export class GeminiAgentAdapter implements AgentAdapter {
   private _child: GeminiChildProcess | null = null
   /** Overridable for tests — defaults to node:child_process spawn. */
   _spawn: SpawnFn = spawn
+
+  constructor(private readonly _options: GeminiAdapterOptions = {}) {}
 
   supportedModels(): readonly string[] {
     return DEFAULT_MODELS
@@ -310,6 +402,7 @@ export class GeminiAgentAdapter implements AgentAdapter {
     try {
       child = this._spawn('gemini', spawnArgs, {
         cwd: args.cwd,
+        env: prepareGeminiChildEnv(this._options),
         stdio: [stdinData !== null ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       }) as unknown as GeminiChildProcess
       this._child = child

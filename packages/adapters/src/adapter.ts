@@ -4,6 +4,8 @@
  * and writes each AgentEvent as one JSONL line under ~/.cnk/subagents/<id>.jsonl.
  */
 
+import type { SkillManifestEntry } from './shared.js'
+
 export interface QuotaState {
   remaining: number | 'unknown'
   resetAt?: Date
@@ -56,6 +58,14 @@ export interface AgentAdapterStartArgs {
   model?: string
   cwd: string
   signal?: AbortSignal
+  /**
+   * Capability descriptor for skills available to the parent harness.
+   *
+   * Adapters may use this to provide provider-native access when the target
+   * harness supports it. The daemon must not turn this into prompt text; doing
+   * so hides integration gaps and burns child context.
+   */
+  skillManifest?: readonly SkillManifestEntry[]
 }
 
 export interface AgentAdapter {

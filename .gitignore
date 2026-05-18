@@ -15,10 +15,14 @@ GEMINI.md
 .claude/settings.local.json
 # docs/superpowers/ — removed, specs are committed
 
-# Per-machine plugin skill installs (not project-owned)
+# Per-machine plugin skill installs, except repo-owned cnk-subagents.
 skills/cave*
 skills/compress
 .claude/skills/cave*
 .claude/skills/compress
 skills-lock.json
-.agents/
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/cnk-subagents/
+!.agents/skills/cnk-subagents/SKILL.md

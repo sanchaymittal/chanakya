@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Remove the legacy `chanakya run` orchestrator entirely from `main`, restructure the repo to npm workspaces with `packages/cnk` (product), `packages/notify` (helper), and `packages/chanakya` (umbrella shim), and rename internal package scopes from `@cnk/*` → `@sanchaymittal/*`.
+**Goal:** Remove the legacy `chanakya run` orchestrator entirely from `main`, restructure the repo to npm workspaces with `packages/daemon` (product), `packages/notify` (helper), and `packages/chanakya` (umbrella shim), and rename internal package scopes from `@cnk/*` → `@sanchaymittal/*`.
 
 **Architecture:** Two sequential PRs against `main`. PR1 is a mechanical refactor: delete archived/legacy directories, move active packages under `packages/`, declare npm workspaces at the root. PR2 is content: add the chanakya umbrella package, rename internal scopes, rewrite agent-contract docs, reset the CHANGELOG. No npm publish, no git tag — packages stay `private: true` with placeholder versions until a future release decision.
 
@@ -331,10 +331,10 @@ git rm CLAUDE.md GEMINI.md
 git commit -m "chore: remove per-agent contract files (CLAUDE.md, GEMINI.md) — AGENTS.md is the single source"
 ```
 
-### Task 9: Move `cnk/` → `packages/cnk/`
+### Task 9: Move `cnk/` → `packages/daemon/`
 
 **Files:**
-- Move: every file under `cnk/` → `packages/cnk/`
+- Move: every file under `cnk/` → `packages/daemon/`
 
 - [ ] **Step 9.1: Ensure `packages/` doesn't exist yet**
 
@@ -348,7 +348,7 @@ Expected: `absent — ok`. If it exists, investigate before continuing — shoul
 
 ```bash
 mkdir -p packages
-git mv cnk packages/cnk
+git mv cnk packages/daemon
 ```
 
 Expected: `git mv` succeeds silently. The cnk package is `git mv`-able as a unit because it has no incoming relative imports from outside (verified separately in Task 11).
@@ -356,7 +356,7 @@ Expected: `git mv` succeeds silently. The cnk package is `git mv`-able as a unit
 - [ ] **Step 9.3: Remove cnk/node_modules + dist if present (will reinstall under workspace)**
 
 ```bash
-rm -rf packages/cnk/node_modules packages/cnk/dist
+rm -rf packages/daemon/node_modules packages/daemon/dist
 ```
 
 Workspace install in Task 13 regenerates these.
@@ -364,7 +364,7 @@ Workspace install in Task 13 regenerates these.
 - [ ] **Step 9.4: Commit**
 
 ```bash
-git commit -m "chore: git mv cnk → packages/cnk"
+git commit -m "chore: git mv cnk → packages/daemon"
 ```
 
 ### Task 10: Move `tools/notify/` → `packages/notify/`
@@ -406,7 +406,7 @@ This is a gate — if it fails, the `git mv`s broke something.
 - [ ] **Step 11.1: Grep for relative imports crossing package boundaries**
 
 ```bash
-grep -rn "from '\\.\\./" packages/cnk/src packages/notify/src 2>/dev/null \
+grep -rn "from '\\.\\./" packages/daemon/src packages/notify/src 2>/dev/null \
   | grep -E "(cnk|notify)/"
 ```
 
@@ -480,7 +480,7 @@ npm install
 ```
 
 Expected:
-- npm symlinks `packages/cnk` + `packages/notify` into root `node_modules/`.
+- npm symlinks `packages/daemon` + `packages/notify` into root `node_modules/`.
 - New `package-lock.json` written at root.
 - Each package's transitive deps resolved.
 - No errors. Warnings about missing optional deps are fine.
@@ -526,7 +526,7 @@ Expected: empty output. Any match means a legacy path slipped through. Reconcile
 **Files:**
 - Modify: `README.md` (path references only)
 
-The README was rewritten in commit `865778b` to frame chanakya as agentic-OS / cnk as offering. Now it needs three small path updates: `cnk/` → `packages/cnk/`.
+The README was rewritten in commit `865778b` to frame chanakya as agentic-OS / cnk as offering. Now it needs three small path updates: `cnk/` → `packages/daemon/`.
 
 - [ ] **Step 14.1: Find references**
 
@@ -537,9 +537,9 @@ grep -n "cnk/\|tools/notify\|\\./cnk\\|cnk/README\\.md" README.md
 - [ ] **Step 14.2: Edit the matches**
 
 Update each match in `README.md`:
-- `cd cnk` → `cd packages/cnk`
-- `[`cnk/README.md`](./cnk/README.md)` → `[`packages/cnk/README.md`](./packages/cnk/README.md)` (multiple occurrences)
-- Repo layout block — change `cnk/` → `packages/cnk/`, `tools/` line removed (folded into `packages/`).
+- `cd cnk` → `cd packages/daemon`
+- `[`cnk/README.md`](./cnk/README.md)` → `[`packages/daemon/README.md`](./packages/daemon/README.md)` (multiple occurrences)
+- Repo layout block — change `cnk/` → `packages/daemon/`, `tools/` line removed (folded into `packages/`).
 
 After edits, the layout block in the "Repo layout" section should read:
 
@@ -555,7 +555,7 @@ skills/       — agent behavior contracts (general utilities)
 
 ```bash
 git add README.md
-git commit -m "docs: update README path references to packages/cnk + packages/notify"
+git commit -m "docs: update README path references to packages/daemon + packages/notify"
 ```
 
 ### Task 15: Final PR1 verification + open PR
@@ -589,7 +589,7 @@ Mechanical decom + workspace skeleton, per spec
 - Delete legacy root supporting files (`entities.json`, `mempalace.yaml`, `task.md`, `config/`, `hooks/`, `scripts/`, `ops/`, `graphify-out/`, `LICENSE-codeburn.md`)
 - Delete root `tsconfig.json` + `vitest.config.ts` (targeted deleted `src/` and `tests/`)
 - Delete `CLAUDE.md` + `GEMINI.md` (single contract = `AGENTS.md`, rewritten in PR2)
-- `git mv cnk packages/cnk` + `git mv tools/notify packages/notify`; remove empty `tools/`
+- `git mv cnk packages/daemon` + `git mv tools/notify packages/notify`; remove empty `tools/`
 - Root `package.json` rewritten as private workspace shell (`workspaces: ["packages/*"]`)
 - Regenerate root `package-lock.json` under workspaces
 
@@ -628,7 +628,7 @@ git checkout -b chore/legacy-decom-pr2
 
 ```bash
 ls packages/
-test -f packages/cnk/package.json && echo "ok" || echo "MISSING — STOP"
+test -f packages/daemon/package.json && echo "ok" || echo "MISSING — STOP"
 ```
 
 Expected: `cnk  notify` and `ok`.
@@ -693,10 +693,10 @@ git commit -m "feat: add @sanchaymittal/chanakya umbrella package (re-exports cn
 ### Task 18: Rename `@cnk/relay` → `@sanchaymittal/cnk`
 
 **Files:**
-- Modify: `packages/cnk/package.json` (name + version + private)
-- Modify: `packages/cnk/package-lock.json` (name field)
+- Modify: `packages/daemon/package.json` (name + version + private)
+- Modify: `packages/daemon/package-lock.json` (name field)
 
-- [ ] **Step 18.1: Edit `packages/cnk/package.json`**
+- [ ] **Step 18.1: Edit `packages/daemon/package.json`**
 
 Change the top three fields:
 
@@ -719,14 +719,14 @@ After:
 
 Leave all other fields (`type`, `main`, `bin`, `scripts`, `dependencies`, etc.) unchanged.
 
-- [ ] **Step 18.2: Edit `packages/cnk/package-lock.json` name fields**
+- [ ] **Step 18.2: Edit `packages/daemon/package-lock.json` name fields**
 
 Two `"name": "@cnk/relay"` lines exist (root + nested at line ~8). Change both to `"name": "@sanchaymittal/cnk"`.
 
 - [ ] **Step 18.3: Verify**
 
 ```bash
-grep -n '"name":' packages/cnk/package.json packages/cnk/package-lock.json
+grep -n '"name":' packages/daemon/package.json packages/daemon/package-lock.json
 ```
 
 Expected: `@sanchaymittal/cnk` in all three positions; no remaining `@cnk/relay`.
@@ -789,7 +789,7 @@ After fixes, re-run grep until empty.
 - [ ] **Step 20.2: Commit rename**
 
 ```bash
-git add packages/cnk/ packages/notify/
+git add packages/daemon/ packages/notify/
 git commit -m "chore: rename @cnk/relay → @sanchaymittal/cnk and @cnk/notify → @sanchaymittal/cnk-notify"
 ```
 
@@ -855,7 +855,7 @@ repository. It supersedes the deleted `CLAUDE.md` and `GEMINI.md`.
 `chanakya` is an agentic OS for coding agents. The current product is `cnk`
 (cross-provider subagent relay). The repo is an npm workspace:
 
-- `packages/cnk/` — daemon + thin CLI + MCP shim + adapters
+- `packages/daemon/` — daemon + thin CLI + MCP shim + adapters
 - `packages/notify/` — `cnk-notify` CLI shim for `kind=exec` subscriber transport
 - `packages/chanakya/` — umbrella package re-exporting `@sanchaymittal/cnk`
 
@@ -864,13 +864,13 @@ published to npm yet.
 
 ## Where to add code
 
-- New cnk feature → `packages/cnk/src/...`
-- New adapter → `packages/cnk/src/adapters/<name>.ts` + register in
-  `packages/cnk/src/adapters/index.ts`
-- New CLI subcommand → `packages/cnk/src/cli/<name>.ts` + register in
-  `packages/cnk/src/cli.ts`
+- New cnk feature → `packages/daemon/src/...`
+- New adapter → `packages/daemon/src/adapters/<name>.ts` + register in
+  `packages/daemon/src/adapters/index.ts`
+- New CLI subcommand → `packages/daemon/src/cli/<name>.ts` + register in
+  `packages/daemon/src/cli.ts`
 - New transport for `cnk sub create --kind <kind>` → extend
-  `packages/cnk/src/mcp-tools/subscribe.ts` validator + add a delivery path
+  `packages/daemon/src/mcp-tools/subscribe.ts` validator + add a delivery path
 - Cross-cutting helper used by multiple packages → propose a new package
   under `packages/<name>/` rather than reaching across paths
 
@@ -917,20 +917,20 @@ cnk dispatch --intent '...' --agent claude-code \
   --notify-file /abs/inbox/done.json
 ```
 
-See `packages/cnk/README.md` for the full surface.
+See `packages/daemon/README.md` for the full surface.
 
 ## Adding a new agent
 
-1. Create `packages/cnk/src/adapters/<name>.ts` implementing the adapter
+1. Create `packages/daemon/src/adapters/<name>.ts` implementing the adapter
    interface (see existing adapters for the shape).
-2. Register in `packages/cnk/src/adapters/index.ts`.
+2. Register in `packages/daemon/src/adapters/index.ts`.
 3. Add the agent name to the union in
-   `packages/cnk/src/mcp-tools/dispatch.ts` (and anywhere else the adapter
+   `packages/daemon/src/mcp-tools/dispatch.ts` (and anywhere else the adapter
    list is enumerated — search for existing adapter names to find the
    surface).
-4. Add tests under `packages/cnk/tests/adapters/<name>.test.ts` covering
+4. Add tests under `packages/daemon/tests/adapters/<name>.test.ts` covering
    happy path + error path + token usage shape parity with `claude.ts`.
-5. Update `packages/cnk/README.md` adapter list.
+5. Update `packages/daemon/README.md` adapter list.
 6. Document any provider-side quirks in the adapter's source comments
    (kept minimal — README captures user-facing notes).
 
@@ -939,11 +939,11 @@ See `packages/cnk/README.md` for the full surface.
 - Don't reach into `packages/<other>/src/...` via relative paths. Use the
   workspace package name (`@sanchaymittal/cnk`, `@sanchaymittal/cnk-notify`).
 - Don't re-introduce harness-wiring directories (`.claude-plugin/`, `.codex/`,
-  `.opencode/`, `.ag/`). Users self-wire per `packages/cnk/README.md`.
+  `.opencode/`, `.ag/`). Users self-wire per `packages/daemon/README.md`.
 - Don't recreate `CLAUDE.md` or `GEMINI.md`. This file is the contract.
 - Don't `npm publish` without an explicit decision recorded in a spec.
 - Don't add `_underscore`-prefixed fields to RPC inputs without stripping
-  them at the trust boundary (see `packages/cnk/src/mcp-tools/dispatch.ts`
+  them at the trust boundary (see `packages/daemon/src/mcp-tools/dispatch.ts`
   for the pattern).
 ```
 
@@ -975,7 +975,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `git log --all`.
 - Harness wiring directories: `.claude-plugin/`, `.codex/`, `.opencode/`,
   `.ag/`. Users wire their host agent against `cnk serve` directly per
-  `packages/cnk/README.md`.
+  `packages/daemon/README.md`.
 - Per-agent contract files `CLAUDE.md` and `GEMINI.md`. Single contract
   source is `AGENTS.md`.
 - Legacy supporting files at the repo root: `entities.json`,
@@ -988,7 +988,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `tests/`).
 
 ### Added
-- npm-workspaces layout: `packages/cnk/`, `packages/notify/`,
+- npm-workspaces layout: `packages/daemon/`, `packages/notify/`,
   `packages/chanakya/` (umbrella shim re-exporting cnk). All packages
   `private: true` with placeholder version `0.0.0` until first publish
   decision.
@@ -1079,7 +1079,7 @@ After CI green and review, merge with `gh pr merge --merge --delete-branch`. Dec
 Not part of the PRs. Do these later if useful:
 
 - Regenerate `graphify-out/` via `/graphify` skill if knowledge-graph navigation is wanted.
-- Update auto-memory drawers that reference legacy `cnk/src/...` paths to point at `packages/cnk/src/...` (or let them decay naturally).
+- Update auto-memory drawers that reference legacy `cnk/src/...` paths to point at `packages/daemon/src/...` (or let them decay naturally).
 - When the first real release happens: flip `private: false` on the relevant package(s), assign real versions, write a versioned CHANGELOG heading, `npm publish` ordered (cnk → notify → chanakya).
 
 ---

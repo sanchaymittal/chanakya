@@ -128,7 +128,7 @@ function derivePhaseFromEvents(events: AgentEvent[]): 'done' | 'error' | 'cancel
     if (e.type === 'done') return 'done'
     if (e.type === 'error') {
       // CORRECTION: cnk adapters emit cancellation as `{type:'error', message:'cancelled'}`
-      // (verified packages/cnk/src/adapters/{codex,opencode,antigravity}.ts). No
+      // (verified packages/daemon/src/adapters/{codex,opencode,antigravity}.ts). No
       // dedicated 'cancelled' event type. Detect via message string.
       if (e.message === 'cancelled') return 'cancelled'
       return 'error'
@@ -397,9 +397,9 @@ These are P4 polish — separate spec/PR after this active+history work lands.
 
 - `[[project_chanakya_cnkcli_modal_redesign_landed_2026_05_13]]` — P1 baseline this builds on
 - `[[project_chanakya_cnkcli_p4_polish_gap_2026_05_13]]` — adjacent polish work (separate)
-- `packages/cnkcli/src/render/pids.ts` — existing `listLiveSubagents` pattern to mirror
-- `packages/cnkcli/src/hooks/useSubagents.ts` — existing hook pattern to mirror
-- `packages/cnkcli/src/render/phase.ts` — `tailEvents` + `classifyPhase` carry over
+- `packages/tui/src/render/pids.ts` — existing `listLiveSubagents` pattern to mirror
+- `packages/tui/src/hooks/useSubagents.ts` — existing hook pattern to mirror
+- `packages/tui/src/render/phase.ts` — `tailEvents` + `classifyPhase` carry over
 
 ## 18. Open questions
 

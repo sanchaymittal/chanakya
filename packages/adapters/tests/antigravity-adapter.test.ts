@@ -8,7 +8,13 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { AntigravityAgentAdapter } from '../src/adapters/antigravity.js'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  AntigravityAgentAdapter,
+  buildAntigravityWorkerPrompt,
+} from '../src/adapters/antigravity.js'
 import { installUsagePatch } from '../src/adapters/antigravity-usage-patch.js'
 import type { AgentEvent } from '../src/adapter.js'
 
@@ -54,6 +60,125 @@ function makeAdapter() {
   adapter._loadAgModules = async () => makeFakeAg(control) as any
   return { adapter, control }
 }
+
+// ─── CNK optimized AG loop: minimal prompt + no MCP fan-in ───────────────────
+
+describe('AntigravityAgentAdapter — CNK optimized loop', () => {
+  it('uses a compact cnk worker prompt and does not serialize MCP tools', async () => {
+    const skillDir = mkdtempSync(join(tmpdir(), 'cnk-ag-skill-'))
+    const skillPath = join(skillDir, 'SKILL.md')
+    const skillBody = '# code-reviewer\n\nReview code for correctness.'
+    writeFileSync(skillPath, skillBody)
+
+    const capturedMessages: unknown[][] = []
+    const capturedTools: unknown[][] = []
+    let initMcpCalled = false
+
+    const fakeRaw = {
+      callRawInference: async (
+        _ctx: object,
+        messages: unknown[],
+        _modelEnum: number,
+        tools: unknown,
+      ): Promise<{ content: string; toolCalls: unknown[] }> => {
+        capturedMessages.push(messages)
+        capturedTools.push(Array.isArray(tools) ? tools : [])
+        if (capturedMessages.length === 1) {
+          return {
+            content: '',
+            toolCalls: [{
+              id: 'skill_call',
+              type: 'function',
+              function: {
+                name: 'load_skill',
+                arguments: JSON.stringify({ name: 'code-reviewer' }),
+              },
+            }],
+          }
+        }
+        return {
+          content: 'Reviewed.',
+          toolCalls: [{
+            id: 'done_call',
+            type: 'function',
+            function: {
+              name: 'task_complete',
+              arguments: JSON.stringify({ summary: 'no findings' }),
+            },
+          }],
+        }
+      },
+    }
+    installUsagePatch(fakeRaw)
+
+    const adapter = new AntigravityAgentAdapter()
+    adapter._loadAgModules = async () => ({
+      resolveModel: (_key: string) => ({ value: 1 }),
+      discoverSidecar: async (_ctx: unknown) => ({}),
+      initMcpServers: async (_opts: unknown) => {
+        initMcpCalled = true
+        return {
+          tools: [{
+            definition: {
+              type: 'function',
+              function: { name: 'mcp_big_tool', description: 'x'.repeat(10_000) },
+            },
+          }],
+          clients: new Map(),
+        }
+      },
+      shutdownMcpServers: async (_clients: unknown) => {},
+      runAgent: async () => ({ done: false }),
+      callRawInference: fakeRaw.callRawInference,
+      buildAllTools: (_mcpData: { tools: unknown[]; clients: Map<string, unknown> }) => [{
+        name: 'read_file',
+        definition: {
+          type: 'function',
+          function: {
+            name: 'read_file',
+            description: 'Read a file',
+            parameters: { type: 'object', properties: { path: { type: 'string' } } },
+          },
+        },
+        execute: async () => 'file',
+      }],
+      executeTool: async (
+        allTools: Array<{ name: string; execute?: (args: Record<string, unknown>) => Promise<string> | string }>,
+        _clients: Map<string, unknown>,
+        call: { function?: { name?: string; arguments?: string } },
+      ) => {
+        const name = call.function?.name ?? ''
+        const args = call.function?.arguments ? JSON.parse(call.function.arguments) : {}
+        const tool = allTools.find((candidate) => candidate.name === name)
+        return tool?.execute ? await tool.execute(args) : `Error: unknown tool ${name}`
+      },
+    } as any)
+
+    const events: AgentEvent[] = []
+    for await (const e of adapter.start({
+      intent: 'Use code-reviewer to review the diff.',
+      cwd: '/repo',
+      skillManifest: [{ name: 'code-reviewer', path: skillPath }],
+    })) {
+      events.push(e)
+      if (e.type === 'done' || e.type === 'error') break
+    }
+
+    expect(initMcpCalled).toBe(false)
+    const firstPrompt = (capturedMessages[0][0] as { content: string }).content
+    expect(firstPrompt).toBe(buildAntigravityWorkerPrompt('/repo', true))
+    expect(firstPrompt.length).toBeLessThan(700)
+    expect(firstPrompt).not.toContain(skillBody)
+
+    const firstToolNames = capturedTools[0].map((tool) => (tool as { function: { name: string } }).function.name)
+    expect(firstToolNames).toEqual(['read_file', 'load_skill', 'task_complete'])
+    expect(firstToolNames).not.toContain('mcp_big_tool')
+
+    const skillResult = events.find((e) => e.type === 'tool_result' && e.callId === 'skill_call') as Extract<AgentEvent, { type: 'tool_result' }>
+    expect(skillResult.result).toBe(skillBody)
+    expect(events.find((e) => e.type === 'done')).toMatchObject({ summary: 'no findings' })
+  })
+})
 
 // ─── L66: abort listener removed on normal exit ───────────────────────────────
 

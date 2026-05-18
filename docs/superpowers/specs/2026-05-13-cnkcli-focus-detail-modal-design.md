@@ -101,22 +101,22 @@ useKeyboard((key) => {
 
 ### 4.0 Daemon protocol change (cross-package — verified prerequisite)
 
-Verified 2026-05-13: cnk daemon emits `subagent_started` event in `packages/cnk/src/tools/dispatch.ts:180-185` BUT does NOT include `intent`. Sample real-world JSONL first line:
+Verified 2026-05-13: cnk daemon emits `subagent_started` event in `packages/daemon/src/tools/dispatch.ts:180-185` BUT does NOT include `intent`. Sample real-world JSONL first line:
 
 ```json
 {"id":1,"ts":"2026-05-13T09:23:33.291Z","event":{"type":"subagent_started","agent":"claude-code","cwd":"/Users/sanchaymittal/github/chanakya"}}
 ```
 
-Intent lives only in dispatch RPC input + adapter spawn args — never persisted. cnk.db `subagent_pids` schema (`packages/cnk/src/event-protocol/sqlite.ts:13-18`) has columns {subagent_id, pid, adapter, started_at} — no intent.
+Intent lives only in dispatch RPC input + adapter spawn args — never persisted. cnk.db `subagent_pids` schema (`packages/daemon/src/event-protocol/sqlite.ts:13-18`) has columns {subagent_id, pid, adapter, started_at} — no intent.
 
 **Resolution (option a, picked by spec author after advisor flag):** add optional `intent` field to `subagent_started` event in cnk daemon. Two file changes:
 
-1. `packages/cnk/src/subagent-store.ts:27` — extend type:
+1. `packages/daemon/src/subagent-store.ts:27` — extend type:
    ```ts
    | { type: 'subagent_started'; agent: string; model?: string; cwd: string; intent?: string }
    ```
 
-2. `packages/cnk/src/tools/dispatch.ts:180-185` — include intent in emitted event:
+2. `packages/daemon/src/tools/dispatch.ts:180-185` — include intent in emitted event:
    ```ts
    appendEvent(subagentId, {
      type: 'subagent_started',
@@ -351,8 +351,8 @@ Now wallSec reflects actual run duration.
 
 | Path | Change |
 |---|---|
-| `packages/cnk/src/subagent-store.ts` | Extend `subagent_started` event type with optional `intent?: string` field |
-| `packages/cnk/src/tools/dispatch.ts` | Pass `input.intent` into emitted `subagent_started` event |
+| `packages/daemon/src/subagent-store.ts` | Extend `subagent_started` event type with optional `intent?: string` field |
+| `packages/daemon/src/tools/dispatch.ts` | Pass `input.intent` into emitted `subagent_started` event |
 | `src/ui/App.tsx` | Focus state machine (`focus`, `panelFocus`, `modalSubagentId`), Esc precedence rules, arrow-key routing, pass `focus`+`panelFocus` to ChatView, pass `disabled={focus !== 'composer'}` + dim color to Composer |
 | `src/ui/Composer.tsx` | When `disabled`, drop trailing `█` cursor + apply `theme.dim` color to whole line |
 | `src/ui/ChatView.tsx` | Receive `focus`+`panelFocus`+`modalSubagentId` props, render `DetailModal` instead of LiveTail when modal open, render `HintLine` always |

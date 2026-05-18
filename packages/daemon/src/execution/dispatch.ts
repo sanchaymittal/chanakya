@@ -30,7 +30,7 @@ import {
   type ParentContext,
   type TokenUsage,
 } from '@sanchaymittal/cnk-event'
-import { applySkillPrelude, type SkillManifestEntry } from '../harness/skills.js'
+import type { SkillManifestEntry } from '../harness/skills.js'
 import { homeCnk } from '@sanchaymittal/cnk-runtime'
 
 export interface DispatchInput {
@@ -57,7 +57,7 @@ export interface DispatchInput {
   notify?: NotifyTarget[]
   /** Opaque object echoed back into terminal envelope; spec §3.2. */
   parentContext?: ParentContext
-  /** Compact list of parent skills to propagate into the child adapter intent. */
+  /** Compact list of parent skills for adapter-native access + terminal metadata. */
   skillManifest?: SkillManifestEntry[]
   /**
    * Internal — pre-supplied subagentId. Used by `cnk run-subagent` (the
@@ -262,7 +262,6 @@ export function dispatch(
     parentAgent: input.parentAgent,
     routePreference: input.routePreference,
   }).routeType
-  const childIntent = applySkillPrelude(input.intent, input.skillManifest)
   // Top-level permissionMode/sandboxMode win over _adapterOptions fields.
   const adapterOpts: GetAdapterOptions = {
     ...(input._adapterOptions ?? {}),
@@ -319,10 +318,11 @@ export function dispatch(
     await subsReady
     try {
       for await (const evt of adapter.start({
-        intent: childIntent,
+        intent: input.intent,
         model: resolvedModel,
         cwd: input.cwd ?? process.cwd(),
         signal: ac.signal,
+        skillManifest: input.skillManifest,
       })) {
         // fix-list dispatch.ts:128 (CRIT) + :113 (HIGH, seen 3×): once a
         // terminal has been written (by cancel.ts or an earlier iteration),

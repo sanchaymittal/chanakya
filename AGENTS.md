@@ -5,8 +5,11 @@ repository. It supersedes the deleted `CLAUDE.md` and `GEMINI.md`.
 
 ## Repo shape
 
-`chanakya` is an agentic OS for coding agents. The current product is `cnk`
-(cross-provider subagent relay). The repo is an npm workspace:
+`chanakya` is an agentic OS for coding agents. The current product is `cnk`:
+a provider-agnostic aggregator for coding-agent adapters with model selection
+per provider. Any parent harness can spawn another coding agent as an
+ephemeral subagent using that provider's native auth and subscription. The
+repo is an npm workspace:
 
 - `packages/daemon/` — daemon + thin CLI + MCP shim + integrated OpenTUI TUI.
   `cnk` with no args opens the TUI; `cnk tui` does the same; `cnkcli` is
@@ -57,6 +60,9 @@ cnk is daemon-first. The CLI and MCP shim are thin proxies over the same
 UDS-RPC daemon. Don't add features to one surface without the other —
 behavior parity is enforced.
 
+- **Ephemeral subagents**: a dispatched agent starts with one bounded task,
+  uses its provider-native memory/auth, emits structured events, and exits.
+  Do not assume persistent chat state across dispatches.
 - **Notify-default**: register a `NotifyTarget`
   (`{kind: 'file'|'exec', path|cmd, args?}`) per dispatch. Polling via `tail`
   is for streaming, not terminal-event detection.
@@ -73,10 +79,11 @@ codebase.
 ### Store lifecycle
 
 Call `bootStores()` before any store access; call `closeStores()` on shutdown.
-Both are exported from `packages/daemon/src/event-protocol/registry.ts`.
+Both are exported from `packages/event/src/event-protocol/registry.ts` and the
+workspace package `@sanchaymittal/cnk-event`.
 
 ```ts
-import { bootStores, closeStores } from '../event-protocol/registry.js'
+import { bootStores, closeStores } from '@sanchaymittal/cnk-event'
 
 await bootStores()   // replays all 4 JSONL logs; initialises projections
 // ... daemon work ...
@@ -103,8 +110,7 @@ it is threshold-driven (≥50k lines or ≥16 MiB) and handles its own Phase A
 The daemon acquires a singleton lock before writing any control-plane file:
 
 ```ts
-import { acquireSingletonLock } from '../daemon/singleton-lock.js'
-import { singletonLockDir } from '../runtime/state-paths.js'
+import { acquireSingletonLock, singletonLockDir } from '@sanchaymittal/cnk-runtime'
 
 const { acquired, ownerPid } = await acquireSingletonLock(singletonLockDir())
 // singletonLockDir() → ~/.cnk/cnkd.lock.d/
@@ -114,16 +120,20 @@ const { acquired, ownerPid } = await acquireSingletonLock(singletonLockDir())
 ### Graceful shutdown
 
 ```ts
-import { gracefulShutdown } from '../daemon/graceful-shutdown.js'
+import { gracefulShutdown } from '@sanchaymittal/cnk-runtime'
 
 gracefulShutdown('SIGTERM')   // closes stores, releases lock, unlinks sock
 ```
 
-### Event log
+### Event logs
 
 CloudEvents (CEEnvelope) are appended to `~/.cnk/events/<subject>.jsonl`,
 one record per line (top-level fields — not nested). Access via
-`eventsPath(subagentId)` from `event-protocol/jsonl-events.ts`.
+`eventsPath(subagentId)` from `@sanchaymittal/cnk-event`.
+
+Adapter event streams are appended to `~/.cnk/subagents/<id>.jsonl`. `cnk tail`,
+`cnk usage`, and the TUI LiveTail read this stream via `subagentsDir()` from
+`@sanchaymittal/cnk-runtime`.
 
 ### File layout summary
 
@@ -141,6 +151,8 @@ one record per line (top-level fields — not nested). Access via
 ├── sub-seqs.snap.json
 ├── subject-seqs.jsonl           # subject seq counters     (mode 0o600)
 ├── subject-seqs.snap.json
+├── subagents/
+│   └── <id>.jsonl               # adapter event stream     (mode 0o600)
 └── events/
     └── <subject>.jsonl          # per-subagent CE log      (mode 0o600)
 ```
@@ -177,12 +189,15 @@ Single-context repo: root `CONTEXT.md` plus `docs/adr/` for architectural decisi
 ## Subagent dispatch (this repo's own dogfood path)
 
 When working on cnk inside an agent harness, you can dispatch sibling
-subagents via cnk itself.
+subagents via cnk itself. Use the `cnk-subagents` skill when deciding whether
+to delegate, which adapter/model to use, and how to frame specialist prompts.
+Use the `chanakya` skill when another skill wants to spawn agents through CNK
+or when you need CNK-backed fan-out instead of provider-native subagent APIs.
 
 From an MCP-speaking parent (Claude Code etc.):
 ```ts
 mcp__cnk__dispatch({
-  agent: 'claude-code',
+  agent: 'gemini',
   intent: '...',
   notify: [{ kind: 'file', path: '/abs/inbox/done.json' }],
 })
@@ -190,9 +205,9 @@ mcp__cnk__dispatch({
 
 From a shell (sync, gh-style):
 ```bash
-cnk run --agent claude-code '...'
-# blocks until terminal, prints CE envelope, exit code per terminal kind
-# add --format summary for orch-token-minimizing output
+cnk run --agent gemini --effort medium '...' --format summary
+# blocks until terminal; exit code carries terminal kind
+# --format summary keeps orchestrator output small
 ```
 
 For async / fan-out, `cnk dispatch` returns `{subagentId}` immediately
@@ -200,15 +215,15 @@ and takes `--notify-exec` or `--notify-file` for push delivery.
 
 See `packages/daemon/README.md` for the full CLI/MCP surface.
 
-## Adding a new agent
+## Adding a new adapter
 
-1. Create `packages/daemon/src/adapters/<name>.ts` implementing the adapter
+1. Create `packages/adapters/src/adapters/<name>.ts` implementing the adapter
    interface (see existing adapters for the shape).
-2. Register in `packages/daemon/src/adapters/index.ts`.
+2. Register in `packages/adapters/src/adapters/index.ts`.
 3. Add the agent name to the union in dispatch validation. Search for
    existing adapter names (`'claude-code'`, `'codex'`, `'gemini'`,
    `'opencode'`, `'antigravity'`, `'mock'`) to find every enum site.
-4. Add tests under `packages/daemon/tests/adapters/<name>.test.ts` covering
+4. Add tests under `packages/adapters/tests/<name>-adapter.test.ts` covering
    happy path + error path + token usage shape parity with `claude.ts`.
 5. Update `packages/daemon/README.md` adapter list.
 6. Document any provider-side quirks in the adapter's source comments

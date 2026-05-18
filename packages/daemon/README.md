@@ -1,15 +1,16 @@
 # cnk — cross-provider subagent relay
 
-Daemon + thin CLI that lets any parent coding-agent spawn a subagent in any
-other coding-agent's SDK using that agent's own subscription auth, with
-push-notify on terminal events and optional cursor-streamed events back to the
-parent.
+Daemon + thin CLI that lets any parent coding agent spawn another coding-agent
+adapter as an ephemeral subagent using that provider's own subscription auth,
+with provider-specific model selection, push-notify on terminal events, and
+optional cursor-streamed events back to the parent.
 
 ## Architecture
 
 - **Daemon** — long-running supervisor. Owns the subagent process tree,
-  JSONL event log (`~/.cnk/events/<subject>.jsonl`), 4-JSONL append-only
-  control-plane stores, and notification dispatch.
+  adapter event streams (`~/.cnk/subagents/<id>.jsonl`), CloudEvents terminal
+  logs (`~/.cnk/events/<subject>.jsonl`), 4-JSONL append-only control-plane
+  stores, and notification dispatch.
 - **CLI** — `cnk <subcommand>` opens a UDS connection to the daemon and
   speaks JSON-RPC. Auto-spawns the daemon on first call.
 - **TUI** — `cnk`, `cnk tui`, and compatibility alias `cnkcli` open the
@@ -21,7 +22,8 @@ parent.
 
 Sockets and state live under `~/.cnk/` (`cnkd.sock`, `cnkd.json`,
 `cnkd.lock.d/`, `subs.jsonl`, `pids.jsonl`, `sub-seqs.jsonl`,
-`subject-seqs.jsonl`, `events/`).
+`subject-seqs.jsonl`, `subagents/`, `events/`). Adapter event streams used by
+`cnk tail`, `cnk usage`, and the TUI LiveTail live under `subagents/`.
 
 ### Storage layout
 
@@ -39,6 +41,8 @@ Sockets and state live under `~/.cnk/` (`cnkd.sock`, `cnkd.json`,
 ├── sub-seqs.snap.json
 ├── subject-seqs.jsonl         # per-subject sequence counters
 ├── subject-seqs.snap.json
+├── subagents/
+│   └── <id>.jsonl             # adapter event stream
 └── events/
     └── <subject>.jsonl        # per-subagent CloudEvents log (CEEnvelope per line)
 ```
@@ -163,6 +167,11 @@ cnk daemon stop
 `--input-json '<full payload>'` on `cnk dispatch` is an escape hatch that
 bypasses individual flags — useful from scripts that already serialize.
 
+`--skills-json` / MCP `skills` carries a compact skill manifest for
+adapter-native access and terminal metadata. The daemon does not prefeed skill
+content or manifest text into the child prompt; each adapter must deliberately
+support provider-native skill access.
+
 Same-provider routing is available through `--parent-agent <name>` and
 `--route-preference auto|relay|native`. `auto` is the default; `relay`
 forces the generic path for parity checks; `native` is currently codex-only
@@ -227,7 +236,8 @@ same push-notify pattern without a separate subscribe call.
 
 MVP supports `claude-code`, `codex`, `gemini`, `opencode`, `antigravity`,
 and a `mock` adapter for tests. Add a new agent by dropping a file into
-`packages/daemon/src/adapters/` and registering it in `packages/daemon/src/adapters/index.ts`.
+`packages/adapters/src/adapters/` and registering it in
+`packages/adapters/src/adapters/index.ts`.
 
 Auth: each adapter reads its provider's home dir.
 

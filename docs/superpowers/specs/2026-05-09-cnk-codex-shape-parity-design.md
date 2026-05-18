@@ -7,7 +7,7 @@ Sibling specs: `2026-05-09-cnk-opencode-shape-parity-design.md`, `2026-05-09-cnk
 
 ## §1 Problem
 
-`packages/cnk/src/adapters/codex.ts:361-369` emits per-turn `usage` AgentEvents with only **4 fields** (`type`, `inputTokens`, `outputTokens`, `cachedTokens`). Two defects:
+`packages/daemon/src/adapters/codex.ts:361-369` emits per-turn `usage` AgentEvents with only **4 fields** (`type`, `inputTokens`, `outputTokens`, `cachedTokens`). Two defects:
 
 1. **Missing terminal session-level aggregate.** Other production adapters (claude / opencode / gemini / antigravity) emit ONE `sessionLevel:true` usage event before `done` carrying `model`, `sessionId`, `costUsd`, `durationMs`, `numTurns`, `serviceTier`, full cache breakdown. Codex emits ZERO session-level events. Downstream consumers filter via `if (evt.type === 'usage' && evt.sessionLevel)` (e.g. `gemini.ts:371`) — codex events are invisible to that filter.
 
@@ -24,7 +24,7 @@ Sibling specs: `2026-05-09-cnk-opencode-shape-parity-design.md`, `2026-05-09-cnk
 
 ## §2 Canonical reference (claude.ts)
 
-`AgentEvent.usage` schema = `packages/cnk/src/adapter.ts:29-50`. Canonical builder = `claude.ts:340-367` `buildSessionUsageFromResult`. Pattern:
+`AgentEvent.usage` schema = `packages/daemon/src/adapter.ts:29-50`. Canonical builder = `claude.ts:340-367` `buildSessionUsageFromResult`. Pattern:
 
 - ONE `sessionLevel:true` event emitted just before terminal `done`/`error`
 - Fields populated when upstream exposes them; zero-fill cache breakdown when not exposed (gemini/opencode pattern)
@@ -164,7 +164,7 @@ Idempotency guard: a `sessionUsageEmitted: boolean` flag on the session state pr
 
 ## §6 Tests
 
-Unit tests in `packages/cnk/tests/codex-translate.test.ts` (extend existing file):
+Unit tests in `packages/daemon/tests/codex-translate.test.ts` (extend existing file):
 
 - **D1**: `turn.completed` translates 4 fields including `reasoning_output_tokens` → `reasoningOutputTokens`
 - **D2**: per-turn `usage` event must NOT carry `sessionLevel`
@@ -176,7 +176,7 @@ Unit tests in `packages/cnk/tests/codex-translate.test.ts` (extend existing file
 - **D8**: `buildCodexSessionUsage` `numTurns` matches state counter
 - **D9**: `buildCodexSessionUsage` `durationMs` is non-negative number
 
-Integration tests in `packages/cnk/tests/codex-adapter.test.ts` (or new file mirroring `antigravity-adapter.test.ts`):
+Integration tests in `packages/daemon/tests/codex-adapter.test.ts` (or new file mirroring `antigravity-adapter.test.ts`):
 
 - **D10**: end-to-end stream with mocked SDK emits per-turn usage events FOLLOWED BY one `sessionLevel:true` event BEFORE `done`
 - **D11**: cancelled-mid-stream path emits session-level usage before cancelled-error

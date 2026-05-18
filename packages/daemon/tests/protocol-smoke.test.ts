@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { dispatch } from '../src/execution/dispatch.js'
 import { tail } from '../src/execution/tail.js'
 import { cancel } from '../src/execution/cancel.js'
-import { MockAdapter, type AgentEvent } from '@sanchaymittal/cnk-adapters'
+import { MockAdapter, type AgentAdapterStartArgs, type AgentEvent } from '@sanchaymittal/cnk-adapters'
 import { bootStores, closeStores } from '@sanchaymittal/cnk-event'
 import { _resetForTests } from '@sanchaymittal/cnk-storage'
 import { makeNotifyForTest } from './helpers/notify.js'
@@ -100,6 +100,34 @@ describe('protocol smoke — dispatch + tail (mock adapter)', () => {
 
   it('dispatch rejects empty intent', () => {
     expect(() => dispatch({ intent: '', agent: 'mock' })).toThrow(/intent/i)
+  })
+
+  it('passes skillManifest as adapter capability without prefeeding prompt text', async () => {
+    let captured: AgentAdapterStartArgs | undefined
+    const skillManifest = [
+      { name: 'code-reviewer', path: '/tmp/skills/code-reviewer/SKILL.md', note: 'review local diffs' },
+    ]
+
+    const { subagentId } = dispatch({
+      intent: 'review the diff',
+      agent: 'mock',
+      skillManifest,
+      _adapterOptions: {
+        mock: {
+          onStart: (args) => { captured = args },
+        },
+      },
+    })
+    await waitForTerminal(subagentId)
+
+    expect(captured).toMatchObject({
+      intent: 'review the diff',
+      skillManifest,
+    })
+    expect(captured!.intent).not.toContain('cnk skill manifest')
+
+    const started = tail({ subagentId, since: 0 }).events.find((e) => e.event.type === 'subagent_started')
+    expect(started?.event).toMatchObject({ intent: 'review the diff', skillManifest })
   })
 })
 
