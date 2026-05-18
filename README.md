@@ -65,23 +65,19 @@ MCP shim wiring (Claude Code etc.), and adapter notes.
 
 ---
 
-## Companion tools
+## Interactive TUI
 
-Two read-and-drive consumers of the daemon ship alongside `cnk`. Both
-are independent npm workspaces; pick whichever suits your terminal.
+The TUI is part of the `cnk` daemon package. Running `cnk` with no args opens
+the OpenTUI interface; `cnk tui` is explicit; `cnkcli` is only a compatibility
+alias to the same binary.
 
-- **`packages/tui/`** — interactive OpenTUI TUI; `k9s`-for-cnk. Persistent
-  shell with bottom-anchored composer, bounded inline LiveTail of the
-  selected subagent's events, 2-row statusline, modal AgentPicker (Tab
-  to open), and slash commands (`/codingagent`, `/dispatch`, `/cancel`,
-  `/help`, `/quit`). Read+write client of the daemon; auto-spawns it on
-  launch. Provider-agnostic — works regardless of which harness you
-  started in. **Requires Bun ≥1.3.0** (`@opentui/core` ships native Zig
-  bindings via FFI; install with `curl -fsSL https://bun.sh/install | bash`).
-  See [`packages/tui/README.md`](./packages/tui/README.md).
+The TUI is a provider-agnostic, read+write daemon client: bottom-anchored
+composer, bounded inline LiveTail, 2-row statusline, AgentPicker (Tab), and
+slash commands (`/codingagent`, `/dispatch`, `/cancel`, `/help`, `/quit`).
+It auto-spawns the daemon and requires Bun ≥1.3.0 because `@opentui/core`
+uses native Zig FFI bindings.
 
-Install either via `npm link` from the package directory after
-`npm run build`.
+Install via `npm link` from `packages/daemon` after `npm run build`.
 
 ---
 
@@ -92,6 +88,7 @@ Same daemon, same semantics, different ergonomics:
 | Consumer | Use |
 |---|---|
 | Claude Code or other MCP-native parent agent | MCP shim (`mcp__cnk__*`) — native tool calls, no subprocess hop |
+| Human terminal sessions | TUI — `cnk`, `cnk tui`, or compatibility alias `cnkcli` |
 | Shell, CI, cron, scripts | CLI subcommands — pipeable, scriptable, exit codes |
 | Other coding agents (Gemini CLI, Codex CLI, OpenCode subagents) | CLI — lingua franca for non-MCP-native callers |
 | Debugging (`ps`, `strace`, `lsof`) | CLI |
@@ -116,9 +113,8 @@ integrations target `packages/daemon/`.
 
 ```
 packages/
-  daemon/          — current product: daemon + CLI + MCP shim + adapters
+  daemon/          — current product: daemon + CLI + MCP shim + TUI
   notify/          — kind=exec subscriber transport helper (cnk-notify CLI)
-  tui/             — interactive OpenTUI TUI (k9s-for-cnk, Bun runtime)
 docs/              — cnk-related specs + design docs (under docs/superpowers/)
 skills/            — utility skills (caveman/, cavecrew/, compress/)
 ```
@@ -145,7 +141,6 @@ See [`AGENTS.md`](./AGENTS.md) for repo conventions and
 ## Docs
 
 - [`packages/daemon/README.md`](./packages/daemon/README.md) — current product
-- [`packages/tui/README.md`](./packages/tui/README.md) — interactive TUI
 - [`docs/superpowers/specs/`](./docs/superpowers/specs/) — design docs
 - [`docs/superpowers/plans/`](./docs/superpowers/plans/) — implementation plans
 

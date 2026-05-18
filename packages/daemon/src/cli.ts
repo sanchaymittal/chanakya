@@ -16,7 +16,7 @@ import { startMcpShim } from './mcp/shim.js'
 export type CliRoute = (a: string[]) => Promise<number>
 
 export async function launchTui(): Promise<void> {
-  const mod = await import('@sanchaymittal/cnk-tui')
+  const mod = await import('./tui/cli.js')
   await mod.main()
 }
 

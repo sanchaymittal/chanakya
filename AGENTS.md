@@ -8,14 +8,15 @@ repository. It supersedes the deleted `CLAUDE.md` and `GEMINI.md`.
 `chanakya` is an agentic OS for coding agents. The current product is `cnk`
 (cross-provider subagent relay). The repo is an npm workspace:
 
-- `packages/daemon/` — daemon + thin CLI + MCP shim + adapters
-- `packages/tui/` — `cnkcli` OpenTUI interactive TUI; k9s-for-cnk.
-  Bottom-anchored composer, bounded inline LiveTail of the selected
-  subagent's events, 2-row statusline, modal AgentPicker (Tab to open),
-  slash commands (`/codingagent`, `/dispatch`, `/cancel`, `/help`,
-  `/quit`). Read+write client of the cnk daemon (UDS-RPC `dispatch` /
-  `cancel`) plus `fs.watch` on `~/.cnk/subagents/<id>.jsonl`. Auto-spawns
-  daemon on launch. Zero LLM tokens charged for the TUI itself.
+- `packages/daemon/` — daemon + thin CLI + MCP shim + integrated OpenTUI TUI.
+  `cnk` with no args opens the TUI; `cnk tui` does the same; `cnkcli` is
+  only an alias to the same binary. The TUI is k9s-for-cnk: bottom-anchored
+  composer, bounded inline LiveTail of the selected subagent's events,
+  2-row statusline, modal AgentPicker (Tab to open), slash commands
+  (`/codingagent`, `/dispatch`, `/cancel`, `/help`, `/quit`). It is a
+  read+write client of the cnk daemon (UDS-RPC `dispatch` / `cancel`) plus
+  `fs.watch` on `~/.cnk/subagents/<id>.jsonl`. It auto-spawns the daemon on
+  launch. Zero LLM tokens are charged for the TUI itself.
   **Runtime: Bun ≥1.3.0** — `@opentui/core` ships native Zig bindings via
   FFI which Node `--experimental-ffi` does not support in Node 24.
   **The cnk daemon also runs under Bun ≥1.3.** `cnk-notify` stays on Node ≥20.
@@ -27,16 +28,16 @@ published to npm. Versions are placeholders until a future release decision.
 ## Where to add code
 
 - New cnk feature → `packages/daemon/src/...`
-- New adapter → `packages/daemon/src/adapters/<name>.ts` + register in
-  `packages/daemon/src/adapters/index.ts`. Also add the name to cnkcli's
-  hardcoded enum in `packages/tui/src/daemon/adapters.ts` until the
+- New adapter → `packages/adapters/src/adapters/<name>.ts` + register in
+  `packages/adapters/src/adapters/index.ts`. Also add the name to cnkcli's
+  hardcoded enum in `packages/daemon/src/tui/daemon/adapters.ts` until the
   Phase 3 `list_adapters` RPC promotion lands.
 - New CLI subcommand → `packages/daemon/src/cli/<name>.ts` + register in
   `packages/daemon/src/cli.ts`
-- New cnkcli slash command → `packages/tui/src/slash/handlers.ts`
+- New cnkcli slash command → `packages/daemon/src/tui/slash/handlers.ts`
   switch arm. Should compose existing daemon RPCs; cnkcli adds no new
   daemon capability (parity with the CLI/MCP shim).
-- New cnkcli UI component → `packages/tui/src/ui/<Component>.tsx`
+- New cnkcli UI component → `packages/daemon/src/tui/ui/<Component>.tsx`
   (OpenTUI + React; lowercase JSX `<box>` / `<text>`). If the component
   registers `useKeyboard`, gate it via a `disabled` prop early-return OR
   ensure its keybindings don't overlap with sibling components — App

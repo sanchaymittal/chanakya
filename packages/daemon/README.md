@@ -12,6 +12,9 @@ parent.
   control-plane stores, and notification dispatch.
 - **CLI** — `cnk <subcommand>` opens a UDS connection to the daemon and
   speaks JSON-RPC. Auto-spawns the daemon on first call.
+- **TUI** — `cnk`, `cnk tui`, and compatibility alias `cnkcli` open the
+  integrated OpenTUI interface. It uses the same daemon RPC surface as the
+  CLI and MCP shim.
 - **MCP shim** — `cnk serve` exposes the same surface over stdio MCP for
   parent agents that prefer that transport (Claude Code, etc.). Thin proxy;
   every call hits the same daemon.
@@ -76,7 +79,8 @@ cd packages/daemon && bun install && bun run build && bun --bun run vitest run &
 
 ## Quickstart — CLI (recommended)
 
-The CLI is the primary surface. `cnk run` is sync — block until terminal,
+For an interactive terminal session, run `cnk` to open the TUI. For scripts
+and agent harnesses, use the subcommands below. `cnk run` is sync — block until terminal,
 print the CE envelope on stdout, exit with a status code derived from the
 terminal kind. Modeled on `gh pr view`: one command, no temp-file plumbing
 exposed to the caller.
