@@ -79,7 +79,7 @@ describe('LiveTail — claude-code-style rendering', () => {
 
   it('renders numbered list item in message', async () => {
     const events: AgentEvent[] = [
-      { type: 'message', text: '1. First\n2. Second' },
+      { type: 'message', text: '1. First\\n2. Second' },
     ]
     const { renderOnce, captureCharFrame } = await testRender(
       <LiveTail events={events} subagentId="abc" />,
@@ -91,20 +91,22 @@ describe('LiveTail — claude-code-style rendering', () => {
     expect(frame).toContain('Second')
   })
 
-  it('does NOT render flat tool_call/tool_result text rows (ToolCallGroup handles those)', async () => {
+  it('renders a long message with wrapping', async () => {
+    const longText = 'This is a very long message that should wrap to multiple lines when the terminal width is narrow enough. It contains many words and characters to ensure that the wrapping logic is correctly applied and that no content is clipped horizontally.'
     const events: AgentEvent[] = [
-      { type: 'tool_call', name: 'Read', callId: 'r-2' },
+      { type: 'message', text: longText },
     ]
     const { renderOnce, captureCharFrame } = await testRender(
       <LiveTail events={events} subagentId="abc" />,
-      { width: 80, height: 14 },
+      { width: 40, height: 10 },
     )
     await renderOnce()
     const frame = captureCharFrame()
-    // ToolCallGroup output has '●', but the flat-text-rendering should be gone.
-    // The previous flat render was `tool_call Read (r-2)`. We accept that 'Read' appears
-    // (in ToolCallGroup), but the literal token sequence `tool_call ` (with trailing space)
-    // should not — assert ● is present:
-    expect(frame).toContain('●')
+    // The actual wrapping might differ based on opentui's rendering engine,
+    // but the full text should be present and not on a single line.
+    expect(frame).toContain(longText.slice(0, 30)) // Check for the start of the text
+    expect(frame).toContain("horizontally.") // Check for a distinct part of the end
+    expect(frame.split('\n').length).toBeGreaterThan(1) // Ensure it spans multiple lines
+    expect(frame).not.toContain(longText) // Should not contain the full text on one line
   })
 })

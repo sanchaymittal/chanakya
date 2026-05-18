@@ -63,19 +63,19 @@ function summarizeForScrollback(e: AgentEvent): string {
     case 'tool_result':
       return `tool_result (${a.callId ?? '?'})`
     case 'user_prompt':
-      return `user: ${(a.text ?? '').slice(0, 500)}`
+      return `user: ${a.text ?? ''}`
     case 'message':
-      return `message: ${(a.text ?? '').slice(0, 500)}`
+      return `message: ${a.text ?? ''}`
     case 'done':
-      return `done: ${(a.summary ?? '').slice(0, 500)}`
+      return `done: ${a.summary ?? ''}`
     case 'error':
-      return `error: ${(a.message ?? '').slice(0, 500)}`
+      return `error: ${a.message ?? ''}`
     case 'agent_init_ok':
       return 'agent_init_ok'
     case 'agent_init_failed':
       return `agent_init_failed: ${a.reason ?? a.message ?? ''}`
     default:
-      return JSON.stringify(e).slice(0, 500)
+      return JSON.stringify(e)
   }
 }
 
@@ -98,6 +98,7 @@ export function ChatView({
   _emitter: injectedEmitter,
 }: ChatViewProps): React.ReactNode {
   const { height, width } = useTerminalDimensions()
+  const compactLayout = height < 28
   const emitter = useRef<ScrollbackEmitter | null>(injectedEmitter ?? null)
   const committedCount = useRef<number>(0)
   const prevSubagentId = useRef(subagentId)
@@ -166,7 +167,7 @@ export function ChatView({
           {previewEvents.length === 0 ? (
             <text fg={theme.dim}>no history events found</text>
           ) : previewEvents.map((event, index) => (
-            <text key={index} fg={theme.fg}>{summarizeForScrollback(event)}</text>
+            <text key={index} fg={theme.fg} wrap={true} width={width}>{summarizeForScrollback(event)}</text>
           ))}
         </box>
       ) : (
@@ -181,7 +182,7 @@ export function ChatView({
       ) : null}
       {composer}
       {statusline}
-      {showBottomPanel ? (
+      {showBottomPanel && !compactLayout ? (
         <>
           <text fg={theme.dim}>{'─'.repeat(Math.max(1, width))}</text>
           <ActiveHistoryPanel
@@ -193,12 +194,14 @@ export function ChatView({
           />
         </>
       ) : null}
-      <HintLine
-        focus={focus ?? 'composer'}
-        panelFocus={panelFocus ?? 'active'}
-        viewingHistory={viewingHistory}
-        switcherFocus={switcherFocus}
-      />
+      {!compactLayout && !viewingHistory ? (
+        <HintLine
+          focus={focus ?? 'composer'}
+          panelFocus={panelFocus ?? 'active'}
+          viewingHistory={viewingHistory}
+          switcherFocus={switcherFocus}
+        />
+      ) : null}
     </box>
   )
 }

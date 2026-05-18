@@ -109,7 +109,7 @@ describe('Statusline (opentui)', () => {
     const frame = captureCharFrame()
     expect(frame).toContain('claude-code')
     expect(frame).toContain('Replace SQLite')
-    expect(frame).toContain('Usage: 2.3k tok')
+    expect(frame).toContain('Usage: 2.3k')
   })
 
   it('renders [chat] when mode=chat', async () => {

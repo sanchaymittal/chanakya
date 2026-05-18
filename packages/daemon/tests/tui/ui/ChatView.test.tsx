@@ -199,7 +199,7 @@ describe('ChatView', () => {
         composer={<text>input prompt</text>}
         statusline={<text>statusline row</text>}
       />,
-      { width: 120, height: 20 },
+      { width: 120, height: 40 },
     )
     await renderOnce()
     const frame = captureCharFrame()
@@ -247,7 +247,7 @@ describe('ChatView', () => {
       expect(frame).toContain('history session hist-1')
       expect(frame).toContain('gemini: subagent_started')
       expect(frame).toContain('error: failed')
-      expect(frame).toContain('HISTORY')
+      expect(frame).not.toContain('HISTORY')
     })
   })
 
@@ -263,7 +263,7 @@ describe('ChatView', () => {
         focus="panel"
         panelFocus="active"
       />,
-      { width: 120, height: 24 },
+      { width: 120, height: 40 },
     )
     await renderOnce()
     const frame = captureCharFrame()

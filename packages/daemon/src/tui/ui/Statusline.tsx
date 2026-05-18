@@ -49,7 +49,7 @@ function tokenSegment(selected: SelectedSummary | null): string | null {
   if (!selected) return null
   const total = (selected.tokensIn ?? 0) + (selected.tokensOut ?? 0) + (selected.tokensCached ?? 0)
   if (total <= 0) return null
-  return `Usage: ${(total / 1000).toFixed(1)}k tok`
+  return `Usage: ${(total / 1000).toFixed(1)}k`
 }
 
 export function Statusline({

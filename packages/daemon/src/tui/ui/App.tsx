@@ -646,15 +646,15 @@ export function App({ daemon }: AppProps): React.ReactNode {
           log={log}
           composer={composerNode}
           statusline={statuslineNode}
-          switcher={switcherNode}
-          viewingHistory={viewingHistory && effectiveViewedHistoryId !== null}
-          focus={chatFocus}
-          panelFocus={panelFocus}
-          switcherFocus={switcherFocus}
-          showBottomPanel={uiState.focusMode !== 'adapter-switcher' && uiState.focusMode !== 'model-switcher'}
-        />
-      ) : (
-        <CockpitView rows={rows} selectedIdx={cockpitSelectedIdx} events={[...userPrompts, ...tail]} />
+        switcher={switcherNode}
+        viewingHistory={viewingHistory && effectiveViewedHistoryId !== null}
+        focus={chatFocus}
+        panelFocus={panelFocus}
+        switcherFocus={switcherFocus}
+        showBottomPanel={uiState.focusMode !== 'adapter-switcher' && uiState.focusMode !== 'model-switcher' && !viewingHistory}
+      />
+    ) : (
+      <CockpitView rows={rows} selectedIdx={cockpitSelectedIdx} events={[...userPrompts, ...tail]} />
       )}
       {mode === 'cockpit' && log.length > 0 ? (
         <box flexDirection="column">

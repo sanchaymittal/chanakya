@@ -34,15 +34,15 @@ function renderMdNode(node: MdNode, key: number): React.ReactNode {
     case 'codeblock':
       return (
         <box key={key} border={true} borderStyle="single" backgroundColor={theme.muted} padding={1}>
-          <text fg={theme.info}>{node.content}</text>
+          <text fg={theme.info} wrap={true}>{node.content}</text>
         </box>
       )
     case 'bullet':
-      return <text key={key} fg={theme.fg}>{`  • ${node.content}`}</text>
+      return <text key={key} fg={theme.fg} wrap={true}>{`  • ${node.content}`}</text>
     case 'header':
-      return <text key={key} fg={theme.accent}><b>{node.content}</b></text>
+      return <text key={key} fg={theme.accent} wrap={true}><b>{node.content}</b></text>
     case 'numbered':
-      return <text key={key} fg={theme.fg}>{`  ${node.number}. ${node.content}`}</text>
+      return <text key={key} fg={theme.fg} wrap={true}>{`  ${node.number}. ${node.content}`}</text>
     default:
       return null
   }
@@ -66,7 +66,7 @@ function renderMessage(text: string, key: number): React.ReactNode {
 
   function flushInline(): void {
     if (inlineRun.length > 0) {
-      rows.push(<text key={`inline-${inlineKey++}`}>{inlineRun}</text>)
+      rows.push(<text key={`inline-${inlineKey++}`} wrap={true}>{inlineRun}</text>)
       inlineRun = []
     }
   }
@@ -98,7 +98,7 @@ function renderEvent(e: AgentEvent, i: number): React.ReactNode {
     case 'user_prompt':
       return (
         <box key={i} backgroundColor={theme.muted} padding={1}>
-          <text fg={theme.fg}>{`> ${e.text}`}</text>
+          <text fg={theme.fg} wrap={true}>{`> ${e.text}`}</text>
         </box>
       )
 
@@ -107,8 +107,8 @@ function renderEvent(e: AgentEvent, i: number): React.ReactNode {
 
     case 'thought':
       return (
-        <text key={i} fg={theme.dim}>
-          {`thought: ${(e.text ?? '').slice(0, 200)}`}
+        <text key={i} fg={theme.dim} wrap={true}>
+          {`thought: ${e.text ?? ''}`}
         </text>
       )
 
@@ -118,57 +118,57 @@ function renderEvent(e: AgentEvent, i: number): React.ReactNode {
 
     case 'subagent_started':
       return (
-        <text key={i} fg={theme.accent}>
+        <text key={i} fg={theme.accent} wrap={true}>
           {`subagent_started agent=${e.agent} cwd=${e.cwd}`}
         </text>
       )
 
     case 'agent_init_started':
       return (
-        <text key={i} fg={theme.dim}>
+        <text key={i} fg={theme.dim} wrap={true}>
           agent_init_started
         </text>
       )
 
     case 'agent_init_ok':
       return (
-        <text key={i} fg={theme.dim}>
+        <text key={i} fg={theme.dim} wrap={true}>
           agent_init_ok
         </text>
       )
 
     case 'agent_init_failed':
       return (
-        <text key={i} fg={theme.err}>
+        <text key={i} fg={theme.err} wrap={true}>
           {`agent_init_failed: ${e.reason ?? ''}`}
         </text>
       )
 
     case 'usage':
       return (
-        <text key={i} fg={theme.dim}>
+        <text key={i} fg={theme.dim} wrap={true}>
           usage
         </text>
       )
 
     case 'done':
       return (
-        <text key={i} fg={theme.ok}>
-          {`done: ${e.summary ?? ''}`.slice(0, 200)}
+        <text key={i} fg={theme.ok} wrap={true}>
+          {`done: ${e.summary ?? ''}`}
         </text>
       )
 
     case 'error':
       return (
-        <text key={i} fg={theme.err}>
-          {`error: ${e.message ?? ''}`.slice(0, 200)}
+        <text key={i} fg={theme.err} wrap={true}>
+          {`error: ${e.message ?? ''}`}
         </text>
       )
 
     default:
       return (
-        <text key={i}>
-          {JSON.stringify(e).slice(0, 200)}
+        <text key={i} wrap={true}>
+          {JSON.stringify(e)}
         </text>
       )
   }

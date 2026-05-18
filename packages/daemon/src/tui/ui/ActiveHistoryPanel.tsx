@@ -210,7 +210,7 @@ export function ActiveHistoryPanel({
   const selectedId = selector === 'active' ? selectedActiveId : selectedHistoryId
   const headerColor = selector === 'history' ? theme.accent : theme.dim
   const header = selector === 'history' ? 'HISTORY' : null
-  const panelWidth = Math.max(20, width)
+  const panelWidth = Math.max(1, width)
 
   if (active.length === 0 && history.length === 0) {
     return (
