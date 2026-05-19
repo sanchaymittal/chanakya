@@ -490,7 +490,7 @@ describe('App composition (opentui)', () => {
     })
     await renderOnce()
     const before = captureCharFrame()
-    expect(before).toContain('history text 1')
+    expect(before).toContain('history text 24')
     const beforeStatusLine = before.trimEnd().split('\n').findLastIndex((l) => l.includes('daemon'))
 
     await act(async () => {
@@ -501,8 +501,8 @@ describe('App composition (opentui)', () => {
 
     const frame = captureCharFrame()
     const afterStatusLine = frame.trimEnd().split('\n').findLastIndex((l) => l.includes('daemon'))
-    expect(frame).not.toContain('history text 1')
-    expect(frame).toContain('history text 2')
+    expect(frame).not.toContain('history text 18')
+    expect(frame).toContain('history text 24')
     expect(afterStatusLine).toBe(beforeStatusLine)
   })
 
