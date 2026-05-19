@@ -455,6 +455,7 @@ export function ChatView({
           ))}
         </box>
       ) : null}
+      <box flexGrow={1} />
       {composer}
       {statusline}
       {showBottomPanel && !compactLayout && !viewingHistory ? (
