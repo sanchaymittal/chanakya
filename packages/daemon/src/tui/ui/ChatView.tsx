@@ -9,6 +9,7 @@ import { createScrollbackEmitter, detectMultiplexer, type ScrollbackEmitter } fr
 import type { AgentEvent, HistoryRow } from '../render/types.js'
 import type { SubRow } from '../hooks/useSubagents.js'
 import type { Focus, PanelFocus, SwitcherFocus } from './HintLine.js'
+import { formatTranscriptRowText, transcriptFromEvents } from '../../transcript.js'
 
 export interface ChatViewProps {
   events: AgentEvent[]
@@ -98,7 +99,7 @@ export function ChatView({
   _emitter: injectedEmitter,
 }: ChatViewProps): React.ReactNode {
   const { height, width } = useTerminalDimensions()
-  const compactLayout = height < 28
+  const compactLayout = height < 20
   const emitter = useRef<ScrollbackEmitter | null>(injectedEmitter ?? null)
   const committedCount = useRef<number>(0)
   const prevSubagentId = useRef(subagentId)
@@ -153,7 +154,7 @@ export function ChatView({
   }
 
   const inlineEvents = events.filter((e) => classifyEvent(e) === 'tail')
-  const previewEvents = events.slice(-MAX_TAIL_ROWS)
+  const historyPreview = transcriptFromEvents(subagentId ?? '', events)
 
   return (
     <box flexDirection="column">
@@ -164,10 +165,10 @@ export function ChatView({
       ) : viewingHistory ? (
         <box flexDirection="column">
           <text fg={theme.accent}>{`history session ${subagentId ?? ''}`}</text>
-          {previewEvents.length === 0 ? (
+          {historyPreview.rows.length === 0 ? (
             <text fg={theme.dim}>no history events found</text>
-          ) : previewEvents.map((event, index) => (
-            <text key={index} fg={theme.fg} wrap={true} width={width}>{summarizeForScrollback(event)}</text>
+          ) : historyPreview.rows.map((row, index) => (
+            <text key={index} fg={theme.fg} width={width}>{formatTranscriptRowText(row)}</text>
           ))}
         </box>
       ) : (
@@ -182,7 +183,7 @@ export function ChatView({
       ) : null}
       {composer}
       {statusline}
-      {showBottomPanel && !compactLayout ? (
+      {showBottomPanel && !compactLayout && !viewingHistory ? (
         <>
           <text fg={theme.dim}>{'─'.repeat(Math.max(1, width))}</text>
           <ActiveHistoryPanel
@@ -194,7 +195,7 @@ export function ChatView({
           />
         </>
       ) : null}
-      {!compactLayout && !viewingHistory ? (
+      {!compactLayout ? (
         <HintLine
           focus={focus ?? 'composer'}
           panelFocus={panelFocus ?? 'active'}

@@ -143,8 +143,14 @@ To stream events instead of (or in addition to) notify:
 cnk tail <subagentId>          # blocks, prints JSONL until terminal
 cnk cancel <subagentId>        # writes terminal error event
 cnk usage --runId <subagentId> # token / cost rollup
+cnk transcript <subagentId>    # readable full-stream transcript
 cnk status                     # last 20 live runs
 ```
+
+`cnk run --format transcript ...` is the sync form when you want the same
+full-stream transcript immediately after terminal. Use `--format summary` for
+cheap orchestration handoffs; use `transcript` when judging result quality,
+debugging adapter behavior, or comparing providers.
 
 Persistent subscriptions (vs the per-dispatch `--notify-*` flags above):
 
@@ -194,6 +200,9 @@ What it does:
 - uses effort-based routing instead of pinning a model directly
 - verifies the subagent actually wrote the requested file
 - records which adapter won each complexity tier and which adapters failed
+- records terminal burn data (`wallMs`, token totals, estimated cost when the
+  adapter emits it) so CNK-vs-direct comparisons use time, cost, and result
+  success instead of vibes
 
 Default routing policy in the script:
 
@@ -205,6 +214,21 @@ Default routing policy in the script:
 
 The script prints JSON so an orchestrator can consume it directly. A non-zero
 exit means at least one requested complexity tier had no working adapter route.
+
+### CNK vs direct provider CLI
+
+CNK adds value when you need lifecycle supervision, push terminal delivery,
+cross-provider routing, uniform transcripts, and comparable telemetry across
+adapters. A direct provider CLI can be better for a one-off interactive session
+where that provider already has the exact UX you want and no parent harness
+needs to track the run.
+
+For Gemini specifically, the adapter intentionally wraps the public
+`gemini --output-format stream-json` headless surface. That means direct CLI
+and CNK use the same provider-side agent behavior; CNK's advantage is the
+normalized daemon contract, transcript storage under `~/.cnk/subagents/`, and
+session-level usage harvesting. It does not remove Gemini CLI's own startup
+prompt/autoload overhead.
 
 ## Quickstart — MCP shim
 
