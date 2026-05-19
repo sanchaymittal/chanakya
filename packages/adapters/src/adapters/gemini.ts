@@ -642,7 +642,7 @@ export function makeGeminiTranslator(): GeminiTranslator {
           // agent loop continue; do NOT emit a session-level error event.
           const result: Record<string, unknown> = { status, output: raw.output }
           if (errBlock) result.error = errBlock
-          return [{ type: 'tool_result', callId, result }]
+          return [{ type: 'tool_result', callId, result, ...(status === 'error' ? { isError: true } : {}) }]
         }
 
         case 'result': {
@@ -893,7 +893,10 @@ export function pickPrimaryModel(
  * Glob gemini-cli session files in ~/.gemini/tmp/ and sum reasoning tokens
  * (thoughts) across all gemini messages matching the sessionId.
  *
- * Synchronous on purpose: invoked from the stream-json parser callback, which
+ * NOTE: This function is synchronous and relies on reading files directly from
+ * the filesystem (`~/.gemini/tmp/`). This makes it inherently coupled to the
+ * Gemini CLI's internal storage mechanism and is potentially fragile if that
+ * mechanism changes. It is called from the stream-json parser callback, which
  * runs on the same call stack as the close-handler in `start()`. Async file
  * I/O fire-and-forgets the Promise and races `waitForChildClose` — when the
  * close-handler runs first, it sees `terminalQueued=false` and emits a
@@ -971,9 +974,8 @@ export function buildSessionUsage(
     inputTokens: toTokenCount(stats?.input ?? stats?.input_tokens),
     outputTokens: toTokenCount(stats?.output_tokens),
     cachedTokens: toTokenCount(stats?.cached),
-    // gemini caches server-implicit (no caller-side cache write); these fields
-    // exist for shape parity with claude.ts and are always zero. Cross-adapter
-    // consumers can rely on the keys being present.
+    // Gemini caches server-implicit (no caller-side cache write); these fields
+    // exist for shape parity with claude.ts and are always zero.
     cacheCreationInputTokens: 0,
     ephemeral5mInputTokens: 0,
     ephemeral1hInputTokens: 0,
@@ -983,6 +985,9 @@ export function buildSessionUsage(
   if (typeof stats?.duration_ms === 'number' && Number.isFinite(stats.duration_ms)) {
     usage.durationMs = stats.duration_ms
   }
+  // `numTurns` in Gemini is mapped from `stats.tool_calls`, which counts tool
+  // invocations, not agent turns. Consumers comparing across adapters should
+  // treat gemini's `numTurns` as a tool-rounds proxy, not a strict turn count.
   if (typeof stats?.tool_calls === 'number' && Number.isFinite(stats.tool_calls)) {
     usage.numTurns = stats.tool_calls
   }

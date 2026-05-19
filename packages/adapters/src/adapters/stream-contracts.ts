@@ -1,0 +1,135 @@
+import type { AdapterStreamContract } from '../adapter.js'
+import type { AdapterName } from './index.js'
+
+export const ADAPTER_STREAM_CONTRACTS: Record<AdapterName, AdapterStreamContract> = {
+  'claude-code': {
+    version: 1,
+    transport: 'sdk',
+    eventFidelity: {
+      message: 'native',
+      thought: 'unsupported',
+      toolCall: 'native',
+      toolResult: 'native',
+      usage: 'native',
+      terminal: 'native',
+    },
+    usage: {
+      scope: 'session',
+      source: 'SDK result.usage/modelUsage',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'No dedicated reasoning/thought stream is exposed by the Claude Code SDK translation path.',
+      'Prompt/autoload overhead depends on SDK agent shape and provider-side runtime.',
+    ],
+  },
+  codex: {
+    version: 1,
+    transport: 'sdk',
+    eventFidelity: {
+      message: 'native',
+      thought: 'native',
+      toolCall: 'synthetic',
+      toolResult: 'synthetic',
+      usage: 'native',
+      terminal: 'synthetic',
+    },
+    usage: {
+      scope: 'session',
+      source: 'SDK turn.completed usage aggregated by cnk',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'Some tool_call/tool_result pairs are synthesized from completed Codex items instead of streaming lifecycle events.',
+      'Cost is not exposed by the Codex SDK.',
+    ],
+  },
+  gemini: {
+    version: 1,
+    transport: 'cli-jsonl',
+    eventFidelity: {
+      message: 'native',
+      thought: 'estimated',
+      toolCall: 'native',
+      toolResult: 'native',
+      usage: 'native',
+      terminal: 'native',
+    },
+    usage: {
+      scope: 'session',
+      source: 'Gemini CLI result.stats plus harvested ~/.gemini/tmp reasoning tokens',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'Parser is coupled to Gemini CLI stream-json lowercase type strings and snake_case keys.',
+      'Reasoning tokens are harvested from Gemini session files after the run, not streamed as first-class events.',
+      'CLI startup and provider autoload overhead can exceed direct in-process SDK adapters.',
+    ],
+  },
+  opencode: {
+    version: 1,
+    transport: 'sdk',
+    eventFidelity: {
+      message: 'native',
+      thought: 'native',
+      toolCall: 'native',
+      toolResult: 'native',
+      usage: 'native',
+      terminal: 'native',
+    },
+    usage: {
+      scope: 'session',
+      source: 'OpenCode SDK session/message usage aggregated by cnk',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'message.updated is intentionally dropped; text currently comes from message.part.updated events.',
+      'A local opencode server is started per run and must close on every terminal path.',
+    ],
+  },
+  antigravity: {
+    version: 1,
+    transport: 'library',
+    eventFidelity: {
+      message: 'native',
+      thought: 'synthetic',
+      toolCall: 'native',
+      toolResult: 'native',
+      usage: 'estimated',
+      terminal: 'synthetic',
+    },
+    usage: {
+      scope: 'session',
+      source: 'cnk estimate from observed turns and model ratios',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'Usage is estimated; the public antigravity wrapper does not expose provider token metadata.',
+      'Terminal done is inferred from task_complete/max-turn outcomes.',
+    ],
+  },
+  mock: {
+    version: 1,
+    transport: 'synthetic',
+    eventFidelity: {
+      message: 'synthetic',
+      thought: 'synthetic',
+      toolCall: 'synthetic',
+      toolResult: 'synthetic',
+      usage: 'synthetic',
+      terminal: 'synthetic',
+    },
+    usage: {
+      scope: 'session',
+      source: 'fixed test fixture',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'Synthetic test adapter; does not represent provider runtime behavior.',
+    ],
+  },
+}
+
+export function streamContractFor(adapter: AdapterName): AdapterStreamContract {
+  return ADAPTER_STREAM_CONTRACTS[adapter]
+}
