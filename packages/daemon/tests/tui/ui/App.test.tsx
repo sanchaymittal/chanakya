@@ -394,7 +394,7 @@ describe('App composition (opentui)', () => {
     expect(captureCharFrame()).toContain('█')
   })
 
-  it('Enter on history panel opens detail view and hides the footer stack', async () => {
+  it('Enter on history panel opens the scrollable history view and hides selector chrome', async () => {
     __mockRows = [{
       subagentId: '00000000-0000-4000-8000-0000000000a1',
       pid: 1,
@@ -441,7 +441,8 @@ describe('App composition (opentui)', () => {
     const frame = captureCharFrame()
     expect(frame).toContain('history session')
     expect(frame).not.toContain('HISTORY')
-    expect(frame).not.toContain('Hints:')
+    expect(frame).not.toContain('Reasoning…')
+    expect(frame).toContain('Hints: ↑/↓ scroll')
   })
 
   it('Esc from Composer with no rows → noop (still composer, cursor remains)', async () => {

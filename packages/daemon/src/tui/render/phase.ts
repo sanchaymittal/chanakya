@@ -54,6 +54,28 @@ export function tailEvents(subagentId: string, maxBytes = DEFAULT_TAIL_BYTES): A
   return out
 }
 
+export function readAllEvents(subagentId: string): AgentEvent[] {
+  let raw: string
+  try {
+    raw = readFileSync(jsonlPath(subagentId), 'utf8')
+  } catch {
+    return []
+  }
+  const out: AgentEvent[] = []
+  for (const line of raw.split('\n')) {
+    if (line.length === 0) continue
+    try {
+      const parsed = JSON.parse(line) as { event?: AgentEvent }
+      if (parsed.event && typeof parsed.event === 'object' && 'type' in parsed.event) {
+        out.push(parsed.event)
+      }
+    } catch {
+      // Malformed JSONL line — skip silently.
+    }
+  }
+  return out
+}
+
 export function lastEventTs(subagentId: string, maxBytes = DEFAULT_TAIL_BYTES): string | null {
   const raws = readTailLines(subagentId, maxBytes)
   for (let i = raws.length - 1; i >= 0; i--) {

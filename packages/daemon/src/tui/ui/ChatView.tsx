@@ -24,6 +24,7 @@ export interface ChatViewProps {
   statusline?: React.ReactNode
   switcher?: React.ReactNode
   viewingHistory?: boolean
+  historyScrollOffset?: number
   /** @internal test-only: inject a pre-built emitter instead of creating one */
   _emitter?: ScrollbackEmitter
   /** Focus state — consumed in T14 to render DetailModal and HintLine */
@@ -195,6 +196,7 @@ export function ChatView({
   statusline,
   switcher,
   viewingHistory = false,
+  historyScrollOffset = 0,
   focus = 'composer',
   panelFocus = 'active',
   switcherFocus = null,
@@ -259,7 +261,10 @@ export function ChatView({
   const inlineEvents = events.filter((e) => classifyEvent(e) === 'tail')
   const historyPreview = transcriptFromEvents(subagentId ?? '', events)
   const maxPreviewRows = Math.max(4, Math.min(18, height - 12))
-  const previewRows = historyPreview.rows.slice(-maxPreviewRows)
+  const maxHistoryOffset = Math.max(0, historyPreview.rows.length - maxPreviewRows)
+  const previewOffset = Math.min(Math.max(0, historyScrollOffset), maxHistoryOffset)
+  const previewRows = historyPreview.rows.slice(previewOffset, previewOffset + maxPreviewRows)
+  const previewEnd = previewOffset + previewRows.length
 
   return (
     <box flexDirection="column">
@@ -269,7 +274,11 @@ export function ChatView({
         </box>
       ) : viewingHistory ? (
         <box flexDirection="column">
-          <text fg={theme.accent}>{`history session ${subagentId ?? ''}`}</text>
+          <text fg={theme.accent}>
+            {historyPreview.rows.length === 0
+              ? `history session ${subagentId ?? ''}`
+              : `history session ${subagentId ?? ''} · rows ${previewOffset + 1}-${previewEnd} of ${historyPreview.rows.length}`}
+          </text>
           {historyPreview.rows.length === 0 ? (
             <text fg={theme.dim}>no history events found</text>
           ) : previewRows.map((row, index) => renderHistoryPreviewRow(row, index))}

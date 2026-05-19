@@ -20,7 +20,9 @@ export function HintLine({ focus, panelFocus, viewingHistory = false, switcherFo
       : focus === 'switcher'
         ? 'Hints: Enter select · ↑/↓ move · m model · Esc chat'
     : panelFocus === 'history'
-      ? `Hints: Enter view · ↑/↓ select · a active · Tab active · Esc ${viewingHistory ? 'return' : 'chat'}`
+      ? viewingHistory
+        ? 'Hints: ↑/↓ scroll · g/G ends · a active · Tab active · Esc return'
+        : 'Hints: Enter view · ↑/↓ select · a active · Tab active · Esc chat'
       : 'Hints: Enter view · ↑/↓ select · h history · Tab history · x stop · ctrl+x ctrl+k stop all · Esc chat'
   return (
     <box flexDirection="column">

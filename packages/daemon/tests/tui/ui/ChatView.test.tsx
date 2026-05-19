@@ -282,6 +282,34 @@ describe('ChatView', () => {
       expect(frame).not.toContain('[meta]')
       expect(frame).not.toContain('long investigation prompt')
     })
+
+    it('scrolls through the full loaded history stream', async () => {
+      const events = Array.from({ length: 24 }, (_, index) => ({
+        type: 'message',
+        text: `message ${index + 1}`,
+      })) as AgentEvent[]
+      const { captureCharFrame, renderOnce } = await testRender(
+        <ChatView
+          events={events}
+          subagentId="hist-3"
+          active={[]}
+          history={[]}
+          selectedActiveId={null}
+          selectedHistoryId="hist-3"
+          focus="panel"
+          panelFocus="history"
+          viewingHistory={true}
+          historyScrollOffset={6}
+        />,
+        { width: 120, height: 24 },
+      )
+      await renderOnce()
+      const frame = captureCharFrame()
+      expect(frame).toContain('rows 7-18 of 24')
+      expect(frame).toContain('message 7')
+      expect(frame).toContain('message 18')
+      expect(frame).not.toContain('message 6')
+    })
   })
 
   it('renders LiveTail + ActiveHistoryPanel when focus=panel', async () => {

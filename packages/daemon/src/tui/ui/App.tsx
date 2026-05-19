@@ -172,7 +172,12 @@ export function App({ daemon }: AppProps): React.ReactNode {
     ?? (panelFocus === 'history' ? selectedHistoryRow : selectedActiveRow)
     ?? selectedActiveRow
   const selectedActivePanelRow = selectedActiveRow
-  const tail = useTail(displaySubagentId)
+  const tailReadMode = viewingHistory && effectiveViewedHistoryId !== null ? 'full' : 'tail'
+  const tail = useTail(displaySubagentId, tailReadMode)
+  const historyPageRows = Math.max(4, Math.min(18, height - 12))
+  const historyScrollMax = Math.max(0, tail.length - historyPageRows)
+  const [historyScrollOffset, setHistoryScrollOffset] = useState(0)
+  useEffect(() => { setHistoryScrollOffset(0) }, [effectiveViewedHistoryId])
 
   // Local user-prompt events — injected on Composer submit so the user's
   // message appears in LiveTail immediately before the daemon JSONL responds.
@@ -422,6 +427,16 @@ export function App({ daemon }: AppProps): React.ReactNode {
     if (uiState.focusMode === 'history-view') {
       if (key.sequence === 'a' || key.name === 'left') { switchPanel('active'); return }
       if (key.name === 'tab') { switchPanel('active'); return }
+      if (key.name === 'up' || key.sequence === 'k') {
+        setHistoryScrollOffset((offset) => Math.max(0, offset - 1))
+        return
+      }
+      if (key.name === 'down' || key.sequence === 'j') {
+        setHistoryScrollOffset((offset) => Math.min(historyScrollMax, offset + 1))
+        return
+      }
+      if (key.sequence === 'g') { setHistoryScrollOffset(0); return }
+      if (key.sequence === 'G') { setHistoryScrollOffset(historyScrollMax); return }
       return
     }
 
@@ -613,13 +628,13 @@ export function App({ daemon }: AppProps): React.ReactNode {
   ) : null
 
   return (
-    <box flexDirection="column" justifyContent="flex-end" width={width} height={height}>
+    <box flexDirection="column" justifyContent={viewingHistory ? 'flex-start' : 'flex-end'} width={width} height={height}>
       <BannerHeader
         version={pkg.version}
         adapters={[...ADAPTER_NAMES]}
         cwd={process.cwd()}
       />
-      {selectedActivePanelRow && (
+      {selectedActivePanelRow && !viewingHistory && (
         selectedActivePanelRow.phase === 'init'
         || selectedActivePanelRow.phase === 'tool'
         || selectedActivePanelRow.phase === 'thinking'
@@ -652,6 +667,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
         panelFocus={panelFocus}
         switcherFocus={switcherFocus}
         showBottomPanel={uiState.focusMode !== 'adapter-switcher' && uiState.focusMode !== 'model-switcher' && !viewingHistory}
+        historyScrollOffset={historyScrollOffset}
       />
     ) : (
       <CockpitView rows={rows} selectedIdx={cockpitSelectedIdx} events={[...userPrompts, ...tail]} />
