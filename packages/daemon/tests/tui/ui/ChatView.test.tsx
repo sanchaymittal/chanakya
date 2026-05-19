@@ -19,7 +19,7 @@ describe('ChatView', () => {
       { width: 120, height: 10 },
     )
     await renderOnce()
-    expect(captureCharFrame()).toContain('no subagents active')
+    expect(captureCharFrame()).toContain('No active session')
   })
 
   it('renders live stream summaries when subagent selected', async () => {
@@ -64,13 +64,96 @@ describe('ChatView', () => {
     )
     await renderOnce()
     const frame = captureCharFrame()
-    expect(frame).toContain('waiting for adapter init')
-    expect(frame).toContain('ls')
-    expect(frame).toContain('"path": "/tmp"')
+    expect(frame).toContain('path: /tmp')
     expect(frame).toContain('committed message')
     expect(frame).toContain('result')
     expect(frame).toContain('in=10')
     expect(frame).toContain('reasoning=1')
+  })
+
+  it('opens the active stream at the latest event by default', async () => {
+    const events = Array.from({ length: 20 }, (_, index) => ({
+      type: 'message',
+      text: `message ${index + 1}`,
+    })) as AgentEvent[]
+    const { captureCharFrame, renderOnce } = await testRender(
+      <ChatView
+        events={events}
+        subagentId="uuid-2"
+        active={[]}
+        history={[]}
+        selectedActiveId={null}
+        selectedHistoryId={null}
+        focus="panel"
+        panelFocus="active"
+      />,
+      { width: 120, height: 8 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('message 20')
+    expect(frame).not.toContain('message 1')
+  })
+
+  it('opens completed session history at the latest event by default', async () => {
+    const events = Array.from({ length: 20 }, (_, index) => ({
+      type: 'message',
+      text: `history message ${index + 1}`,
+    })) as AgentEvent[]
+    const { captureCharFrame, renderOnce } = await testRender(
+      <ChatView
+        events={events}
+        subagentId="hist-2"
+        active={[]}
+        history={[{
+          subagentId: 'hist-2',
+          adapter: 'gemini',
+          phase: 'done',
+          startedAt: Date.now() - 120_000,
+          lastEventTs: new Date(Date.now() - 60_000).toISOString(),
+          wallSec: 60,
+        }]}
+        selectedActiveId={null}
+        selectedHistoryId="hist-2"
+        focus="panel"
+        panelFocus="history"
+        viewingHistory={true}
+      />,
+      { width: 120, height: 8 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('history message 20')
+    expect(frame).not.toContain('history message 18')
+  })
+
+  it('renders tool calls and results with real tool details', async () => {
+    const events = [
+      { type: 'tool_call', name: 'run_bash', args: { command: 'ls -la src/adapters', cwd: '/repo' }, callId: 'call_1' },
+      { type: 'tool_result', callId: 'call_1', result: { stdout: 'src/\npackage.json\nREADME.md\n', exitCode: 0 } },
+    ] as const as unknown as AgentEvent[]
+    const { captureCharFrame, renderOnce } = await testRender(
+      <ChatView
+        events={events}
+        subagentId="uuid-3"
+        active={[]}
+        history={[]}
+        selectedActiveId={null}
+        selectedHistoryId={null}
+        focus="panel"
+        panelFocus="active"
+      />,
+      { width: 120, height: 40 },
+    )
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('$ ls -la src/adapters')
+    expect(frame).toContain('cwd: /repo')
+    expect(frame).toContain('id: call_1')
+    expect(frame).toContain('tool result · run_bash · exit 0')
+    expect(frame).toContain('src/')
+    expect(frame).toContain('package.json')
+    expect(frame).toContain('README.md')
   })
 
   it('commit cursor is monotonic across re-renders with same subagentId (no duplicates)', async () => {
@@ -289,6 +372,39 @@ describe('ChatView', () => {
       expect(frame).not.toContain('long investigation prompt')
     })
 
+    it('renders history tool calls and results with real tool details', async () => {
+      const events = [
+        { type: 'tool_call', name: 'read_file', args: { path: 'packages/adapters/src/adapter.ts' }, callId: 'call_2' },
+        { type: 'tool_result', callId: 'call_2', result: { stdout: 'export type AgentEvent = ...', exitCode: 0 } },
+      ] as AgentEvent[]
+      const { captureCharFrame, renderOnce } = await testRender(
+        <ChatView
+          events={events}
+          subagentId="hist-3"
+          active={[]}
+          history={[{
+            subagentId: 'hist-3',
+            adapter: 'gemini',
+            phase: 'done',
+            startedAt: Date.now() - 120_000,
+            lastEventTs: new Date(Date.now() - 60_000).toISOString(),
+            wallSec: 60,
+          }]}
+          selectedActiveId={null}
+          selectedHistoryId="hist-3"
+          focus="panel"
+          panelFocus="history"
+          viewingHistory={true}
+        />,
+        { width: 120, height: 24 },
+      )
+      await renderOnce()
+      const frame = captureCharFrame()
+    expect(frame).toContain('tool result')
+    expect(frame).toContain('exit 0')
+    expect(frame).toContain('id: call_2')
+    })
+
     it('shows a waiting state when an active stream has no events yet', async () => {
       const { captureCharFrame, renderOnce } = await testRender(
         <ChatView
@@ -340,7 +456,7 @@ describe('ChatView', () => {
 
       const after = captureCharFrame()
       expect(after).toContain('statusline footer')
-      expect(after).toContain('active message 25')
+      expect(after).toContain('active message 28')
       expect(after).not.toContain('active message 30')
     })
 
@@ -368,7 +484,7 @@ describe('ChatView', () => {
       await renderOnce()
       const before = captureCharFrame()
       expect(before).toContain('history session hist-3')
-      expect(before).toContain('message 1')
+      expect(before).toContain('message 24')
       expect(before).toContain('statusline footer')
 
       await act(async () => {
@@ -378,8 +494,8 @@ describe('ChatView', () => {
       await renderOnce()
       const after = captureCharFrame()
       expect(after).toContain('history session hist-3')
-      expect(after).not.toContain('message 1')
-      expect(after).toContain('message 2')
+      expect(after).not.toContain('message 18')
+      expect(after).toContain('message 24')
       expect(after).toContain('statusline footer')
     })
   })

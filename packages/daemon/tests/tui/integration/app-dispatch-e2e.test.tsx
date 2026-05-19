@@ -211,7 +211,7 @@ describe('App e2e via opentui test renderer', () => {
 
     // Now the same id is marked in the history selector.
     const frame2 = captureCharFrame()
-    expect(frame2).toContain('no subagents active')
+    expect(frame2).toContain('No active session')
   })
 
   it('full focus flow: Composer → Active → History → History preview → Esc History → Esc Composer', { timeout: 15000 }, async () => {

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { normalizeToolCall, summarizeToolCallForTranscript, summarizeToolResultForTranscript, type ToolCallSummary } from './tui/render/event-model.js'
 
 export type TranscriptRowKind =
   | 'metadata'
@@ -54,7 +55,11 @@ function formatCost(cost: number | undefined): string {
   return cost === undefined ? 'unknown' : `$${cost.toFixed(4)}`
 }
 
-export function rowFromEvent(ts: string | null, event: Record<string, unknown>): TranscriptRow {
+function rowFromEventWithContext(
+  ts: string | null,
+  event: Record<string, unknown>,
+  call: ToolCallSummary | null = null,
+): TranscriptRow {
   const type = eventType(event)
   switch (type) {
     case 'subagent_started': {
@@ -77,14 +82,10 @@ export function rowFromEvent(ts: string | null, event: Record<string, unknown>):
     case 'thought':
       return { ts, kind: 'thought', eventType: type, text: textField(event, 'text'), data: event }
     case 'tool_call': {
-      const name = textField(event, 'name') || 'tool'
-      const callId = textField(event, 'callId')
-      return { ts, kind: 'tool', eventType: type, text: `${name}${callId ? ` (${callId})` : ''}`, data: event }
+      return { ts, kind: 'tool', eventType: type, text: summarizeToolCallForTranscript(event), data: event }
     }
     case 'tool_result': {
-      const callId = textField(event, 'callId')
-      const isError = event.isError === true ? ' error' : ''
-      return { ts, kind: 'tool', eventType: type, text: `result${callId ? ` (${callId})` : ''}${isError}`, data: event }
+      return { ts, kind: 'tool', eventType: type, text: summarizeToolResultForTranscript(event, call), data: event }
     }
     case 'usage': {
       const parts = [
@@ -110,17 +111,32 @@ export function rowFromEvent(ts: string | null, event: Record<string, unknown>):
   }
 }
 
+export function rowFromEvent(ts: string | null, event: Record<string, unknown>): TranscriptRow {
+  return rowFromEventWithContext(ts, event)
+}
+
 export function readTranscript(subagentId: string): Transcript {
   const path = subagentPath(subagentId)
   if (!existsSync(path)) {
     throw new Error(`subagent JSONL not found: ${path}`)
   }
   const rows: TranscriptRow[] = []
+  const callIndex = new Map<string, ToolCallSummary>()
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (!line.trim()) continue
     try {
       const parsed = JSON.parse(line) as { ts?: unknown; event?: unknown }
-      rows.push(rowFromEvent(typeof parsed.ts === 'string' ? parsed.ts : null, eventRecord(parsed.event)))
+      const event = eventRecord(parsed.event)
+      if (event.type === 'tool_call') {
+        const call = normalizeToolCall(event)
+        if (call.callId) callIndex.set(call.callId, call)
+        rows.push(rowFromEventWithContext(typeof parsed.ts === 'string' ? parsed.ts : null, event, call))
+      } else if (event.type === 'tool_result') {
+        const call = typeof event.callId === 'string' ? callIndex.get(event.callId) ?? null : null
+        rows.push(rowFromEventWithContext(typeof parsed.ts === 'string' ? parsed.ts : null, event, call))
+      } else {
+        rows.push(rowFromEventWithContext(typeof parsed.ts === 'string' ? parsed.ts : null, event))
+      }
     } catch {
       rows.push({ ts: null, kind: 'unknown', eventType: 'malformed', text: line })
     }
@@ -129,9 +145,22 @@ export function readTranscript(subagentId: string): Transcript {
 }
 
 export function transcriptFromEvents(subagentId: string, events: readonly unknown[]): Transcript {
+  const callIndex = new Map<string, ToolCallSummary>()
   return {
     subagentId,
-    rows: events.map((event) => rowFromEvent(null, eventRecord(event))),
+    rows: events.map((event) => {
+      const rec = eventRecord(event)
+      if (rec.type === 'tool_call') {
+        const call = normalizeToolCall(rec)
+        if (call.callId) callIndex.set(call.callId, call)
+        return rowFromEventWithContext(null, rec, call)
+      }
+      if (rec.type === 'tool_result') {
+        const call = typeof rec.callId === 'string' ? callIndex.get(rec.callId) ?? null : null
+        return rowFromEventWithContext(null, rec, call)
+      }
+      return rowFromEventWithContext(null, rec)
+    }),
   }
 }
 

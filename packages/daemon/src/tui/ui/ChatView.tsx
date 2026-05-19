@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useKeyboard, useTerminalDimensions } from '@opentui/react'
 import type { ScrollBoxRenderable } from '@opentui/core'
 import { LiveTail, MAX_TAIL_ROWS } from './LiveTail.js'
@@ -261,27 +261,37 @@ export function ChatView({
 
   const activeStreamHeight = Math.max(4, height - (showBottomPanel ? 14 : 8))
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (viewingHistory) return
     setActiveAutoFollow(true)
     setActiveNewEvents(0)
     prevActiveEventCount.current = events.length
-    activeScrollRef.current?.scrollTo({ x: 0, y: 0 })
+    const ref = activeScrollRef.current
+    if (!ref) return
+    ref.scrollTo({ x: 0, y: ref.scrollHeight })
   }, [subagentId, viewingHistory])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (viewingHistory || subagentId === null) return
     const ref = activeScrollRef.current
     if (!ref) return
     if (activeAutoFollow) {
-      ref.scrollTo({ x: 0, y: ref.scrollHeight })
       setActiveNewEvents(0)
+      ref.scrollTo({ x: 0, y: ref.scrollHeight })
+      prevActiveEventCount.current = events.length
     } else {
       const delta = Math.max(0, events.length - prevActiveEventCount.current)
       if (delta > 0) setActiveNewEvents((n) => n + delta)
     }
     prevActiveEventCount.current = events.length
-  }, [events.length, activeAutoFollow, subagentId, viewingHistory])
+  }, [events.length, activeAutoFollow, subagentId, viewingHistory, activeStreamHeight])
+
+  useLayoutEffect(() => {
+    if (!viewingHistory || subagentId === null) return
+    const ref = historyScrollRef.current
+    if (!ref) return
+    ref.scrollTo({ x: 0, y: ref.scrollHeight })
+  }, [subagentId, viewingHistory, events.length, height, width])
 
   const syncActiveFollowState = (): void => {
     const ref = activeScrollRef.current
@@ -394,8 +404,8 @@ export function ChatView({
             key={subagentId ?? 'history'}
             ref={historyScrollRef as React.Ref<ScrollBoxRenderable>}
             focused={true}
-            stickyScroll={false}
-            stickyStart="top"
+            stickyScroll={true}
+            stickyStart="bottom"
             viewportCulling={true}
             scrollY={true}
             backgroundColor="#000000"
@@ -411,7 +421,7 @@ export function ChatView({
         </>
       ) : subagentId === null ? (
         <box flexDirection="column">
-          <text>no subagents active — dispatch one to view its tail</text>
+          <text fg={HISTORY_DIM}>No active session. Start or dispatch an agent to see live output here.</text>
         </box>
       ) : liveEvents.length === 0 ? (
         <box flexDirection="column" justifyContent="center" alignItems="center" height={activeStreamHeight}>
@@ -434,7 +444,7 @@ export function ChatView({
             <LiveTail events={liveEvents} subagentId={subagentId} />
           </scrollbox>
           {!activeAutoFollow && activeNewEvents > 0 ? (
-            <text fg={HISTORY_DIM}>{`new events · ${activeNewEvents}`}</text>
+            <text fg={HISTORY_DIM}>{`new events below · ${activeNewEvents}`}</text>
           ) : null}
         </box>
       )}
@@ -445,6 +455,7 @@ export function ChatView({
           ))}
         </box>
       ) : null}
+      <box flexGrow={1} />
       {composer}
       {statusline}
       {showBottomPanel && !compactLayout && !viewingHistory ? (
