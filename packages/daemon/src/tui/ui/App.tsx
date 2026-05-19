@@ -636,27 +636,29 @@ export function App({ daemon }: AppProps): React.ReactNode {
           <TaskList phase={selectedActivePanelRow.phase} />
         </box>
       ) : null}
-      {mode === 'chat' ? (
-        <ChatView
-          events={[...userPrompts, ...tail]}
-          subagentId={displaySubagentId}
-          active={rows}
-          history={history}
-          selectedActiveId={effectiveSelectedActiveId}
-          selectedHistoryId={effectiveSelectedHistoryId}
-          log={log}
-          composer={composerNode}
-          statusline={statuslineNode}
-        switcher={switcherNode}
-        viewingHistory={viewingHistory && effectiveViewedHistoryId !== null}
-        focus={chatFocus}
-        panelFocus={panelFocus}
-        switcherFocus={switcherFocus}
-        showBottomPanel={uiState.focusMode !== 'adapter-switcher' && uiState.focusMode !== 'model-switcher' && !viewingHistory}
-      />
-    ) : (
-      <CockpitView rows={rows} selectedIdx={cockpitSelectedIdx} events={[...userPrompts, ...tail]} />
-      )}
+      <box flexDirection="column" flexGrow={1}>
+        {mode === 'chat' ? (
+          <ChatView
+            events={[...userPrompts, ...tail]}
+            subagentId={displaySubagentId}
+            active={rows}
+            history={history}
+            selectedActiveId={effectiveSelectedActiveId}
+            selectedHistoryId={effectiveSelectedHistoryId}
+            log={log}
+            composer={composerNode}
+            statusline={statuslineNode}
+            switcher={switcherNode}
+            viewingHistory={viewingHistory && effectiveViewedHistoryId !== null}
+            focus={chatFocus}
+            panelFocus={panelFocus}
+            switcherFocus={switcherFocus}
+            showBottomPanel={uiState.focusMode !== 'adapter-switcher' && uiState.focusMode !== 'model-switcher' && !viewingHistory}
+          />
+        ) : (
+          <CockpitView rows={rows} selectedIdx={cockpitSelectedIdx} events={[...userPrompts, ...tail]} />
+        )}
+      </box>
       {mode === 'cockpit' && log.length > 0 ? (
         <box flexDirection="column">
           {log.slice(-3).map((l, i) => (
