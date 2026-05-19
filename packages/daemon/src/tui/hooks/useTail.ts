@@ -1,27 +1,30 @@
 import { useEffect, useState } from 'react'
 import { watch } from 'node:fs'
-import { tailEvents } from '../render/phase.js'
+import { readAllEvents, tailEvents } from '../render/phase.js'
 import { jsonlPath } from '../render/paths.js'
 import type { AgentEvent } from '../render/types.js'
 
-export function loadTailEvents(subagentId: string): AgentEvent[] {
-  return tailEvents(subagentId)
+export type TailReadMode = 'tail' | 'full'
+
+export function loadTailEvents(subagentId: string, mode: TailReadMode = 'tail'): AgentEvent[] {
+  return mode === 'full' ? readAllEvents(subagentId) : tailEvents(subagentId)
 }
 
-export function useTail(subagentId: string | null): AgentEvent[] {
-  const [state, setState] = useState<{ subagentId: string | null; events: AgentEvent[] }>(() => ({
+export function useTail(subagentId: string | null, mode: TailReadMode = 'tail'): AgentEvent[] {
+  const [state, setState] = useState<{ subagentId: string | null; mode: TailReadMode; events: AgentEvent[] }>(() => ({
     subagentId,
-    events: subagentId ? loadTailEvents(subagentId) : [],
+    mode,
+    events: subagentId ? loadTailEvents(subagentId, mode) : [],
   }))
-  const events = state.subagentId === subagentId
+  const events = state.subagentId === subagentId && state.mode === mode
     ? state.events
-    : subagentId ? loadTailEvents(subagentId) : []
+    : subagentId ? loadTailEvents(subagentId, mode) : []
   useEffect(() => {
     if (!subagentId) {
-      setState({ subagentId: null, events: [] })
+      setState({ subagentId: null, mode, events: [] })
       return
     }
-    const refresh = (): void => setState({ subagentId, events: loadTailEvents(subagentId) })
+    const refresh = (): void => setState({ subagentId, mode, events: loadTailEvents(subagentId, mode) })
     // Install watcher BEFORE refresh to close the race window where the daemon
     // could append between read and watch attach. Same anti-pattern as PR #405.
     // If file doesn't exist yet (subagent just dispatched), retry once after 200ms.
@@ -42,6 +45,6 @@ export function useTail(subagentId: string | null): AgentEvent[] {
       if (retryTimer) clearTimeout(retryTimer)
       try { watcher?.close() } catch { /* ignore */ }
     }
-  }, [subagentId])
+  }, [subagentId, mode])
   return events
 }

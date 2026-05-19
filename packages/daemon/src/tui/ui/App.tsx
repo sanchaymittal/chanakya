@@ -172,7 +172,8 @@ export function App({ daemon }: AppProps): React.ReactNode {
     ?? (panelFocus === 'history' ? selectedHistoryRow : selectedActiveRow)
     ?? selectedActiveRow
   const selectedActivePanelRow = selectedActiveRow
-  const tail = useTail(displaySubagentId)
+  const tailReadMode = viewingHistory && effectiveViewedHistoryId !== null ? 'full' : 'tail'
+  const tail = useTail(displaySubagentId, tailReadMode)
 
   // Local user-prompt events — injected on Composer submit so the user's
   // message appears in LiveTail immediately before the daemon JSONL responds.
@@ -613,13 +614,13 @@ export function App({ daemon }: AppProps): React.ReactNode {
   ) : null
 
   return (
-    <box flexDirection="column" justifyContent="flex-end" width={width} height={height}>
+    <box flexDirection="column" justifyContent={viewingHistory ? 'flex-start' : 'flex-end'} width={width} height={height}>
       <BannerHeader
         version={pkg.version}
         adapters={[...ADAPTER_NAMES]}
         cwd={process.cwd()}
       />
-      {selectedActivePanelRow && (
+      {selectedActivePanelRow && !viewingHistory && (
         selectedActivePanelRow.phase === 'init'
         || selectedActivePanelRow.phase === 'tool'
         || selectedActivePanelRow.phase === 'thinking'

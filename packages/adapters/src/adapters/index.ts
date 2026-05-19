@@ -5,6 +5,7 @@ import { CodexAgentAdapter, type CodexAdapterOptions } from './codex.js'
 import { GeminiAgentAdapter } from './gemini.js'
 import { MockAdapter, type MockAdapterOptions } from './mock.js'
 import { OpencodeAgentAdapter, type OpencodeAdapterOptions } from './opencode.js'
+export { ADAPTER_STREAM_CONTRACTS, streamContractFor } from './stream-contracts.js'
 
 export type AdapterName = 'antigravity' | 'claude-code' | 'codex' | 'gemini' | 'mock' | 'opencode'
 

@@ -238,6 +238,9 @@ describe('App e2e via opentui test renderer', () => {
       wallSec: 60,
       intent: 'history item',
     }] as never
+    __mockEvents = [
+      { type: 'message', text: 'history preview body' },
+    ] as never
     __mockActiveAgent = 'claude-code'
 
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
@@ -274,9 +277,7 @@ describe('App e2e via opentui test renderer', () => {
     })
     await renderOnce()
     const f2 = captureCharFrame()
-    expect(f2).toContain('[viewing history]')
-    expect(f2).toContain('history session')
-    expect(f2).toContain('Esc return')
+    expect(f2).toContain('history preview body')
 
     // 5. Esc → back to History selector
     await act(async () => {

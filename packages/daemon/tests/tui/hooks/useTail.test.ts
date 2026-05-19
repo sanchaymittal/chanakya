@@ -31,4 +31,19 @@ describe('loadTailEvents', () => {
     expect(evs[0].type).toBe('subagent_started')
     expect(evs[1].type).toBe('thought')
   })
+
+  it('can read the full stream for history replay', () => {
+    const file = path.join(dir, 'subagents', `${id}.jsonl`)
+    writeFileSync(file, '')
+    appendFileSync(file, `{"id":1,"ts":"2026-05-10T00:00:00Z","event":{"type":"message","text":"first"}}\n`)
+    for (let i = 0; i < 200; i++) {
+      appendFileSync(file, `{"id":${i + 2},"ts":"2026-05-10T00:00:01Z","event":{"type":"thought","text":"${'x'.repeat(120)}"}}\n`)
+    }
+    appendFileSync(file, `{"id":203,"ts":"2026-05-10T00:00:02Z","event":{"type":"done","summary":"last"}}\n`)
+
+    const evs = loadTailEvents(id, 'full')
+    expect(evs[0]).toEqual({ type: 'message', text: 'first' })
+    expect(evs[evs.length - 1]).toEqual({ type: 'done', summary: 'last' })
+    expect(evs).toHaveLength(202)
+  })
 })

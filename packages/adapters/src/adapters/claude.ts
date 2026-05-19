@@ -140,6 +140,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
     yield { type: 'agent_init_started' }
 
     let q: AsyncIterable<unknown>
+    const translator = makeClaudeTranslator()
     try {
       const sdk = await import('@anthropic-ai/claude-agent-sdk')
       q = sdk.query({
@@ -160,7 +161,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
 
     try {
       for await (const msg of q) {
-        const evts = translateSDKMessage(msg)
+        const evts = translator.translate(msg)
         // fix-list claude.ts:146 (CRIT, seen 4×): the abort path must not
         // discard a `result` SDKMessage already pulled from the queue. Yield
         // any usage events first so session-level cost telemetry survives
@@ -197,7 +198,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
         }
         return
       }
-      yield { type: 'done', summary: '' }
+      yield { type: 'done', summary: translator.getState().lastAssistantText }
     } catch (err: unknown) {
       // L175 fix: if the SDK throws because of abort (AbortError or similar),
       // pre-check ac.signal.aborted and surface cancelled-error directly.
@@ -224,109 +225,124 @@ export class ClaudeAgentAdapter implements AgentAdapter {
 }
 
 /**
- * Translate one SDKMessage into zero or more cnk AgentEvents.
- * Exported for unit tests.
- *
- * Usage shape: per-message `assistant` SDKMessage usage is unreliable —
- * Anthropic's streaming chunks each carry a partial output_tokens count and
- * the SDK does not aggregate them onto the final `assistant` emit. The
- * authoritative session totals land on the `result` SDKMessage (`result.usage`
- * + `result.modelUsage`). We emit ONE session-level usage event from `result`
- * and skip per-msg usage entirely.
+ * Internal translator state. Carried across translate() calls within one
+ * session so assistant text accumulator are visible to the
+ * terminal `result` event handler.
  */
+export interface TranslatorState {
+  lastAssistantText: string
+}
+
+/**
+ * Stateful translator factory. Closure state carries last-assistant text
+ * across translate() calls so terminal `result` events can synthesize a
+ * populated `done.summary`.
+ */
+export function makeClaudeTranslator(): {
+  translate: (msg: unknown) => AgentEvent[]
+  getState: () => Readonly<TranslatorState>
+} {
+  const state: TranslatorState = { lastAssistantText: '' }
+
+  return {
+    getState: () => ({ ...state }),
+    translate: (msg: unknown): AgentEvent[] => {
+      if (!msg || typeof msg !== 'object') return []
+      const m = msg as Record<string, unknown>
+      if (typeof m.type !== 'string') return []
+
+      if (m.type === 'assistant') {
+        const events: AgentEvent[] = []
+        if (typeof m.error === 'string') {
+          events.push(translateAssistantError(m.error))
+          return events
+        }
+        const betaMsg = m.message as Record<string, unknown> | undefined
+        if (!betaMsg) return []
+
+        const content = (betaMsg.content as unknown[]) ?? []
+        for (const block of content) {
+          if (!block || typeof block !== 'object') continue
+          const b = block as Record<string, unknown>
+          if (b.type === 'text') {
+            const text = String(b.text ?? '')
+            if (text) {
+              state.lastAssistantText += text
+              events.push({ type: 'message', text })
+            }
+          } else if (b.type === 'tool_use' || b.type === 'mcp_tool_use') {
+            events.push({
+              type: 'tool_call',
+              name: String(b.name ?? ''),
+              args: (b.input as Record<string, unknown>) ?? {},
+              callId: String(b.id ?? ''),
+            })
+          }
+        }
+        return events
+      }
+
+      if (m.type === 'user') {
+        const events: AgentEvent[] = []
+        const userMsg = m.message as Record<string, unknown> | undefined
+        const content = ((userMsg?.content ?? m.content) as unknown[]) ?? []
+        for (const block of content) {
+          if (!block || typeof block !== 'object') continue
+          const b = block as Record<string, unknown>
+          if (b.type === 'text') {
+            const text = String(b.text ?? '')
+            if (text) events.push({ type: 'message', text })
+          } else if (b.type === 'tool_result') {
+            events.push({
+              type: 'tool_result',
+              callId: String(b.tool_use_id ?? ''),
+              result: b.content,
+              isError: b.is_error === true,
+            })
+          }
+        }
+        return events
+      }
+
+      if (m.type === 'result') {
+        const events: AgentEvent[] = []
+        const usageEvt = buildSessionUsageFromResult(m)
+        if (usageEvt) events.push(usageEvt)
+        const subtype = typeof m.subtype === 'string' ? m.subtype : ''
+        if (subtype === 'error_max_turns') {
+          events.push({
+            type: 'error',
+            kind: 'context_overflow',
+            message: subtype,
+            retryable: false,
+          })
+        } else if (subtype.startsWith('error_')) {
+          events.push({
+            type: 'error',
+            kind: 'unknown',
+            message: subtype,
+            retryable: false,
+          })
+        } else {
+          events.push({ type: 'done', summary: state.lastAssistantText || String(m.result ?? '') })
+        }
+        return events
+      }
+
+      if (m.type === 'auth_status') {
+        if (m.isAuthenticating === true) {
+          return [{ type: 'thought', text: 'Authenticating...' }]
+        }
+        return []
+      }
+
+      return []
+    },
+  }
+}
+
 export function translateSDKMessage(msg: unknown): AgentEvent[] {
-  if (!msg || typeof msg !== 'object') return []
-  const m = msg as Record<string, unknown>
-  if (typeof m.type !== 'string') return []
-
-  if (m.type === 'assistant') {
-    const events: AgentEvent[] = []
-    if (typeof m.error === 'string') {
-      events.push(translateAssistantError(m.error))
-      return events
-    }
-    const betaMsg = m.message as Record<string, unknown> | undefined
-    if (!betaMsg) return []
-
-    const content = (betaMsg.content as unknown[]) ?? []
-    for (const block of content) {
-      if (!block || typeof block !== 'object') continue
-      const b = block as Record<string, unknown>
-      if (b.type === 'text') {
-        const text = String(b.text ?? '')
-        if (text) events.push({ type: 'message', text })
-      } else if (b.type === 'tool_use' || b.type === 'mcp_tool_use') {
-        events.push({
-          type: 'tool_call',
-          name: String(b.name ?? ''),
-          args: (b.input as Record<string, unknown>) ?? {},
-          callId: String(b.id ?? ''),
-        })
-      }
-    }
-    return events
-  }
-
-  if (m.type === 'user') {
-    const events: AgentEvent[] = []
-    const userMsg = m.message as Record<string, unknown> | undefined
-    const content = ((userMsg?.content ?? m.content) as unknown[]) ?? []
-    for (const block of content) {
-      if (!block || typeof block !== 'object') continue
-      const b = block as Record<string, unknown>
-      if (b.type === 'text') {
-        const text = String(b.text ?? '')
-        if (text) events.push({ type: 'message', text })
-      } else if (b.type === 'tool_result') {
-        events.push({
-          type: 'tool_result',
-          callId: String(b.tool_use_id ?? ''),
-          result: b.content,
-          isError: b.is_error === true,
-        })
-      }
-    }
-    return events
-  }
-
-  if (m.type === 'result') {
-    const events: AgentEvent[] = []
-    const usageEvt = buildSessionUsageFromResult(m)
-    if (usageEvt) events.push(usageEvt)
-    // fix-list claude.ts:245 — result.subtype carries the SDK's terminal
-    // classification. error_max_turns / error_during_execution must surface
-    // as an `error` event so the orchestrator can distinguish failure
-    // from clean completion. Subtype-less / 'success' stays as `done`.
-    const subtype = typeof m.subtype === 'string' ? m.subtype : ''
-    if (subtype === 'error_max_turns') {
-      events.push({
-        type: 'error',
-        kind: 'context_overflow',
-        message: subtype,
-        retryable: false,
-      })
-    } else if (subtype.startsWith('error_')) {
-      events.push({
-        type: 'error',
-        kind: 'unknown',
-        message: subtype,
-        retryable: false,
-      })
-    } else {
-      const summary = String(m.result ?? '')
-      events.push({ type: 'done', summary })
-    }
-    return events
-  }
-
-  if (m.type === 'auth_status') {
-    if (m.isAuthenticating === true) {
-      return [{ type: 'thought', text: 'Authenticating...' }]
-    }
-    return []
-  }
-
-  return []
+  return makeClaudeTranslator().translate(msg)
 }
 
 /**

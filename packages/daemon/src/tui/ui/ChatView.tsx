@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react'
-import { useTerminalDimensions } from '@opentui/react'
+import { useKeyboard, useTerminalDimensions } from '@opentui/react'
+import type { ScrollBoxRenderable } from '@opentui/core'
 import { LiveTail, MAX_TAIL_ROWS } from './LiveTail.js'
 import { ActiveHistoryPanel } from './ActiveHistoryPanel.js'
 import { HintLine } from './HintLine.js'
@@ -9,7 +10,7 @@ import { createScrollbackEmitter, detectMultiplexer, type ScrollbackEmitter } fr
 import type { AgentEvent, HistoryRow } from '../render/types.js'
 import type { SubRow } from '../hooks/useSubagents.js'
 import type { Focus, PanelFocus, SwitcherFocus } from './HintLine.js'
-import { formatTranscriptRowText, transcriptFromEvents } from '../../transcript.js'
+import { transcriptFromEvents, type TranscriptRow } from '../../transcript.js'
 
 export interface ChatViewProps {
   events: AgentEvent[]
@@ -34,6 +35,8 @@ export interface ChatViewProps {
 
 const MAX_PANEL_ROWS = 14  // ActiveHistoryPanel worst case: 2 headers + 5+5 visible + 2 empty-state
 const VIEWPORT_HEIGHT = MAX_TAIL_ROWS + MAX_PANEL_ROWS + 2  // LiveTail + panel + Statusline + Composer
+const HISTORY_TEXT = '#ffffff'
+const HISTORY_DIM = '#8a8f98'
 
 function isTestEnv(): boolean {
   // Avoid ANSI escape emission during vitest runs; tests assert on the
@@ -80,6 +83,81 @@ function summarizeForScrollback(e: AgentEvent): string {
   }
 }
 
+function compactPreviewText(text: string, max = 180): string {
+  const singleLine = text.replace(/\s+/g, ' ').trim()
+  if (singleLine.length <= max) return singleLine
+  return `${singleLine.slice(0, Math.max(0, max - 1))}…`
+}
+
+function splitLines(text: string): string[] {
+  const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  const lines = normalized.split('\n')
+  return lines.length > 0 ? lines : ['']
+}
+
+function normalizeTranscriptLine(line: string): string {
+  return line
+    .replace(/^\s*[-*]\s+/, '• ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+}
+
+function renderPlainBlock(lines: string[], key: string, label: string, tone: 'body' | 'dim' | 'err' = 'body'): React.ReactNode {
+  const fg = tone === 'body' ? HISTORY_TEXT : tone === 'err' ? theme.err : HISTORY_DIM
+  return (
+    <box key={key} flexDirection="column">
+      <text fg={HISTORY_DIM}>{label}</text>
+      {lines.map((line, i) => (
+        <text key={`${key}-line-${i}`} fg={fg}>{normalizeTranscriptLine(line).length > 0 ? normalizeTranscriptLine(line) : ' '}</text>
+      ))}
+    </box>
+  )
+}
+
+function renderHistoryRow(row: TranscriptRow, index: number): React.ReactNode {
+  const key = `${row.eventType}-${index}`
+  switch (row.kind) {
+    case 'metadata': {
+      if (row.eventType !== 'subagent_started') {
+        return <text key={key} fg={HISTORY_DIM}>{row.text}</text>
+      }
+      const data = row.data ?? {}
+      const agent = typeof data.agent === 'string' ? data.agent : 'unknown'
+      const model = typeof data.model === 'string' ? data.model : ''
+      const cwd = typeof data.cwd === 'string' ? data.cwd : ''
+      return (
+        <box key={key} flexDirection="column">
+          <text fg={HISTORY_DIM}>{'session'}</text>
+          <text fg={HISTORY_DIM}>{[agent, model, cwd].filter(Boolean).map((part) => compactPreviewText(part, 64)).join(' · ')}</text>
+        </box>
+      )
+    }
+    case 'assistant':
+      return renderPlainBlock(splitLines(row.text), key, 'assistant', 'body')
+    case 'user':
+      return renderPlainBlock(splitLines(row.text), key, 'user', 'body')
+    case 'thought':
+      return renderPlainBlock(splitLines(row.text), key, 'thought', 'dim')
+    case 'tool':
+      return renderPlainBlock(splitLines(row.text), key, row.eventType.replace(/^tool_/, 'tool '), 'dim')
+    case 'usage': {
+      const data = row.data ?? {}
+      const input = typeof data.inputTokens === 'number' ? data.inputTokens : 0
+      const output = typeof data.outputTokens === 'number' ? data.outputTokens : 0
+      const cached = typeof data.cachedTokens === 'number' ? data.cachedTokens : 0
+      const duration = typeof data.durationMs === 'number' ? ` · ${data.durationMs}ms` : ''
+      return renderPlainBlock([`tokens in=${input} out=${output} cached=${cached}${duration}`], key, 'usage', 'dim')
+    }
+    case 'terminal':
+      return renderPlainBlock(splitLines(row.text || row.eventType), key, row.eventType, 'body')
+    case 'error':
+      return renderPlainBlock(splitLines(row.text), key, row.eventType, 'err')
+    default:
+      return renderPlainBlock(splitLines(row.text), key, row.eventType, 'dim')
+  }
+}
+
 export function ChatView({
   events,
   subagentId,
@@ -103,6 +181,7 @@ export function ChatView({
   const emitter = useRef<ScrollbackEmitter | null>(injectedEmitter ?? null)
   const committedCount = useRef<number>(0)
   const prevSubagentId = useRef(subagentId)
+  const historyScrollRef = useRef<ScrollBoxRenderable | null>(null)
 
   // Initialize ScrollbackEmitter once per mount (outside test env).
   // Skip if an emitter was injected (test mode).
@@ -126,6 +205,57 @@ export function ChatView({
   useEffect(() => {
     emitter.current?.resize(height)
   }, [height])
+
+  useEffect(() => {
+    if (!viewingHistory) return
+    historyScrollRef.current?.focus()
+    historyScrollRef.current?.scrollTo({ x: 0, y: 0 })
+  }, [subagentId, viewingHistory])
+
+  const scrollHistory = (delta: number, unit: 'step' | 'viewport' = 'step'): void => {
+    historyScrollRef.current?.scrollBy(delta, unit)
+  }
+
+  const onHistoryMouseScroll = (event: any): void => {
+    if (!viewingHistory) return
+    const direction = event.scroll?.direction
+    const delta = event.scroll?.delta ?? 1
+    if (direction === 'up') {
+      scrollHistory(-delta, 'step')
+    } else if (direction === 'down') {
+      scrollHistory(delta, 'step')
+    }
+  }
+
+  useKeyboard((key) => {
+    if (!viewingHistory) return
+    let handled = false
+    if (key.name === 'up' || key.sequence === 'k') {
+      scrollHistory(-1, 'step')
+      handled = true
+    } else if (key.name === 'down' || key.sequence === 'j') {
+      scrollHistory(1, 'step')
+      handled = true
+    } else if (key.name === 'pageup') {
+      scrollHistory(-1, 'viewport')
+      handled = true
+    } else if (key.name === 'pagedown') {
+      scrollHistory(1, 'viewport')
+      handled = true
+    } else if (key.name === 'home' || key.sequence === 'g') {
+      historyScrollRef.current?.scrollTo({ x: 0, y: 0 })
+      handled = true
+    } else if (key.name === 'end' || key.sequence === 'G') {
+      historyScrollRef.current?.scrollTo({ x: 0, y: historyScrollRef.current?.scrollHeight ?? 0 })
+      handled = true
+    }
+    if (handled) {
+      key.preventDefault()
+      key.stopPropagation()
+    }
+  })
+
+  const transcriptHeight = Math.max(4, height - 7)
 
   // Commit every new commit-class event since the last render. The commit
   // cursor advances monotonically through `events` (subagent jsonl is
@@ -155,7 +285,6 @@ export function ChatView({
 
   const inlineEvents = events.filter((e) => classifyEvent(e) === 'tail')
   const historyPreview = transcriptFromEvents(subagentId ?? '', events)
-
   return (
     <box flexDirection="column">
       {switcher ? (
@@ -163,18 +292,34 @@ export function ChatView({
           {switcher}
         </box>
       ) : viewingHistory ? (
-        <box flexDirection="column">
-          <text fg={theme.accent}>{`history session ${subagentId ?? ''}`}</text>
-          {historyPreview.rows.length === 0 ? (
-            <text fg={theme.dim}>no history events found</text>
-          ) : historyPreview.rows.map((row, index) => (
-            <text key={index} fg={theme.fg} width={width}>{formatTranscriptRowText(row)}</text>
-          ))}
-        </box>
+        <>
+          <box flexDirection="column">
+            <text fg={HISTORY_DIM}>{`history session ${subagentId ?? ''}`}</text>
+            <text fg={HISTORY_DIM}>{'─'.repeat(Math.max(1, width))}</text>
+          </box>
+          <scrollbox
+            key={subagentId ?? 'history'}
+            ref={historyScrollRef as React.Ref<ScrollBoxRenderable>}
+            focused={true}
+            stickyScroll={false}
+            stickyStart="top"
+            viewportCulling={true}
+            scrollY={true}
+            backgroundColor="#000000"
+            height={transcriptHeight}
+            onMouseScroll={onHistoryMouseScroll}
+          >
+            <box flexDirection="column" rowGap={1}>
+              {historyPreview.rows.length === 0 ? (
+                <text fg={HISTORY_DIM}>no history events found</text>
+              ) : historyPreview.rows.map((row, index) => renderHistoryRow(row, index))}
+            </box>
+          </scrollbox>
+        </>
       ) : (
         <LiveTail events={inlineEvents} subagentId={subagentId} />
       )}
-      {log.length > 0 ? (
+      {log.length > 0 && !viewingHistory ? (
         <box flexDirection="column">
           {log.slice(-3).map((entry, index) => (
             <text key={`${entry}-${index}`}>{entry}</text>

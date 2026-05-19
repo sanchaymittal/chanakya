@@ -8,6 +8,7 @@ import type { DaemonClient } from '../../../src/tui/daemon/client.js'
 // Mutable state for per-test control of hook return values
 let __mockRows: unknown[] = []
 let __mockHistory: unknown[] = []
+let __mockTailEvents: unknown[] = []
 let __mockActiveAgent: string | null = null
 const __mockModels = new Map<string, string>()
 
@@ -16,7 +17,7 @@ vi.mock('../../../src/tui/hooks/useSubagents.js', () => ({
   useSubagents: () => __mockRows,
 }))
 vi.mock('../../../src/tui/hooks/useTail.js', () => ({
-  useTail: () => [],
+  useTail: () => __mockTailEvents,
 }))
 vi.mock('../../../src/tui/hooks/useHistory.js', () => ({
   useHistory: () => __mockHistory,
@@ -51,6 +52,7 @@ describe('App composition (opentui)', () => {
     vi.clearAllMocks()
     __mockRows = []
     __mockHistory = []
+    __mockTailEvents = []
     __mockActiveAgent = null
     __mockModels.clear()
   })
@@ -394,7 +396,7 @@ describe('App composition (opentui)', () => {
     expect(captureCharFrame()).toContain('█')
   })
 
-  it('Enter on history panel opens detail view and hides the footer stack', async () => {
+  it('Enter on history panel opens the scrollable history view and hides selector chrome', async () => {
     __mockRows = [{
       subagentId: '00000000-0000-4000-8000-0000000000a1',
       pid: 1,
@@ -414,6 +416,9 @@ describe('App composition (opentui)', () => {
       wallSec: 25,
       intent: 'history row',
     }] as never
+    __mockTailEvents = [
+      { type: 'message', text: 'history preview body' },
+    ] as never
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
       <App daemon={fakeDaemon()} />,
       { width: 120, height: 30 },
@@ -439,9 +444,74 @@ describe('App composition (opentui)', () => {
     await renderOnce()
 
     const frame = captureCharFrame()
-    expect(frame).toContain('history session')
+    expect(frame).toContain('history preview body')
     expect(frame).not.toContain('HISTORY')
-    expect(frame).not.toContain('Hints:')
+    expect(frame).not.toContain('Reasoning…')
+  })
+
+  it('scrolls history text without moving to another history session', async () => {
+    __mockHistory = [
+      {
+        subagentId: '00000000-0000-4000-8000-0000000000h1',
+        adapter: 'agent-h1',
+        phase: 'done',
+        startedAt: Date.now() - 30_000,
+        lastEventTs: new Date(Date.now() - 5_000).toISOString(),
+        wallSec: 25,
+        intent: 'history row one',
+      },
+      {
+        subagentId: '00000000-0000-4000-8000-0000000000h2',
+        adapter: 'agent-h2',
+        phase: 'done',
+        startedAt: Date.now() - 20_000,
+        lastEventTs: new Date(Date.now() - 4_000).toISOString(),
+        wallSec: 16,
+        intent: 'history row two',
+      },
+    ] as never
+    __mockTailEvents = Array.from({ length: 24 }, (_, index) => ({
+      type: 'message',
+      text: `history text ${index + 1}`,
+    })) as never
+    const { renderOnce, captureCharFrame, mockInput, mockMouse } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 24 },
+    )
+    await renderOnce()
+
+    await act(async () => {
+      mockInput.pressArrow('down')
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+
+    await act(async () => {
+      await mockInput.pressKeys(['h'])
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+
+    await act(async () => {
+      await mockInput.pressKeys(['\r'])
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+    const before = captureCharFrame()
+    expect(before).toContain('history text 1')
+    const beforeStatusLine = before.trimEnd().split('\n').findLastIndex((l) => l.includes('daemon'))
+
+    await act(async () => {
+      await mockMouse.scroll(12, 6, 'down')
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    await renderOnce()
+
+    const frame = captureCharFrame()
+    const afterStatusLine = frame.trimEnd().split('\n').findLastIndex((l) => l.includes('daemon'))
+    expect(frame).not.toContain('history text 1')
+    expect(frame).toContain('history text 2')
+    expect(afterStatusLine).toBe(beforeStatusLine)
   })
 
   it('Esc from Composer with no rows → noop (still composer, cursor remains)', async () => {

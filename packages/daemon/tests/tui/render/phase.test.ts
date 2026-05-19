@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, mkdirSync, appendFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { tailEvents, classifyPhase, lastEventTs, readAllUsageEvents } from '../../../src/tui/render/phase.js'
+import { tailEvents, classifyPhase, lastEventTs, readAllUsageEvents, readAllEvents } from '../../../src/tui/render/phase.js'
 import type { AgentEvent } from '../../../src/tui/render/types.js'
 
 let tmp: string
@@ -97,6 +97,31 @@ describe('tailEvents', () => {
     const evs = tailEvents('a', 200)
     expect(evs.length).toBeLessThan(200)
     expect(evs[evs.length - 1]).toEqual({ type: 'tool_call', callId: 'last' })
+  })
+})
+
+describe('readAllEvents', () => {
+  it('returns [] for missing file', () => {
+    expect(readAllEvents('does-not-exist')).toEqual([])
+  })
+
+  it('reads the full JSONL stream, not the tail window', () => {
+    append('a', { type: 'message', text: 'first' })
+    for (let i = 0; i < 200; i++) {
+      append('a', { type: 'thought', text: 'x'.repeat(120) })
+    }
+    append('a', { type: 'done', summary: 'last' })
+    const evs = readAllEvents('a')
+    expect(evs[0]).toEqual({ type: 'message', text: 'first' })
+    expect(evs[evs.length - 1]).toEqual({ type: 'done', summary: 'last' })
+    expect(evs).toHaveLength(202)
+  })
+
+  it('skips malformed lines', () => {
+    append('a', { type: 'message', text: 'before' })
+    appendFileSync(join(tmp, 'subagents', 'a.jsonl'), 'not json\n')
+    append('a', { type: 'message', text: 'after' })
+    expect(readAllEvents('a').map((event) => event.type)).toEqual(['message', 'message'])
   })
 })
 

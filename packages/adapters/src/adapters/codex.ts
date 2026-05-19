@@ -56,17 +56,23 @@ export function buildCodexSessionUsage(
     inputTokens:               session.inputTokens,
     outputTokens:              session.outputTokens,
     cachedTokens:              session.cachedTokens,
-    cacheCreationInputTokens:  0,    // codex SDK does not expose
-    ephemeral5mInputTokens:    0,    // codex SDK does not expose
-    ephemeral1hInputTokens:    0,    // codex SDK does not expose
+    cacheCreationInputTokens:  0,    // Codex SDK does not expose
+    ephemeral5mInputTokens:    0,    // Codex SDK does not expose
+    ephemeral1hInputTokens:    0,    // Codex SDK does not expose
     reasoningOutputTokens:     session.reasoningOutputTokens,
     model,
-    // Normalise empty-string to undefined per §4.4 (defence-in-depth)
     sessionId:                 session.sessionId || undefined,
-    costUsd:                   0,    // codex SDK does not expose pricing
+    costUsd:                   0,    // Codex SDK does not expose pricing
     durationMs:                Date.now() - session.startMs,
+    // `numTurns` in Codex adapter reflects the number of `turn.completed` events,
+    // which corresponds to agent turns, not tool invocations.
     numTurns:                  session.numTurns,
     serviceTier:               'codex',
+    messageId:                 undefined,
+    stopReason:                undefined,
+    speed:                     undefined,
+    serverToolUse:             undefined,
+    durationApiMs:             undefined,
   }
 }
 

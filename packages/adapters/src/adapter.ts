@@ -53,6 +53,33 @@ export type AgentEvent =
   | { type: 'done'; summary: string }
   | { type: 'error'; kind: AgentErrorKind; message: string; retryable: boolean; retryAfterMs?: number }
 
+export type AdapterSignalFidelity =
+  | 'native'
+  | 'synthetic'
+  | 'estimated'
+  | 'unsupported'
+
+export type AdapterUsageScope = 'session' | 'turn' | 'none'
+
+export interface AdapterStreamContract {
+  readonly version: 1
+  readonly transport: 'sdk' | 'cli-jsonl' | 'library' | 'synthetic'
+  readonly eventFidelity: {
+    readonly message: AdapterSignalFidelity
+    readonly thought: AdapterSignalFidelity
+    readonly toolCall: AdapterSignalFidelity
+    readonly toolResult: AdapterSignalFidelity
+    readonly usage: AdapterSignalFidelity
+    readonly terminal: AdapterSignalFidelity
+  }
+  readonly usage: {
+    readonly scope: AdapterUsageScope
+    readonly source: string
+    readonly terminalOrder: 'before-terminal' | 'not-guaranteed' | 'none'
+  }
+  readonly knownLimitations: readonly string[]
+}
+
 export interface AgentAdapterStartArgs {
   intent: string
   model?: string
