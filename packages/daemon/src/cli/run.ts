@@ -9,6 +9,7 @@ import { parseSkillManifestJson } from '../harness/skills.js'
 import { buildBurnSummary } from '@sanchaymittal/cnk-event'
 import { selectRouteType } from '@sanchaymittal/cnk-adapters'
 import { createRequire } from 'node:module'
+import { formatTranscriptText, readTranscript } from '../transcript.js'
 
 const _require = createRequire(import.meta.url)
 const pkg = _require('../../package.json') as { version: string }
@@ -43,7 +44,7 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
   if (!intent || !agent) {
     writeErr(
       'usage: cnk run --agent <name> [--model <id>] [--effort <tier>] [--cwd <dir>] [--timeout <ms>]\n' +
-      '       [--format json|summary|text] [--permission-mode <m>] [--sandbox-mode <m>]\n' +
+      '       [--format json|summary|text|transcript] [--permission-mode <m>] [--sandbox-mode <m>]\n' +
       '       [--skills-json <json-array>] [--parent-agent <name>] [--route-preference auto|relay|native]\n' +
       '       [--parent-context-json <json>] <intent>\n' +
       '\n' +
@@ -56,7 +57,8 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
       'Format:\n' +
       '  json    full CE envelope JSON (default)\n' +
       '  summary just data.summary string (recommended for AI orchestrator callers)\n' +
-      '  text    data.summary + trailing newline\n',
+      '  text    data.summary + trailing newline\n' +
+      '  transcript full subagent event stream rendered as readable transcript\n',
     )
     return 2
   }
@@ -72,8 +74,8 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
   }
 
   const format = flags.format || 'json'
-  if (format !== 'json' && format !== 'summary' && format !== 'text') {
-    writeErr(`invalid --format: ${format}; expected json|summary|text\n`)
+  if (format !== 'json' && format !== 'summary' && format !== 'text' && format !== 'transcript') {
+    writeErr(`invalid --format: ${format}; expected json|summary|text|transcript\n`)
     return 2
   }
 
@@ -176,7 +178,18 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
 
   if (format === 'json') writeOut(envelopeStr.trim() + '\n')
   else if (format === 'summary') writeOut(summary)
-  else writeOut(summary + '\n')
+  else if (format === 'text') writeOut(summary + '\n')
+  else {
+    try {
+      const subject = typeof (envelope as { subject?: unknown }).subject === 'string'
+        ? (envelope as { subject: string }).subject
+        : subagentId
+      writeOut(formatTranscriptText(readTranscript(subject ?? '')) + '\n')
+    } catch (err) {
+      writeErr(`cnk run transcript failed: ${err instanceof Error ? err.message : String(err)}\n`)
+      return 1
+    }
+  }
 
   if (terminal === 'done') return 0
   if (terminal === 'error') return 1

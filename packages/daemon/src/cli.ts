@@ -9,6 +9,7 @@ import { runRotateCli } from './cli/rotate.js'
 import { runTailCli } from './cli/tail.js'
 import { runStatusCli } from './cli/status.js'
 import { runUsageCli } from './cli/usage.js'
+import { runTranscriptCli } from './cli/transcript.js'
 import { runDaemonCli } from './cli/daemon-cmd.js'
 import { runWorkerEntrypointCli } from './execution/worker-entrypoint.js'
 import { startMcpShim } from './mcp/shim.js'
@@ -29,6 +30,7 @@ const defaultRoutes: Record<string, CliRoute> = {
   tail: runTailCli,
   status: runStatusCli,
   usage: runUsageCli,
+  transcript: runTranscriptCli,
   daemon: runDaemonCli,
   // C1 — `cnk run-subagent --json '{...}'` is the out-of-process pump child
   // spawned by the daemon. Not user-facing; spec §6.2.
@@ -63,7 +65,7 @@ export async function runCli(argv: string[], opts: RunCliOptions = {}): Promise<
 
   const fn = routes[cmd]
   if (!fn) {
-    writeErr('usage: cnk [tui] | <run|dispatch|cancel|sub|rotate|tail|status|usage|daemon|serve> ...\n')
+    writeErr('usage: cnk [tui] | <run|dispatch|cancel|sub|rotate|tail|status|usage|transcript|daemon|serve> ...\n')
     return 1
   }
   return await fn(rest)

@@ -37,6 +37,7 @@ interface CnkSubagentLine {
     cwd?: string
     agent?: string
     model?: string
+    summary?: string
   }
 }
 
@@ -70,6 +71,7 @@ export interface UsageResult {
 
 interface CnkRunMetadata {
   agent: string | null
+  model: string | null
   wallMs: number
 }
 
@@ -128,8 +130,9 @@ function findSessionJsonlBySessionId(
 }
 
 function readRunMetadataFromCnkJsonl(path: string): CnkRunMetadata {
-  if (!existsSync(path)) return { agent: null, wallMs: 0 }
+  if (!existsSync(path)) return { agent: null, model: null, wallMs: 0 }
   let agent: string | null = null
+  let model: string | null = null
   let startedAt = 0
   let terminalAt = 0
   for (const line of readFileSync(path, 'utf8').split('\n')) {
@@ -140,6 +143,9 @@ function readRunMetadataFromCnkJsonl(path: string): CnkRunMetadata {
       if (parsed.event?.type === 'subagent_started') {
         if (agent === null && typeof parsed.event.agent === 'string') {
           agent = parsed.event.agent
+        }
+        if (model === null && typeof parsed.event.model === 'string') {
+          model = parsed.event.model
         }
         if (startedAt === 0 && typeof parsed.ts === 'string') {
           startedAt = Date.parse(parsed.ts)
@@ -157,13 +163,24 @@ function readRunMetadataFromCnkJsonl(path: string): CnkRunMetadata {
     }
   }
   const wallMs = startedAt > 0 && terminalAt >= startedAt ? terminalAt - startedAt : 0
-  return { agent, wallMs }
+  return { agent, model, wallMs }
 }
 
 interface CnkUsageEvent {
   type?: string
   sessionLevel?: boolean
   sessionId?: string
+  inputTokens?: number
+  outputTokens?: number
+  cachedTokens?: number
+  cacheCreationInputTokens?: number
+  ephemeral5mInputTokens?: number
+  ephemeral1hInputTokens?: number
+  model?: string
+  costUsd?: number
+  durationMs?: number
+  numTurns?: number
+  serviceTier?: string
 }
 
 function readSessionIdFromCnkJsonl(path: string): string | null {
@@ -187,6 +204,25 @@ function readSessionIdFromCnkJsonl(path: string): string | null {
     }
   }
   return null
+}
+
+function readSessionUsageFromCnkJsonl(path: string): CnkUsageEvent | null {
+  if (!existsSync(path)) return null
+  let found: CnkUsageEvent | null = null
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    try {
+      const parsed = JSON.parse(trimmed) as { event?: CnkUsageEvent }
+      const ev = parsed.event
+      if (ev?.type === 'usage' && ev.sessionLevel === true) {
+        found = ev
+      }
+    } catch {
+      // skip malformed lines
+    }
+  }
+  return found
 }
 
 function readCnkSubagentCwd(subagentId: string): string {
@@ -349,6 +385,7 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
       ? readCwdFromCnkJsonl(opts.subagentJsonlPath)
       : readCnkSubagentCwd(subagentId)
   const metadata = readRunMetadataFromCnkJsonl(subagentJsonlPath)
+  const cnkSessionUsage = readSessionUsageFromCnkJsonl(subagentJsonlPath)
 
   // B5: adapter-aware early-error. `cnk usage` derives per-message tokens
   // from the Claude SDK's session JSONL under ~/.claude/projects/. That file
@@ -358,10 +395,12 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
   // (test seam) since callers explicitly point at a file.
   if (opts.sessionJsonlPath === undefined) {
     if (metadata.agent !== null && !CLAUDE_USAGE_ADAPTERS.has(metadata.agent)) {
+      if (cnkSessionUsage !== null) {
+        return buildUsageFromCnkSessionEvent(subagentId, cwd, metadata, cnkSessionUsage)
+      }
       throw new Error(
-        `cnk usage: per-message cost is only computed for the claude-code adapter today; ` +
-        `runId ${subagentId} ran via "${metadata.agent}". The session-level token totals are in ` +
-        `${subagentJsonlPath} as a usage event with sessionLevel:true.`,
+        `cnk usage: no session-level usage event found for runId ${subagentId} ` +
+        `(${metadata.agent}). Adapter must emit usage with sessionLevel:true.`,
       )
     }
   }
@@ -424,6 +463,56 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
     sessionId,
     model: primaryModel,
     turns,
+    tokens,
+    cost,
+    burn,
+  }
+}
+
+function buildUsageFromCnkSessionEvent(
+  subagentId: string,
+  cwd: string,
+  metadata: CnkRunMetadata,
+  usage: CnkUsageEvent,
+): UsageResult {
+  const model = usage.model ?? metadata.model ?? DEFAULT_MODEL
+  const tokens: UsageTokens = {
+    input: Number(usage.inputTokens ?? 0),
+    output: Number(usage.outputTokens ?? 0),
+    cacheCreate5m: Number(usage.ephemeral5mInputTokens ?? usage.cacheCreationInputTokens ?? 0),
+    cacheCreate1h: Number(usage.ephemeral1hInputTokens ?? 0),
+    cacheRead: Number(usage.cachedTokens ?? 0),
+  }
+  const cost: UsageCost = {
+    input: 0,
+    output: 0,
+    cacheCreate5m: 0,
+    cacheCreate1h: 0,
+    cacheRead: 0,
+    total: typeof usage.costUsd === 'number' ? usage.costUsd : 0,
+  }
+  const burn = buildBurnSummary({
+    adapter: metadata.agent ?? 'unknown',
+    model,
+    routeType: 'usage',
+    terminalKind: 'usage',
+    tokenUsage: {
+      inputTokens: tokens.input,
+      outputTokens: tokens.output,
+      cacheReadTokens: tokens.cacheRead,
+      cacheCreate5m: tokens.cacheCreate5m,
+      cacheCreate1h: tokens.cacheCreate1h,
+    },
+    costEstimate: cost,
+    wallMs: metadata.wallMs,
+  })
+
+  return {
+    runId: subagentId,
+    cwd,
+    sessionId: usage.sessionId ?? subagentId,
+    model,
+    turns: Number(usage.numTurns ?? 0),
     tokens,
     cost,
     burn,

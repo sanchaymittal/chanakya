@@ -56,4 +56,20 @@ describe('cnk CLI routing', () => {
     expect(run).toHaveBeenCalledWith(['--agent', 'mock', 'hi'])
     expect(launchTui).not.toHaveBeenCalled()
   })
+
+  it('routes transcript subcommand', async () => {
+    const transcript = vi.fn().mockResolvedValue(0)
+    const launchTui = vi.fn().mockResolvedValue(undefined)
+
+    const code = await runCli(['transcript', 'sub-1'], {
+      binName: 'cnk',
+      launchTui,
+      routes: { transcript },
+      writeErr: () => {},
+    })
+
+    expect(code).toBe(0)
+    expect(transcript).toHaveBeenCalledWith(['sub-1'])
+    expect(launchTui).not.toHaveBeenCalled()
+  })
 })

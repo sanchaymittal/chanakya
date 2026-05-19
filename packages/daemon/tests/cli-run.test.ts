@@ -222,6 +222,26 @@ describe('cnk run CLI', () => {
     expect(err.join('')).toContain('invalid --format')
   })
 
+  it('--format transcript prints the full subagent event stream after terminal', async () => {
+    await withMockDaemon({ envelope: SAMPLE_DONE_ENVELOPE }, async () => {
+      const home = process.env.CNK_HOME!
+      fs.mkdirSync(path.join(home, 'subagents'), { recursive: true })
+      fs.writeFileSync(path.join(home, 'subagents', 'test-sub.jsonl'), [
+        JSON.stringify({ ts: '2026-05-19T00:00:00.000Z', event: { type: 'subagent_started', agent: 'mock', cwd: '/repo' } }),
+        JSON.stringify({ ts: '2026-05-19T00:00:01.000Z', event: { type: 'message', text: 'full stream answer' } }),
+        JSON.stringify({ ts: '2026-05-19T00:00:02.000Z', event: { type: 'done', summary: 'hello world' } }),
+      ].join('\n') + '\n')
+      const out: string[] = []
+      const code = await runRunCli(
+        ['--agent', 'mock', '--format', 'transcript', 'hi'],
+        { expectedVersion: 'test', writeOut: (s) => out.push(s), writeErr: () => {}, spawnFn: async () => {} },
+      )
+      expect(code).toBe(0)
+      expect(out.join('')).toContain('[assistant] full stream answer')
+      expect(out.join('')).toContain('[done] hello world')
+    })
+  })
+
   it('rejects invalid --timeout (non-numeric)', async () => {
     const err: string[] = []
     const code = await runRunCli(
