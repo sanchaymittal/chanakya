@@ -1,176 +1,139 @@
 import React from 'react'
 import type { AgentEvent } from '../render/types.js'
-import { parseMarkdown, type MdNode } from '../render/markdown.js'
 import { theme } from './theme.js'
-import { ToolCallGroup } from './ToolCallGroup.js'
 
 export const MAX_TAIL_ROWS = 10
+
+const STREAM_TEXT = '#ffffff'
+const STREAM_DIM = '#8a8f98'
 
 export interface LiveTailProps {
   events: AgentEvent[]
   subagentId: string | null
 }
 
-/**
- * Render a single MdNode as an inline JSX element.
- *
- * For inline nodes (text/bold/italic/code) we return a <span>/<b>/<i>
- * element that can be nested inside a parent <text> to stay on the same
- * terminal row.
- *
- * For block nodes (codeblock, bullet) we return a <box> / <text> that
- * the caller wraps in its own <box flexDirection="column">.
- */
-function renderMdNode(node: MdNode, key: number): React.ReactNode {
-  switch (node.type) {
-    case 'text':
-      return <span key={key} fg={theme.fg}>{node.content}</span>
-    case 'bold':
-      return <b key={key} fg={theme.fg}>{node.content}</b>
-    case 'italic':
-      return <i key={key} fg={theme.dim}>{node.content}</i>
-    case 'code':
-      return <span key={key} fg={theme.info} bg={theme.muted}>{node.content}</span>
-    case 'codeblock':
-      return (
-        <box key={key} border={true} borderStyle="single" backgroundColor={theme.muted} padding={1}>
-          <text fg={theme.info}>{node.content}</text>
-        </box>
-      )
-    case 'bullet':
-      return <text key={key} fg={theme.fg}>{`  • ${node.content}`}</text>
-    case 'header':
-      return <text key={key} fg={theme.accent}><b>{node.content}</b></text>
-    case 'numbered':
-      return <text key={key} fg={theme.fg}>{`  ${node.number}. ${node.content}`}</text>
-    default:
-      return null
+function splitLines(text: string): string[] {
+  const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  return normalized.split('\n')
+}
+
+function safeJson(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean' || value === null) return String(value)
+  try {
+    return JSON.stringify(value, null, 2)
+  } catch {
+    return String(value)
   }
 }
 
-/**
- * Render an assistant message with markdown.
- *
- * Inline nodes (text/bold/italic/code) are grouped into <text> rows
- * so they appear on the same terminal line. Block nodes (codeblock, bullet)
- * get their own row inside a <box flexDirection="column">.
- */
-function renderMessage(text: string, key: number): React.ReactNode {
-  const nodes = parseMarkdown(text ?? '')
-
-  // Group consecutive inline nodes together onto one <text> row.
-  // Block nodes (codeblock, bullet) break the inline run.
-  const rows: React.ReactNode[] = []
-  let inlineRun: React.ReactNode[] = []
-  let inlineKey = 0
-
-  function flushInline(): void {
-    if (inlineRun.length > 0) {
-      rows.push(<text key={`inline-${inlineKey++}`}>{inlineRun}</text>)
-      inlineRun = []
-    }
-  }
-
-  for (let j = 0; j < nodes.length; j++) {
-    const node = nodes[j]
-    if (node.type === 'codeblock' || node.type === 'bullet' || node.type === 'header' || node.type === 'numbered') {
-      flushInline()
-      rows.push(renderMdNode(node, j))
-    } else {
-      // Inline: text, bold, italic, code
-      inlineRun.push(renderMdNode(node, j))
-    }
-  }
-  flushInline()
-
+function renderLines(lines: string[], key: string, tone: 'body' | 'dim' | 'err' = 'body'): React.ReactNode {
+  const fg = tone === 'err' ? theme.err : tone === 'dim' ? STREAM_DIM : STREAM_TEXT
   return (
     <box key={key} flexDirection="column">
-      {rows}
+      {lines.length === 0 ? <text fg={fg}>{' '}</text> : lines.map((line, i) => (
+        <text key={`${key}-${i}`} fg={fg}>{line.length > 0 ? line : ' '}</text>
+      ))}
     </box>
   )
 }
 
-/**
- * Map an AgentEvent to a themed JSX node.
- */
-function renderEvent(e: AgentEvent, i: number): React.ReactNode {
+function renderKeyValues(key: string, label: string, lines: string[], tone: 'body' | 'dim' | 'err' = 'body'): React.ReactNode {
+  return (
+    <box key={key} flexDirection="column">
+      <text fg={STREAM_DIM}>{label}</text>
+      {renderLines(lines, `${key}-body`, tone)}
+    </box>
+  )
+}
+
+function prettyValue(value: unknown): string {
+  if (value === undefined) return ''
+  if (value === null) return 'null'
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return safeJson(value)
+}
+
+function renderToolCall(e: Extract<AgentEvent, { type: 'tool_call' }>, key: number): React.ReactNode {
+  const header = `${e.name ?? 'tool'}${e.callId ? ` · ${e.callId}` : ''}`
+  const body: string[] = []
+  if (e.args && Object.keys(e.args).length > 0) {
+    body.push('args:')
+    body.push(...splitLines(safeJson(e.args)))
+  }
+  if (body.length === 0) body.push(' ')
+  return renderKeyValues(`tool-call-${key}`, header, body, 'body')
+}
+
+function renderToolResult(e: Extract<AgentEvent, { type: 'tool_result' }>, key: number): React.ReactNode {
+  const header = `${e.callId}${e.isError ? ' · error' : ''}`
+  const body: string[] = []
+  if (e.result !== undefined) {
+    body.push('result:')
+    body.push(...splitLines(safeJson(e.result)))
+  }
+  if (body.length === 0) body.push(' ')
+  return renderKeyValues(`tool-result-${key}`, header, body, e.isError ? 'err' : 'body')
+}
+
+function renderUsage(e: Extract<AgentEvent, { type: 'usage' }>, key: number): React.ReactNode {
+  const inTokens = e.inputTokens ?? 0
+  const outTokens = e.outputTokens ?? 0
+  const cached = e.cachedTokens ?? 0
+  const reasoning = e.reasoningOutputTokens ?? 0
+  const total = inTokens + outTokens + cached + reasoning
+  const parts = [
+    `in=${inTokens}`,
+    `out=${outTokens}`,
+    `cached=${cached}`,
+  ]
+  if (reasoning > 0) parts.push(`reasoning=${reasoning}`)
+  if (typeof e.costUsd === 'number') parts.push(`cost=$${e.costUsd.toFixed(4)}`)
+  if (typeof e.durationMs === 'number') parts.push(`duration=${e.durationMs}ms`)
+  if (typeof e.numTurns === 'number') parts.push(`turns=${e.numTurns}`)
+  if (typeof e.sessionId === 'string') parts.push(`session=${e.sessionId}`)
+  parts.push(`total=${total}`)
+  return renderKeyValues(`usage-${key}`, 'usage', parts, 'dim')
+}
+
+function renderStreamEvent(e: AgentEvent, i: number): React.ReactNode {
   switch (e.type) {
-    case 'user_prompt':
-      return (
-        <box key={i} backgroundColor={theme.muted} padding={1}>
-          <text fg={theme.fg}>{`> ${e.text}`}</text>
-        </box>
-      )
-
-    case 'message':
-      return renderMessage(e.text ?? '', i)
-
-    case 'thought':
-      return (
-        <text key={i} fg={theme.dim}>
-          {`thought: ${e.text ?? ''}`}
-        </text>
-      )
-
-    case 'tool_call':
-    case 'tool_result':
-      return null
-
-    case 'subagent_started':
-      return (
-        <text key={i} fg={theme.accent}>
-          {`subagent_started agent=${e.agent} cwd=${e.cwd}`}
-        </text>
-      )
-
+    case 'subagent_started': {
+      const head = `${e.agent}${e.model ? ` · ${e.model}` : ''}`
+      const body = [
+        `cwd: ${e.cwd}`,
+        ...(e.intent ? [`intent: ${e.intent}`] : []),
+      ]
+      return renderKeyValues(`subagent-${i}`, head, body, 'body')
+    }
     case 'agent_init_started':
-      return (
-        <text key={i} fg={theme.dim}>
-          agent_init_started
-        </text>
-      )
-
+      return renderKeyValues(`init-start-${i}`, 'agent_init_started', ['waiting for adapter init'], 'dim')
     case 'agent_init_ok':
-      return (
-        <text key={i} fg={theme.dim}>
-          agent_init_ok
-        </text>
-      )
-
+      return renderKeyValues(`init-ok-${i}`, 'agent_init_ok', ['adapter ready'], 'dim')
     case 'agent_init_failed':
-      return (
-        <text key={i} fg={theme.err}>
-          {`agent_init_failed: ${e.reason ?? ''}`}
-        </text>
-      )
-
+      return renderKeyValues(`init-fail-${i}`, 'agent_init_failed', [e.reason ?? 'unknown error'], 'err')
+    case 'thought':
+      return renderKeyValues(`thought-${i}`, 'thinking', splitLines(e.text ?? ''), 'dim')
+    case 'message': {
+      const role = e.role ?? 'assistant'
+      const label = `${role}${e.adapter ? ` · ${e.adapter}` : ''}${e.model ? ` · ${e.model}` : ''}`
+      return renderKeyValues(`message-${i}`, label, splitLines(e.text ?? ''), 'body')
+    }
+    case 'tool_call':
+      return renderToolCall(e, i)
+    case 'tool_result':
+      return renderToolResult(e, i)
     case 'usage':
-      return (
-        <text key={i} fg={theme.dim}>
-          usage
-        </text>
-      )
-
+      return renderUsage(e, i)
     case 'done':
-      return (
-        <text key={i} fg={theme.ok}>
-          {`done: ${e.summary ?? ''}`}
-        </text>
-      )
-
+      return renderKeyValues(`done-${i}`, 'done', [e.summary ?? 'finished'], 'body')
     case 'error':
-      return (
-        <text key={i} fg={theme.err}>
-          {`error: ${e.message ?? ''}`}
-        </text>
-      )
-
+      return renderKeyValues(`error-${i}`, 'error', [e.message ?? 'unknown error'], 'err')
+    case 'user_prompt':
+      return renderKeyValues(`user-${i}`, 'user', splitLines(e.text), 'dim')
     default:
-      return (
-        <text key={i}>
-          {JSON.stringify(e)}
-        </text>
-      )
+      return renderKeyValues(`event-${i}`, 'event', ['unknown event'], 'dim')
   }
 }
 
@@ -193,8 +156,9 @@ export function LiveTail({ events, subagentId }: LiveTailProps): React.ReactNode
   const tail = events.slice(-MAX_TAIL_ROWS)
   return (
     <box flexDirection="column">
-      <ToolCallGroup events={tail} />
-      {tail.map((e, i) => renderEvent(e, i))}
+      {tail.length === 0 ? (
+        <text fg={STREAM_DIM}>Waiting for agent events…</text>
+      ) : tail.map((e, i) => renderStreamEvent(e, i))}
     </box>
   )
 }

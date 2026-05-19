@@ -71,6 +71,7 @@ export function Statusline({
   const adapter = selected?.adapter ?? activeAgent ?? 'no adapter'
   const model = selected?.model ?? (selected ? selected.adapter === activeAgent ? activeModel : null : activeModel)
   const adapterModel = model ? `${adapter}:${model}` : adapter
+  const phase = selected?.phase ? `phase:${selected.phase}` : null
   const repo = basename(collapseHome(process.cwd())) || collapseHome(process.cwd())
   const branchLabel = branch ?? '?'
   const task = selected?.intent ? fit(selected.intent, 48) : null
@@ -78,6 +79,7 @@ export function Statusline({
   const segments = [
     `→ ${repo} git:(${branchLabel})`,
     adapterModel,
+    phase,
     `daemon${daemonGlyph}`,
     `uptime ${humanizeSeconds(uptimeSec)}`,
     `[${modeLabel ?? mode}]`,
@@ -88,7 +90,7 @@ export function Statusline({
   if (task && !viewingLabel) segments.push(task)
   if (usage) segments.push(usage)
   if (viewingLabel) segments.push(viewingLabel)
-  const line = fit(segments.join(' | '), width)
+  const line = fit(segments.filter((segment): segment is string => segment !== null).join(' | '), width)
 
   return (
     <box flexDirection="row" width={width}>

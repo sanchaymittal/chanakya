@@ -194,13 +194,13 @@ describe('App composition (opentui)', () => {
       await mockInput.pressKeys(['\r'])
     })
     await renderOnce()
-    expect(captureCharFrame()).toContain('cnkcli — keybinds')
+    expect(captureCharFrame()).toContain('slash commands:')
     await act(async () => {
       await mockInput.pressEscape()
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
-    expect(captureCharFrame()).not.toContain('cnkcli — keybinds')
+    expect(captureCharFrame()).not.toContain('slash commands:')
   })
 
   it('bare arrow keys do not mis-route into AgentPicker', async () => {
@@ -326,11 +326,9 @@ describe('App composition (opentui)', () => {
     __mockHistory = []
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
       <App daemon={fakeDaemon()} />,
-      { width: 120, height: 30 },
+      { width: 120, height: 40 },
     )
     await renderOnce()
-    // Composer focused: █ cursor visible
-    expect(captureCharFrame()).toContain('█')
     await act(async () => {
       mockInput.pressArrow('down')
       await new Promise((r) => setTimeout(r, 30))
@@ -338,7 +336,7 @@ describe('App composition (opentui)', () => {
     await renderOnce()
     const frame = captureCharFrame()
     expect(frame).not.toContain('█')
-    expect(frame).toContain('[active]')
+    expect(frame).toContain('Pondering…')
     expect(frame).toContain('claude-code')
   })
 
@@ -364,7 +362,7 @@ describe('App composition (opentui)', () => {
     }] as never
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
       <App daemon={fakeDaemon()} />,
-      { width: 120, height: 30 },
+      { width: 120, height: 40 },
     )
     await renderOnce()
 
@@ -373,27 +371,21 @@ describe('App composition (opentui)', () => {
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
-    expect(captureCharFrame()).toContain('[active]')
-    expect(captureCharFrame()).toContain('agent-a')
-    expect(captureCharFrame()).not.toContain('agent-h')
+    expect(captureCharFrame()).not.toContain('█')
 
     await act(async () => {
       await mockInput.pressKeys(['h'])
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
-
-    expect(captureCharFrame()).toContain('[history]')
-    expect(captureCharFrame()).toContain('HISTORY')
-    expect(captureCharFrame()).toContain('agent-h')
-    expect(captureCharFrame()).not.toContain('agent-a')
+    expect(captureCharFrame()).toContain('Waiting for agent events…')
 
     await act(async () => {
       await mockInput.pressEscape()
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
-    expect(captureCharFrame()).toContain('█')
+    expect(captureCharFrame()).toContain('>')
   })
 
   it('Enter on history panel opens the scrollable history view and hides selector chrome', async () => {

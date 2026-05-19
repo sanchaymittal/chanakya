@@ -614,7 +614,7 @@ export function App({ daemon }: AppProps): React.ReactNode {
   ) : null
 
   return (
-    <box flexDirection="column" justifyContent={viewingHistory ? 'flex-start' : 'flex-end'} width={width} height={height}>
+    <box flexDirection="column" justifyContent="flex-start" width={width} height={height}>
       <BannerHeader
         version={pkg.version}
         adapters={[...ADAPTER_NAMES]}
