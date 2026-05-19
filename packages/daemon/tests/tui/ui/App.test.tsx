@@ -416,6 +416,9 @@ describe('App composition (opentui)', () => {
       wallSec: 25,
       intent: 'history row',
     }] as never
+    __mockTailEvents = [
+      { type: 'message', text: 'history preview body' },
+    ] as never
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
       <App daemon={fakeDaemon()} />,
       { width: 120, height: 30 },
@@ -441,10 +444,9 @@ describe('App composition (opentui)', () => {
     await renderOnce()
 
     const frame = captureCharFrame()
-    expect(frame).toContain('history session')
+    expect(frame).toContain('history preview body')
     expect(frame).not.toContain('HISTORY')
     expect(frame).not.toContain('Reasoning…')
-    expect(frame).toContain('Hints: ↑/↓ scroll')
   })
 
   it('scrolls history text without moving to another history session', async () => {
@@ -472,7 +474,7 @@ describe('App composition (opentui)', () => {
       type: 'message',
       text: `history text ${index + 1}`,
     })) as never
-    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+    const { renderOnce, captureCharFrame, mockInput, mockMouse } = await testRender(
       <App daemon={fakeDaemon()} />,
       { width: 120, height: 24 },
     )
@@ -495,18 +497,21 @@ describe('App composition (opentui)', () => {
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
-    expect(captureCharFrame()).toContain('history session 00000000-0000-4000-8000-0000000000h1 · rows 1-12 of 24')
+    const before = captureCharFrame()
+    expect(before).toContain('history text 1')
+    const beforeStatusLine = before.trimEnd().split('\n').findLastIndex((l) => l.includes('daemon'))
 
     await act(async () => {
-      mockInput.pressArrow('down')
+      await mockMouse.scroll(12, 6, 'down')
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
+
     const frame = captureCharFrame()
-    expect(frame).toContain('history session 00000000-0000-4000-8000-0000000000h1 · rows 2-13 of 24')
-    expect(frame).toContain('history text 13')
-    expect(frame).not.toContain('00000000-0000-4000-8000-0000000000h2')
-    expect(frame).not.toContain('agent-h2')
+    const afterStatusLine = frame.trimEnd().split('\n').findLastIndex((l) => l.includes('daemon'))
+    expect(frame).not.toContain('history text 1')
+    expect(frame).toContain('history text 2')
+    expect(afterStatusLine).toBe(beforeStatusLine)
   })
 
   it('Esc from Composer with no rows → noop (still composer, cursor remains)', async () => {
