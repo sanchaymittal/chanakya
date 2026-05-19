@@ -245,9 +245,42 @@ describe('ChatView', () => {
       await renderOnce()
       const frame = captureCharFrame()
       expect(frame).toContain('history session hist-1')
-      expect(frame).toContain('[meta] gemini cwd=/x intent=review pr')
-      expect(frame).toContain('[error] failed')
+      expect(frame).toContain('gemini · /x')
+      expect(frame).not.toContain('intent=review pr')
+      expect(frame).toContain('failed')
       expect(frame).not.toContain('HISTORY')
+    })
+
+    it('renders assistant markdown without role-prefix spam', async () => {
+      const events = [
+        { type: 'subagent_started', agent: 'gemini', model: 'gemini-2.5-flash', cwd: '/repo', intent: 'long investigation prompt that should not fill the transcript body' },
+        { type: 'message', text: '**Telemetry**\n- harvests usage\n- keeps summary' },
+        { type: 'usage', sessionLevel: true, inputTokens: 100, outputTokens: 20, cachedTokens: 5, durationMs: 1000 },
+        { type: 'done', summary: 'finished' },
+      ] as AgentEvent[]
+      const { captureCharFrame, renderOnce } = await testRender(
+        <ChatView
+          events={events}
+          subagentId="hist-2"
+          active={[]}
+          history={[]}
+          selectedActiveId={null}
+          selectedHistoryId="hist-2"
+          focus="panel"
+          panelFocus="history"
+          viewingHistory={true}
+        />,
+        { width: 120, height: 24 },
+      )
+      await renderOnce()
+      const frame = captureCharFrame()
+      expect(frame).toContain('Telemetry')
+      expect(frame).toContain('• harvests usage')
+      expect(frame).toContain('tokens in=100 out=20 cached=5')
+      expect(frame).toContain('finished')
+      expect(frame).not.toContain('[assistant]')
+      expect(frame).not.toContain('[meta]')
+      expect(frame).not.toContain('long investigation prompt')
     })
   })
 

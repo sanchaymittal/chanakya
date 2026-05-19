@@ -9,7 +9,8 @@ import { createScrollbackEmitter, detectMultiplexer, type ScrollbackEmitter } fr
 import type { AgentEvent, HistoryRow } from '../render/types.js'
 import type { SubRow } from '../hooks/useSubagents.js'
 import type { Focus, PanelFocus, SwitcherFocus } from './HintLine.js'
-import { formatTranscriptRowText, transcriptFromEvents } from '../../transcript.js'
+import { transcriptFromEvents, type TranscriptRow } from '../../transcript.js'
+import { parseMarkdown, type MdNode } from '../render/markdown.js'
 
 export interface ChatViewProps {
   events: AgentEvent[]
@@ -77,6 +78,108 @@ function summarizeForScrollback(e: AgentEvent): string {
       return `agent_init_failed: ${a.reason ?? a.message ?? ''}`
     default:
       return JSON.stringify(e)
+  }
+}
+
+function compactPreviewText(text: string, max = 180): string {
+  const singleLine = text.replace(/\s+/g, ' ').trim()
+  if (singleLine.length <= max) return singleLine
+  return `${singleLine.slice(0, Math.max(0, max - 1))}…`
+}
+
+function renderPreviewMarkdownNode(node: MdNode, key: number): React.ReactNode {
+  switch (node.type) {
+    case 'text':
+      return <span key={key} fg={theme.fg}>{node.content}</span>
+    case 'bold':
+      return <b key={key} fg={theme.fg}>{node.content}</b>
+    case 'italic':
+      return <i key={key} fg={theme.dim}>{node.content}</i>
+    case 'code':
+      return <span key={key} fg={theme.info} bg={theme.muted}>{node.content}</span>
+    case 'bullet':
+      return <text key={key} fg={theme.fg}>{`• ${node.content}`}</text>
+    case 'numbered':
+      return <text key={key} fg={theme.fg}>{`${node.number}. ${node.content}`}</text>
+    case 'header':
+      return <text key={key} fg={theme.accent}><b>{node.content}</b></text>
+    case 'codeblock':
+      return (
+        <box key={key} border={true} borderStyle="single" backgroundColor={theme.muted} padding={1}>
+          <text fg={theme.info}>{node.content}</text>
+        </box>
+      )
+  }
+}
+
+function renderPreviewMarkdown(text: string, key: string): React.ReactNode {
+  const nodes = parseMarkdown(text)
+  const rows: React.ReactNode[] = []
+  let inline: React.ReactNode[] = []
+  let inlineKey = 0
+
+  const flushInline = (): void => {
+    if (inline.length === 0) return
+    rows.push(<text key={`${key}-inline-${inlineKey++}`}>{inline}</text>)
+    inline = []
+  }
+
+  nodes.forEach((node, index) => {
+    if (node.type === 'bullet' || node.type === 'numbered' || node.type === 'header' || node.type === 'codeblock') {
+      flushInline()
+      rows.push(renderPreviewMarkdownNode(node, index))
+    } else {
+      inline.push(renderPreviewMarkdownNode(node, index))
+    }
+  })
+  flushInline()
+
+  return <box key={key} flexDirection="column">{rows}</box>
+}
+
+function renderHistoryPreviewRow(row: TranscriptRow, index: number): React.ReactNode {
+  const key = `${row.eventType}-${index}`
+  switch (row.kind) {
+    case 'metadata': {
+      if (row.eventType !== 'subagent_started') {
+        return <text key={key} fg={theme.dim}>{row.text}</text>
+      }
+      const data = row.data ?? {}
+      const agent = typeof data.agent === 'string' ? data.agent : 'unknown'
+      const model = typeof data.model === 'string' ? data.model : ''
+      const cwd = typeof data.cwd === 'string' ? data.cwd : ''
+      return (
+        <text key={key} fg={theme.dim}>
+          {[agent, model, cwd].filter(Boolean).map((part) => compactPreviewText(part, 64)).join(' · ')}
+        </text>
+      )
+    }
+    case 'assistant':
+      return renderPreviewMarkdown(row.text, key)
+    case 'user':
+      return (
+        <box key={key} backgroundColor={theme.muted} padding={1}>
+          <text fg={theme.fg}>{`> ${compactPreviewText(row.text, 220)}`}</text>
+        </box>
+      )
+    case 'thought':
+      return <text key={key} fg={theme.dim}>{compactPreviewText(row.text, 220)}</text>
+    case 'tool':
+      return <text key={key} fg={theme.info}>{`${row.eventType.replace(/^tool_/, '')}: ${compactPreviewText(row.text, 160)}`}</text>
+    case 'usage': {
+      const data = row.data ?? {}
+      const input = typeof data.inputTokens === 'number' ? data.inputTokens : 0
+      const output = typeof data.outputTokens === 'number' ? data.outputTokens : 0
+      const cached = typeof data.cachedTokens === 'number' ? data.cachedTokens : 0
+      const duration = typeof data.durationMs === 'number' ? ` · ${data.durationMs}ms` : ''
+      return <text key={key} fg={theme.dim}>{`tokens in=${input} out=${output} cached=${cached}${duration}`}</text>
+    }
+    case 'terminal':
+      return <text key={key} fg={theme.ok}>{compactPreviewText(row.text || row.eventType, 220)}</text>
+    case 'error':
+      return <text key={key} fg={theme.err}>{compactPreviewText(row.text, 220)}</text>
+    default:
+      return <text key={key} fg={theme.dim}>{compactPreviewText(row.text, 220)}</text>
   }
 }
 
@@ -155,6 +258,8 @@ export function ChatView({
 
   const inlineEvents = events.filter((e) => classifyEvent(e) === 'tail')
   const historyPreview = transcriptFromEvents(subagentId ?? '', events)
+  const maxPreviewRows = Math.max(4, Math.min(18, height - 12))
+  const previewRows = historyPreview.rows.slice(-maxPreviewRows)
 
   return (
     <box flexDirection="column">
@@ -167,9 +272,7 @@ export function ChatView({
           <text fg={theme.accent}>{`history session ${subagentId ?? ''}`}</text>
           {historyPreview.rows.length === 0 ? (
             <text fg={theme.dim}>no history events found</text>
-          ) : historyPreview.rows.map((row, index) => (
-            <text key={index} fg={theme.fg} width={width}>{formatTranscriptRowText(row)}</text>
-          ))}
+          ) : previewRows.map((row, index) => renderHistoryPreviewRow(row, index))}
         </box>
       ) : (
         <LiveTail events={inlineEvents} subagentId={subagentId} />
