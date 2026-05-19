@@ -22,7 +22,7 @@ describe('ChatView', () => {
     expect(captureCharFrame()).toContain('no subagents active')
   })
 
-  it('renders LiveTail event summaries when subagent selected', async () => {
+  it('renders live stream summaries when subagent selected', async () => {
     const events = [
       { type: 'thought', text: 'thinking about it' },
     ] as const as unknown as AgentEvent[]
@@ -39,14 +39,17 @@ describe('ChatView', () => {
     )
     await renderOnce()
     const frame = captureCharFrame()
-    expect(frame).toContain('thought: thinking about it')
+    expect(frame).toContain('thinking')
+    expect(frame).toContain('thinking about it')
   })
 
-  it('renders only tail-class events inline; commit events absent from frame', async () => {
+  it('renders live stream events in chronological order', async () => {
     const events = [
-      { type: 'tool_call', name: 'ls', callId: 'c1' },     // commit
-      { type: 'thought', text: 'thinking inline' },        // tail
-      { type: 'message', text: 'committed message' },      // commit
+      { type: 'agent_init_started' },
+      { type: 'tool_call', name: 'ls', args: { path: '/tmp' }, callId: 'c1' },
+      { type: 'message', text: 'committed message' },
+      { type: 'tool_result', callId: 'c1', result: { ok: true } },
+      { type: 'usage', inputTokens: 10, outputTokens: 4, cachedTokens: 2, reasoningOutputTokens: 1, durationMs: 99 },
     ] as const as unknown as AgentEvent[]
     const { captureCharFrame, renderOnce } = await testRender(
       <ChatView
@@ -57,13 +60,17 @@ describe('ChatView', () => {
         selectedActiveId={null}
         selectedHistoryId={null}
       />,
-      { width: 120, height: 10 },
+      { width: 120, height: 40 },
     )
     await renderOnce()
     const frame = captureCharFrame()
-    expect(frame).toContain('thought: thinking inline')
-    expect(frame).not.toContain('tool_call ls')
-    expect(frame).not.toContain('committed message')
+    expect(frame).toContain('waiting for adapter init')
+    expect(frame).toContain('ls')
+    expect(frame).toContain('"path": "/tmp"')
+    expect(frame).toContain('committed message')
+    expect(frame).toContain('result')
+    expect(frame).toContain('in=10')
+    expect(frame).toContain('reasoning=1')
   })
 
   it('commit cursor is monotonic across re-renders with same subagentId (no duplicates)', async () => {
@@ -204,14 +211,11 @@ describe('ChatView', () => {
     await renderOnce()
     const frame = captureCharFrame()
     const lines = frame.split('\n')
-    const thoughtLine = lines.findIndex((l) => l.includes('thought: one'))
     const composerLine = lines.findIndex((l) => l.includes('input prompt'))
     const statuslineLine = lines.findIndex((l) => l.includes('statusline row'))
     const panelLine = lines.findIndex((l) => l.includes('no subagents'))
-    expect(thoughtLine).toBeGreaterThanOrEqual(0)
-    expect(composerLine).toBeGreaterThan(thoughtLine)
+    expect(composerLine).toBeGreaterThanOrEqual(0)
     expect(statuslineLine).toBeGreaterThan(composerLine)
-    expect(panelLine).toBeGreaterThan(thoughtLine)
     expect(panelLine).toBeGreaterThan(statuslineLine)
   })
 
@@ -283,6 +287,61 @@ describe('ChatView', () => {
       expect(frame).not.toContain('[assistant]')
       expect(frame).not.toContain('[meta]')
       expect(frame).not.toContain('long investigation prompt')
+    })
+
+    it('shows a waiting state when an active stream has no events yet', async () => {
+      const { captureCharFrame, renderOnce } = await testRender(
+        <ChatView
+          events={[]}
+          subagentId="run-1"
+          active={[]}
+          history={[]}
+          selectedActiveId={null}
+          selectedHistoryId={null}
+          focus="panel"
+          panelFocus="active"
+        />,
+        { width: 120, height: 24 },
+      )
+      await renderOnce()
+      expect(captureCharFrame()).toContain('Waiting for agent events…')
+    })
+
+    it('scrolls the active stream without moving footer chrome', async () => {
+      const events = Array.from({ length: 30 }, (_, index) => ({
+        type: 'message',
+        text: `active message ${index + 1}`,
+      })) as AgentEvent[]
+      const { captureCharFrame, renderOnce, mockMouse } = await testRender(
+        <ChatView
+          events={events}
+          subagentId="run-2"
+          active={[]}
+          history={[]}
+          selectedActiveId="run-2"
+          selectedHistoryId={null}
+          composer={<text>composer footer</text>}
+          statusline={<text>statusline footer</text>}
+          focus="panel"
+          panelFocus="active"
+        />,
+        { width: 120, height: 24 },
+      )
+      await renderOnce()
+      const before = captureCharFrame()
+      expect(before).toContain('active message 30')
+      expect(before).toContain('statusline footer')
+
+      await act(async () => {
+        await mockMouse.scroll(12, 8, 'up')
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      await renderOnce()
+
+      const after = captureCharFrame()
+      expect(after).toContain('statusline footer')
+      expect(after).toContain('active message 25')
+      expect(after).not.toContain('active message 30')
     })
 
     it('scrolls the transcript pane without moving footer chrome', async () => {

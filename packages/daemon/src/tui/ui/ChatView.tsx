@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useKeyboard, useTerminalDimensions } from '@opentui/react'
 import type { ScrollBoxRenderable } from '@opentui/core'
 import { LiveTail, MAX_TAIL_ROWS } from './LiveTail.js'
@@ -182,6 +182,10 @@ export function ChatView({
   const committedCount = useRef<number>(0)
   const prevSubagentId = useRef(subagentId)
   const historyScrollRef = useRef<ScrollBoxRenderable | null>(null)
+  const activeScrollRef = useRef<ScrollBoxRenderable | null>(null)
+  const [activeAutoFollow, setActiveAutoFollow] = useState(true)
+  const [activeNewEvents, setActiveNewEvents] = useState(0)
+  const prevActiveEventCount = useRef(events.length)
 
   // Initialize ScrollbackEmitter once per mount (outside test env).
   // Skip if an emitter was injected (test mode).
@@ -255,6 +259,95 @@ export function ChatView({
     }
   })
 
+  const activeStreamHeight = Math.max(4, height - (showBottomPanel ? 14 : 8))
+
+  useEffect(() => {
+    if (viewingHistory) return
+    setActiveAutoFollow(true)
+    setActiveNewEvents(0)
+    prevActiveEventCount.current = events.length
+    activeScrollRef.current?.scrollTo({ x: 0, y: 0 })
+  }, [subagentId, viewingHistory])
+
+  useEffect(() => {
+    if (viewingHistory || subagentId === null) return
+    const ref = activeScrollRef.current
+    if (!ref) return
+    if (activeAutoFollow) {
+      ref.scrollTo({ x: 0, y: ref.scrollHeight })
+      setActiveNewEvents(0)
+    } else {
+      const delta = Math.max(0, events.length - prevActiveEventCount.current)
+      if (delta > 0) setActiveNewEvents((n) => n + delta)
+    }
+    prevActiveEventCount.current = events.length
+  }, [events.length, activeAutoFollow, subagentId, viewingHistory])
+
+  const syncActiveFollowState = (): void => {
+    const ref = activeScrollRef.current
+    if (!ref) return
+    const atBottom = ref.scrollTop >= Math.max(0, ref.scrollHeight - activeStreamHeight - 1)
+    setActiveAutoFollow(atBottom)
+    if (atBottom) setActiveNewEvents(0)
+  }
+
+  const scrollActive = (delta: number | { x: number; y: number }, unit?: 'absolute' | 'viewport' | 'content' | 'step'): void => {
+    const ref = activeScrollRef.current
+    if (!ref) return
+    ref.scrollBy(delta, unit)
+    syncActiveFollowState()
+  }
+
+  const onActiveMouseScroll = (event: any): void => {
+    if (viewingHistory || subagentId === null) return
+    const direction = event.scroll?.direction
+    const delta = event.scroll?.delta ?? 1
+    if (direction === 'up') {
+      setActiveAutoFollow(false)
+      scrollActive(-delta, 'step')
+    } else if (direction === 'down') {
+      scrollActive(delta, 'step')
+    }
+  }
+
+  useKeyboard((key) => {
+    if (viewingHistory || subagentId === null) return
+    if (focus !== 'panel' || panelFocus !== 'active') return
+    const atBottom = (): void => {
+      const ref = activeScrollRef.current
+      if (!ref) return
+      const bottom = ref.scrollHeight
+      ref.scrollTo({ x: 0, y: bottom })
+      setActiveAutoFollow(true)
+      setActiveNewEvents(0)
+    }
+    if (key.name === 'pageup' || key.sequence === 'k') {
+      setActiveAutoFollow(false)
+      scrollActive(-1, key.name === 'pageup' ? 'viewport' : 'step')
+      key.preventDefault()
+      key.stopPropagation()
+      return
+    }
+    if (key.name === 'pagedown' || key.sequence === 'j') {
+      scrollActive(1, key.name === 'pagedown' ? 'viewport' : 'step')
+      key.preventDefault()
+      key.stopPropagation()
+      return
+    }
+    if (key.name === 'home' || key.sequence === 'g') {
+      setActiveAutoFollow(false)
+      activeScrollRef.current?.scrollTo({ x: 0, y: 0 })
+      key.preventDefault()
+      key.stopPropagation()
+      return
+    }
+    if (key.name === 'end' || key.sequence === 'G') {
+      atBottom()
+      key.preventDefault()
+      key.stopPropagation()
+    }
+  })
+
   const transcriptHeight = Math.max(4, height - 7)
 
   // Commit every new commit-class event since the last render. The commit
@@ -283,7 +376,7 @@ export function ChatView({
     committedCount.current = events.length
   }
 
-  const inlineEvents = events.filter((e) => classifyEvent(e) === 'tail')
+  const liveEvents = events
   const historyPreview = transcriptFromEvents(subagentId ?? '', events)
   return (
     <box flexDirection="column">
@@ -316,8 +409,34 @@ export function ChatView({
             </box>
           </scrollbox>
         </>
+      ) : subagentId === null ? (
+        <box flexDirection="column">
+          <text>no subagents active — dispatch one to view its tail</text>
+        </box>
+      ) : liveEvents.length === 0 ? (
+        <box flexDirection="column" justifyContent="center" alignItems="center" height={activeStreamHeight}>
+          <text fg={HISTORY_DIM}>Waiting for agent events…</text>
+        </box>
       ) : (
-        <LiveTail events={inlineEvents} subagentId={subagentId} />
+        <box flexDirection="column">
+          <scrollbox
+            key={subagentId ?? 'active'}
+            ref={activeScrollRef}
+            focused={focus === 'panel' && panelFocus === 'active'}
+            stickyScroll={activeAutoFollow}
+            stickyStart="bottom"
+            viewportCulling={true}
+            scrollY={true}
+            backgroundColor="#000000"
+            height={activeStreamHeight}
+            onMouseScroll={onActiveMouseScroll}
+          >
+            <LiveTail events={liveEvents} subagentId={subagentId} />
+          </scrollbox>
+          {!activeAutoFollow && activeNewEvents > 0 ? (
+            <text fg={HISTORY_DIM}>{`new events · ${activeNewEvents}`}</text>
+          ) : null}
+        </box>
       )}
       {log.length > 0 && !viewingHistory ? (
         <box flexDirection="column">

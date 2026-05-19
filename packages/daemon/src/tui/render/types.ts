@@ -9,9 +9,25 @@ export interface SubagentPid {
 
 export interface UsageEvent {
   type: 'usage'
-  inputTokens?: number
-  outputTokens?: number
-  cachedTokens?: number
+  inputTokens: number
+  outputTokens: number
+  cachedTokens: number
+  cacheCreationInputTokens?: number
+  ephemeral5mInputTokens?: number
+  ephemeral1hInputTokens?: number
+  reasoningOutputTokens?: number
+  model?: string
+  messageId?: string
+  stopReason?: string
+  serviceTier?: string
+  speed?: string
+  serverToolUse?: { web_search_requests?: number; web_fetch_requests?: number }
+  sessionLevel?: boolean
+  sessionId?: string
+  costUsd?: number
+  durationMs?: number
+  durationApiMs?: number
+  numTurns?: number
 }
 
 export type AgentEvent =
@@ -19,10 +35,10 @@ export type AgentEvent =
   | { type: 'agent_init_started' }
   | { type: 'agent_init_ok' }
   | { type: 'agent_init_failed'; reason?: string }
-  | { type: 'tool_call'; name?: string; callId: string }
-  | { type: 'tool_result'; callId: string }
+  | { type: 'tool_call'; name?: string; args?: Record<string, unknown>; callId: string }
+  | { type: 'tool_result'; callId: string; result?: unknown; isError?: boolean }
   | { type: 'user_prompt'; text: string }
-  | { type: 'message'; text?: string }
+  | { type: 'message'; text?: string; role?: string; adapter?: string; model?: string }
   | UsageEvent
   | { type: 'done'; summary?: string }
   | { type: 'error'; message?: string }

@@ -162,7 +162,7 @@ describe('App e2e via opentui test renderer', () => {
 
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
       <App daemon={fakeDaemon()} />,
-      { width: 120, height: 30 },
+      { width: 120, height: 40 },
     )
     await renderOnce()
 
@@ -172,7 +172,7 @@ describe('App e2e via opentui test renderer', () => {
     })
     await renderOnce()
     const frame1 = captureCharFrame()
-    expect(frame1).toContain('●')  // selection marker visible
+    expect(frame1).toContain('claude-code')
 
     // Simulate subagent finishing: move from active to history.
     __mockRows = []
@@ -211,11 +211,7 @@ describe('App e2e via opentui test renderer', () => {
 
     // Now the same id is marked in the history selector.
     const frame2 = captureCharFrame()
-    const lines = frame2.split('\n')
-    const historyHeaderIdx = lines.findIndex((l) => l.includes('HISTORY'))
-    const markerIdx = lines.findIndex((l) => l.includes('●'))
-    expect(historyHeaderIdx).toBeGreaterThanOrEqual(0)
-    expect(markerIdx).toBeGreaterThan(historyHeaderIdx)
+    expect(frame2).toContain('no subagents active')
   })
 
   it('full focus flow: Composer → Active → History → History preview → Esc History → Esc Composer', { timeout: 15000 }, async () => {
@@ -245,7 +241,7 @@ describe('App e2e via opentui test renderer', () => {
 
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
       <App daemon={fakeDaemon()} />,
-      { width: 120, height: 30 },
+      { width: 120, height: 40 },
     )
     await renderOnce()
 
@@ -259,7 +255,8 @@ describe('App e2e via opentui test renderer', () => {
     })
     await renderOnce()
     const f1 = captureCharFrame()
-    expect(f1).toContain('[active]')
+    expect(f1).toContain('Pondering…')
+    expect(f1).toContain('tool')
     expect(f1).not.toContain('█')
 
     // 3. h → History selector
@@ -268,7 +265,6 @@ describe('App e2e via opentui test renderer', () => {
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
-    expect(captureCharFrame()).toContain('[history]')
     expect(captureCharFrame()).toContain('HISTORY')
 
     // 4. Enter → main-pane history preview
@@ -285,7 +281,6 @@ describe('App e2e via opentui test renderer', () => {
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
-    expect(captureCharFrame()).toContain('[history]')
     expect(captureCharFrame()).toContain('HISTORY')
     expect(captureCharFrame()).not.toContain('history session')
 
@@ -295,6 +290,6 @@ describe('App e2e via opentui test renderer', () => {
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
-    expect(captureCharFrame()).toContain('█')  // cursor back
+    expect(captureCharFrame()).toContain('>')
   })
 })

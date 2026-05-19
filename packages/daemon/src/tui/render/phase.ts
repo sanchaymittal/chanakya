@@ -183,9 +183,9 @@ export function readAllUsageEvents(subagentId: string): UsageEvent[] {
       if (ev?.type === 'usage') {
         out.push({
           type: 'usage',
-          ...(ev.inputTokens !== undefined ? { inputTokens: ev.inputTokens } : {}),
-          ...(ev.outputTokens !== undefined ? { outputTokens: ev.outputTokens } : {}),
-          ...(ev.cachedTokens !== undefined ? { cachedTokens: ev.cachedTokens } : {}),
+          inputTokens: ev.inputTokens ?? 0,
+          outputTokens: ev.outputTokens ?? 0,
+          cachedTokens: ev.cachedTokens ?? 0,
         })
       }
     } catch {
