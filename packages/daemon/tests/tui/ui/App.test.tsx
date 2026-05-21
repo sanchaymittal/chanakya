@@ -194,13 +194,29 @@ describe('App composition (opentui)', () => {
       await mockInput.pressKeys(['\r'])
     })
     await renderOnce()
-    expect(captureCharFrame()).toContain('slash commands:')
+    expect(captureCharFrame()).toContain('/help')
     await act(async () => {
       await mockInput.pressEscape()
       await new Promise((r) => setTimeout(r, 30))
     })
     await renderOnce()
-    expect(captureCharFrame()).not.toContain('slash commands:')
+    expect(captureCharFrame()).not.toContain('/help')
+  })
+
+  it('shows slash suggestions while typing a slash command', async () => {
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 120, height: 40 },
+    )
+    await renderOnce()
+    await act(async () => {
+      await mockInput.typeText('/a')
+    })
+    await renderOnce()
+    const frame = captureCharFrame()
+    expect(frame).toContain('slash suggestions')
+    expect(frame).toContain('/adapter · open adapter switcher')
+    expect(frame).toContain('/adapter [name]')
   })
 
   it('bare arrow keys do not mis-route into AgentPicker', async () => {

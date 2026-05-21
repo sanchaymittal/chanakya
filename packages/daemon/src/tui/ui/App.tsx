@@ -21,6 +21,7 @@ import { readHistory, appendHistory } from '../state/history.js'
 import { readMode, writeMode, type Mode } from '../state/mode.js'
 import { parseSlash } from '../slash/parser.js'
 import { runHandler, type HandlerContext } from '../slash/handlers.js'
+import { SLASH_COMMANDS } from '../slash/commands.js'
 import {
   ADAPTER_NAMES,
   defaultModelForAdapter,
@@ -685,7 +686,9 @@ export function App({ daemon }: AppProps): React.ReactNode {
           <text>  ↑ / ↓ in prompt   cycle prompt history / drop into selector</text>
           <text>  j/k               navigate switchers</text>
           <text> </text>
-          <text>slash commands: /adapter  /model  /codingagent  /dispatch  /cancel  /help  /quit</text>
+          {SLASH_COMMANDS.map((command) => (
+            <text key={command.name}>{`/${command.name}  ${command.summary}  (${command.usage})`}</text>
+          ))}
           <text> </text>
           <text>press q or Esc to close</text>
         </box>
