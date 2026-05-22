@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react'
 import { useKeyboard, useTerminalDimensions } from '@opentui/react'
 import { theme } from './theme.js'
+import { SlashSuggestions } from './SlashSuggestions.js'
+import { slashSuggestions } from '../slash/commands.js'
 
 export interface ComposerProps {
   activeAgent: string | null
@@ -110,8 +112,12 @@ export function Composer({
   const cursor = disabled ? '' : '█'
   const textColor = disabled ? theme.dim : theme.fg
   const agentTextColor = disabled ? theme.dim : theme.accent
+  const suggestions = disabled ? [] : slashSuggestions(buf)
   return (
     <box flexDirection="column" width={width} backgroundColor={theme.muted} padding={1}>
+      {suggestions.length > 0 ? (
+        <SlashSuggestions suggestions={suggestions} width={width} />
+      ) : null}
       {activeAgent ? (
         <text fg={agentTextColor}>{`@${activeAgent}${activeModel ? `/${activeModel}` : ''}`}</text>
       ) : null}

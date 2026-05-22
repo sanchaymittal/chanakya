@@ -6,6 +6,7 @@ import {
   listModelsForAdapter,
   type AdapterName,
 } from '../daemon/adapters.js'
+import type { Mode } from '../state/mode.js'
 import type { ParsedSlash } from './parser.js'
 
 export interface HandlerContext {
@@ -15,6 +16,7 @@ export interface HandlerContext {
   activeModel?(adapter: AdapterName): string | null
   openAdapterSwitcher?(): void
   openModelSwitcher?(): void
+  setMode?(mode: Mode): void
   dispatch(agent: AdapterName, intent: string): Promise<string>
   cancel(subagentId: string): Promise<{ ok: boolean }>
   quit(): void
@@ -58,6 +60,14 @@ export async function runHandler(p: ParsedSlash, c: HandlerContext): Promise<voi
       }
       c.setActiveModel?.(adapter, model)
       c.log(`model for ${adapter}: ${model}`)
+      return
+    }
+    case 'cockpit': {
+      c.setMode?.('cockpit')
+      return
+    }
+    case 'chat': {
+      c.setMode?.('chat')
       return
     }
     case 'dispatch': {
