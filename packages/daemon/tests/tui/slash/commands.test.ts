@@ -5,6 +5,7 @@ describe('slashSuggestions', () => {
   it('returns all commands for bare slash input', () => {
     const suggestions = slashSuggestions('/')
     expect(suggestions.map((command) => command.name)).toContain('adapter')
+    expect(suggestions.map((command) => command.name)).toContain('cockpit')
     expect(suggestions.map((command) => command.name)).toContain('quit')
   })
 

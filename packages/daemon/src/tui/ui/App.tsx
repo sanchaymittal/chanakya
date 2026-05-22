@@ -474,6 +474,9 @@ export function App({ daemon }: AppProps): React.ReactNode {
     },
     activeAgent: () => activeAgent,
     activeModel: (adapter) => activeModelByAdapter[adapter] ?? defaultModelForAdapter(adapter) ?? null,
+    setMode: (nextMode) => {
+      switchMode(nextMode)
+    },
     dispatch: async (agent, intent) =>
       daemon.dispatch({
         agent,

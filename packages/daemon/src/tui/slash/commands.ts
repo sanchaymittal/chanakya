@@ -8,6 +8,8 @@ export interface SlashCommandDefinition {
 export const SLASH_COMMANDS: readonly SlashCommandDefinition[] = [
   { name: 'adapter', summary: 'open adapter switcher', usage: '/adapter [name]', aliases: ['a'] },
   { name: 'model', summary: 'open model switcher', usage: '/model [name]', aliases: ['m'] },
+  { name: 'cockpit', summary: 'switch to cockpit view', usage: '/cockpit' },
+  { name: 'chat', summary: 'switch to chat view', usage: '/chat' },
   { name: 'codingagent', summary: 'set active agent', usage: '/codingagent <name>' },
   { name: 'dispatch', summary: 'dispatch an agent task', usage: '/dispatch <agent> <intent>' },
   { name: 'cancel', summary: 'cancel a run', usage: '/cancel <subagentId|.>' },
@@ -20,7 +22,7 @@ function matchesPrefix(command: SlashCommandDefinition, prefix: string): boolean
   return command.aliases?.some((alias) => alias.startsWith(prefix)) ?? false
 }
 
-export function slashSuggestions(input: string, max = 7): SlashCommandDefinition[] {
+export function slashSuggestions(input: string, max = 9): SlashCommandDefinition[] {
   const trimmed = input.trimStart()
   if (!trimmed.startsWith('/')) return []
   const fragment = trimmed.slice(1).split(/\s+/)[0].toLowerCase()

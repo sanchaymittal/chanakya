@@ -154,6 +154,28 @@ describe('App composition (opentui)', () => {
     }))
   })
 
+  it('/cockpit switches to cockpit mode and /chat returns to chat', async () => {
+    const { renderOnce, captureCharFrame, mockInput } = await testRender(
+      <App daemon={fakeDaemon()} />,
+      { width: 160, height: 30 },
+    )
+    await renderOnce()
+
+    await act(async () => {
+      await mockInput.typeText('/cockpit')
+      await mockInput.pressKeys(['\r'])
+    })
+    await renderOnce()
+    expect(captureCharFrame()).toContain('cockpit')
+
+    await act(async () => {
+      await mockInput.typeText('/chat')
+      await mockInput.pressKeys(['\r'])
+    })
+    await renderOnce()
+    expect(captureCharFrame()).not.toContain('cockpit')
+  })
+
   it('closes AgentPicker on Esc', async () => {
     const { renderOnce, captureCharFrame, mockInput } = await testRender(
       <App daemon={fakeDaemon()} />,
