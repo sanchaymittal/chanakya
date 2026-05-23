@@ -101,7 +101,16 @@ export function supportsNativeChildRoute(agent: AdapterName): boolean {
 }
 
 export function listModelsForAdapter(agent: AdapterName): readonly AdapterModelProfile[] {
-  return ADAPTER_MODEL_CATALOG[agent].models
+  const models = ADAPTER_MODEL_CATALOG[agent].models
+  const seen = new Set<string>()
+  const result: AdapterModelProfile[] = []
+  for (const m of models) {
+    if (!seen.has(m.id)) {
+      seen.add(m.id)
+      result.push(m)
+    }
+  }
+  return result
 }
 
 export function defaultModelForAdapter(agent: AdapterName): string | undefined {

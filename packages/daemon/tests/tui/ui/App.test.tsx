@@ -96,8 +96,8 @@ describe('App composition (opentui)', () => {
     )
     await renderOnce()
 
-    expect(captureCharFrame()).toContain('@gemini/gemini-2.5-flash')
-    expect(captureCharFrame()).toContain('gemini:gemini-2.5-flash')
+    expect(captureCharFrame()).toContain('@gemini/gemini-3.5-flash')
+    expect(captureCharFrame()).toContain('gemini:gemini-3.5-flash')
 
     await act(async () => {
       mockInput.pressKey('m')
@@ -106,7 +106,7 @@ describe('App composition (opentui)', () => {
     await renderOnce()
 
     expect(captureCharFrame()).toContain('MODEL — gemini')
-    expect(captureCharFrame()).toContain('gemini-2.5-flash')
+    expect(captureCharFrame()).toContain('gemini-3.5-flash')
   })
 
   it('opens Adapter switcher on Shift+A', async () => {
@@ -133,12 +133,12 @@ describe('App composition (opentui)', () => {
     await renderOnce()
 
     await act(async () => {
-      await mockInput.typeText('/model gemini-2.5-flash')
+      await mockInput.typeText('/model gemini-3.5-flash')
       await mockInput.pressKeys(['\r'])
     })
     await renderOnce()
-    expect(captureCharFrame()).toContain('model for gemini: gemini-2.5-flash')
-    expect(captureCharFrame()).toContain('@gemini/gemini-2.5-flash')
+    expect(captureCharFrame()).toContain('model for gemini: gemini-3.5-flash')
+    expect(captureCharFrame()).toContain('@gemini/gemini-3.5-flash')
 
     await act(async () => {
       await mockInput.typeText('use selected model')
@@ -150,7 +150,7 @@ describe('App composition (opentui)', () => {
     expect(daemon.dispatch).toHaveBeenCalledWith(expect.objectContaining({
       agent: 'gemini',
       intent: 'use selected model',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash',
     }))
   })
 
