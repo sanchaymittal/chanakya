@@ -205,7 +205,7 @@ describe('readAllUsageEvents', () => {
     appendFileSync(path, lines)
     const usage = readAllUsageEvents(id)
     expect(usage).toEqual([
-      { type: 'usage', inputTokens: 100, outputTokens: 50 },
+      { type: 'usage', inputTokens: 100, outputTokens: 50, cachedTokens: 0 },
       { type: 'usage', inputTokens: 200, outputTokens: 75, cachedTokens: 10 },
     ])
   })

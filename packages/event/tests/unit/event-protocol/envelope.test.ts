@@ -101,7 +101,7 @@ describe('buildTerminalEnvelope', () => {
     expect(env.data['errorMessage']).toBe('auth')
   })
 
-  it('done summary sliced to 2048 chars', () => {
+  it('bounds long summaries and exposes a resultRef for full output', () => {
     const longSummary = 'a'.repeat(3000)
     const env = buildTerminalEnvelope({
       subagentId: '00000000-0000-4000-8000-000000000000',
@@ -115,6 +115,10 @@ describe('buildTerminalEnvelope', () => {
       sequence: 1,
     })
     expect((env.data['summary'] as string).length).toBe(2048)
+    expect(env.data['summaryTruncated']).toBe(true)
+    expect(env.data['summaryChars']).toBe(3000)
+    expect(env.data['summaryLimitChars']).toBe(2048)
+    expect(env.data['resultRef']).toBe('cnk://localhost/runtime/daemon/subagent/00000000-0000-4000-8000-000000000000/transcript')
   })
 
   it('time is RFC3339 UTC with millisecond precision', () => {

@@ -4,12 +4,12 @@
  * with drainAndExit. (cli/daemon-cmd.ts wiring is signal-driven and tested
  * via this integration: real RPC against in-process daemon.)
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { connect } from 'node:net'
 import { startDaemon } from '../src/daemon/index.js'
-import { drainAndExit, ndjsonReader, ndjsonWriter } from '@sanchaymittal/cnk-runtime'
+import { drainAndExit, ndjsonReader, ndjsonWriter, UdsClient } from '@sanchaymittal/cnk-runtime'
 
 function tmpSock(): string {
   return path.join(tmpdir(), `cnk-drain-${Date.now()}-${Math.random().toString(36).slice(2)}.sock`)
@@ -52,5 +52,19 @@ describe('daemon drain integration', () => {
     count = 0
     await drain
     expect(drained).toBe(true)
+  })
+
+  it('registers an optional shutdown RPC callback', async () => {
+    const sock = tmpSock()
+    const onShutdown = vi.fn()
+    const handle = await startDaemon({ socketPath: sock, onShutdown })
+    const client = new UdsClient(sock)
+
+    await expect(client.call('shutdown', {})).resolves.toEqual({ ok: true })
+    await new Promise((r) => setImmediate(r))
+
+    expect(onShutdown).toHaveBeenCalledTimes(1)
+    await client.close()
+    await handle.close()
   })
 })

@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { makeCnkHome } from './helpers/jsonl-fixture'
+import { makeCnkHome } from '../../daemon/tests/helpers/jsonl-fixture.js'
 import { SeqStore } from '../src/storage/seq-store-jsonl'
 
 describe('cross-recovery from events/*.jsonl', () => {

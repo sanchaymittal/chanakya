@@ -71,4 +71,43 @@ describe('computeUsage — adapter session-level fallback', () => {
       outputTokens: 100,
     })
   })
+
+  it('aggregates CNK usage events when an adapter has no session-level sidecar', () => {
+    const subagentId = '00000000-0000-4000-8000-000000000124'
+    const subagentsDir = join(dir, 'subagents')
+    mkdirSync(subagentsDir, { recursive: true })
+    const subagentJsonlPath = join(subagentsDir, `${subagentId}.jsonl`)
+    writeFileSync(subagentJsonlPath, [
+      JSON.stringify({
+        ts: '2026-05-19T00:00:00.000Z',
+        event: { type: 'subagent_started', agent: 'mock', model: 'mock-model', cwd: '/repo' },
+      }),
+      JSON.stringify({
+        ts: '2026-05-19T00:00:01.000Z',
+        event: { type: 'usage', inputTokens: 100, outputTokens: 50, cachedTokens: 10 },
+      }),
+      JSON.stringify({
+        ts: '2026-05-19T00:00:02.000Z',
+        event: { type: 'usage', inputTokens: 25, outputTokens: 5, cachedTokens: 1 },
+      }),
+      JSON.stringify({
+        ts: '2026-05-19T00:00:03.000Z',
+        event: { type: 'done', summary: 'ok' },
+      }),
+    ].join('\n') + '\n')
+
+    const result = computeUsage(subagentId, { subagentJsonlPath })
+
+    expect(result.sessionId).toBe(subagentId)
+    expect(result.model).toBe('mock-model')
+    expect(result.turns).toBe(2)
+    expect(result.tokens).toEqual({
+      input: 125,
+      output: 55,
+      cacheCreate5m: 0,
+      cacheCreate1h: 0,
+      cacheRead: 11,
+    })
+    expect(result.cost.total).toBe(0)
+  })
 })

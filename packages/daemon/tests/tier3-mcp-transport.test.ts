@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { UdsClient } from '@sanchaymittal/cnk-runtime'
 
 const CLI_PATH = resolve(__dirname, '..', 'dist', 'cli.js')
 const HAS_BUILD = existsSync(CLI_PATH)
@@ -63,6 +64,14 @@ afterEach(async () => {
   } catch {
     // best-effort
   }
+  try {
+    const uds = new UdsClient(join(tmpHome, 'cnkd.sock'))
+    await uds.call('shutdown', {}).catch(() => {})
+    await uds.close()
+  } catch {
+    // best-effort
+  }
+  await new Promise((r) => setTimeout(r, 100))
   rmSync(tmpHome, { recursive: true, force: true })
 })
 

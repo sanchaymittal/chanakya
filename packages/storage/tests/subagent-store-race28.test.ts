@@ -14,7 +14,7 @@ import {
   appendEvent,
   readEventsAfter,
   HOT_EVENTS_CAP,
-} from '../../src/subagent-store.js'
+} from '../src/subagent-store.js'
 
 function makeUUID(n: number): string {
   const hex = n.toString(16).padStart(8, '0')

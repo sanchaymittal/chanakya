@@ -16,6 +16,7 @@ export interface StartDaemonOptions {
   inProcess?: boolean
   socketPath?: string
   registerPing?: boolean
+  onShutdown?: () => void | Promise<void>
 }
 
 export interface DaemonHandle {
@@ -52,6 +53,12 @@ export async function startDaemon(opts: StartDaemonOptions = {}): Promise<Daemon
     // losing route-name keys.
     const handlers: HandlerMap = { ...HANDLERS } as unknown as HandlerMap
     if (opts.registerPing) handlers.ping = async (p: { msg: string }) => ({ pong: p.msg })
+    if (opts.onShutdown) {
+      handlers.shutdown = async () => {
+        setImmediate(() => { void opts.onShutdown?.() })
+        return { ok: true }
+      }
+    }
     stopRpc = await startRpcServer(socketPath, handlers)
   }
 

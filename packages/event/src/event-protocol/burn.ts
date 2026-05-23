@@ -50,19 +50,21 @@ const PRICING: Record<string, PricingRow> = {
   'claude-opus-4-6': { input: 15, output: 75, cacheCreate5m: 18.75, cacheCreate1h: 30, cacheRead: 1.5 },
 }
 
-const DEFAULT_MODEL = 'claude-sonnet-4-6'
+function zeroCost(): BurnCostEstimate {
+  return { input: 0, output: 0, cacheCreate5m: 0, cacheCreate1h: 0, cacheRead: 0, total: 0 }
+}
 
-function pickPricing(model: string): PricingRow {
+function pickPricing(model: string): PricingRow | null {
   if (PRICING[model]) return PRICING[model]!
   for (const key of Object.keys(PRICING)) {
     if (model.startsWith(key)) return PRICING[key]!
   }
-  process.stderr.write(`warn: unknown model "${model}", falling back to ${DEFAULT_MODEL} rates\n`)
-  return PRICING[DEFAULT_MODEL]!
+  return null
 }
 
 export function estimateBurnCost(model: string, tokenUsage: BurnTokenUsage): BurnCostEstimate {
   const rates = pickPricing(model)
+  if (rates === null) return zeroCost()
   const cost = {
     input: (tokenUsage.inputTokens / 1_000_000) * rates.input,
     output: (tokenUsage.outputTokens / 1_000_000) * rates.output,

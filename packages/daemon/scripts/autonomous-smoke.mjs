@@ -17,7 +17,7 @@ const ROUTES = {
 
 async function loadCatalogHelpers() {
   try {
-    const mod = await import(new URL('../dist/adapters/catalog.js', import.meta.url))
+    const mod = await import('@sanchaymittal/cnk-adapters')
     return {
       resolveModelForEffort: mod.resolveModelForEffort,
     }

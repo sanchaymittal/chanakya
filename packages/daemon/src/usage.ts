@@ -225,6 +225,48 @@ function readSessionUsageFromCnkJsonl(path: string): CnkUsageEvent | null {
   return found
 }
 
+function readAggregateUsageFromCnkJsonl(path: string): CnkUsageEvent | null {
+  if (!existsSync(path)) return null
+  let found = false
+  const aggregate: CnkUsageEvent = {
+    type: 'usage',
+    sessionLevel: true,
+    inputTokens: 0,
+    outputTokens: 0,
+    cachedTokens: 0,
+    cacheCreationInputTokens: 0,
+    ephemeral5mInputTokens: 0,
+    ephemeral1hInputTokens: 0,
+    costUsd: 0,
+    numTurns: 0,
+  }
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    try {
+      const parsed = JSON.parse(trimmed) as { event?: CnkUsageEvent }
+      const ev = parsed.event
+      if (ev?.type !== 'usage') continue
+      found = true
+      aggregate.inputTokens = Number(aggregate.inputTokens ?? 0) + Number(ev.inputTokens ?? 0)
+      aggregate.outputTokens = Number(aggregate.outputTokens ?? 0) + Number(ev.outputTokens ?? 0)
+      aggregate.cachedTokens = Number(aggregate.cachedTokens ?? 0) + Number(ev.cachedTokens ?? 0)
+      aggregate.cacheCreationInputTokens = Number(aggregate.cacheCreationInputTokens ?? 0) + Number(ev.cacheCreationInputTokens ?? 0)
+      aggregate.ephemeral5mInputTokens = Number(aggregate.ephemeral5mInputTokens ?? 0) + Number(ev.ephemeral5mInputTokens ?? 0)
+      aggregate.ephemeral1hInputTokens = Number(aggregate.ephemeral1hInputTokens ?? 0) + Number(ev.ephemeral1hInputTokens ?? 0)
+      aggregate.costUsd = Number(aggregate.costUsd ?? 0) + Number(ev.costUsd ?? 0)
+      aggregate.numTurns = Number(aggregate.numTurns ?? 0) + Number(ev.numTurns ?? 1)
+      if (typeof ev.model === 'string') aggregate.model = ev.model
+      if (typeof ev.sessionId === 'string') aggregate.sessionId = ev.sessionId
+      if (typeof ev.durationMs === 'number') aggregate.durationMs = Number(aggregate.durationMs ?? 0) + ev.durationMs
+      if (typeof ev.serviceTier === 'string') aggregate.serviceTier = ev.serviceTier
+    } catch {
+      // skip malformed lines
+    }
+  }
+  return found ? aggregate : null
+}
+
 function readCnkSubagentCwd(subagentId: string): string {
   return readCwdFromCnkJsonl(join(cnkHome(), 'subagents', `${subagentId}.jsonl`))
 }
@@ -395,12 +437,12 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
   // (test seam) since callers explicitly point at a file.
   if (opts.sessionJsonlPath === undefined) {
     if (metadata.agent !== null && !CLAUDE_USAGE_ADAPTERS.has(metadata.agent)) {
-      if (cnkSessionUsage !== null) {
-        return buildUsageFromCnkSessionEvent(subagentId, cwd, metadata, cnkSessionUsage)
+      const cnkUsage = cnkSessionUsage ?? readAggregateUsageFromCnkJsonl(subagentJsonlPath)
+      if (cnkUsage !== null) {
+        return buildUsageFromCnkSessionEvent(subagentId, cwd, metadata, cnkUsage)
       }
       throw new Error(
-        `cnk usage: no session-level usage event found for runId ${subagentId} ` +
-        `(${metadata.agent}). Adapter must emit usage with sessionLevel:true.`,
+        `cnk usage: no usage event found for runId ${subagentId} (${metadata.agent}).`,
       )
     }
   }
@@ -547,7 +589,6 @@ function readCwdFromCnkJsonl(path: string): string {
  */
 const CLAUDE_USAGE_ADAPTERS: ReadonlySet<string> = new Set([
   'claude-code',
-  'mock', // tests
 ])
 
 export function formatHumanReadable(r: UsageResult): string {

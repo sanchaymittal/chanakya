@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
-const FIXTURE_PATH = path.join(__dirname, '../../cnk/tests/fixtures', 'oc-wire-spike-2026-05-09.jsonl')
+const FIXTURE_PATH = path.join(__dirname, '../../daemon/tests/fixtures', 'oc-wire-spike-2026-05-09.jsonl')
 const lines = fs.readFileSync(FIXTURE_PATH, 'utf-8').trim().split('\n')
 const events = lines.map(l => JSON.parse(l))
 

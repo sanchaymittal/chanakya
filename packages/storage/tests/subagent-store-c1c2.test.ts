@@ -7,7 +7,7 @@ import {
   _resetForTests,
   appendEvent,
   readEventsAfter,
-} from '../../src/subagent-store.js'
+} from '../src/subagent-store.js'
 
 /** Generate a deterministic valid UUID v4 from an integer. */
 function makeUUID(n: number): string {

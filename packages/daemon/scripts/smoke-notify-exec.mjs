@@ -13,7 +13,7 @@ if (!existsSync(shimBin)) {
   process.exit(1)
 }
 
-const { bootStores, closeStores } = await import('../dist/event-protocol/registry.js')
+const { bootStores, closeStores } = await import('@sanchaymittal/cnk-event')
 const { dispatch } = await import('../dist/execution/dispatch.js')
 
 await bootStores()

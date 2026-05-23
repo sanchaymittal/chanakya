@@ -27,7 +27,7 @@ function renderLines(lines: string[], key: string, tone: 'body' | 'dim' | 'err' 
 function renderBlock(block: NormalizedEventBlock, key: string): React.ReactNode {
   const headerTone = block.tone === 'err' ? 'err' : 'dim'
   return (
-    <box key={key} flexDirection="column" rowGap={1}>
+    <box key={key} flexDirection="column">
       <text fg={headerTone === 'err' ? theme.err : STREAM_DIM}>{block.header}</text>
       {renderLines(block.body, `${key}-body`, block.tone)}
       {block.meta?.length ? renderLines(block.meta, `${key}-meta`, 'dim') : null}
@@ -39,14 +39,14 @@ export function LiveTail({ events, subagentId }: LiveTailProps): React.ReactNode
   if (subagentId === null) {
     return (
       <box flexDirection="column">
-        <text fg={STREAM_DIM}>No active session. Start or dispatch an agent to see live output here.</text>
+        <text fg={STREAM_DIM}>No active session; no subagents active. Start or dispatch an agent to see live output here.</text>
       </box>
     )
   }
 
   const tail = normalizeStreamEvents(events).slice(-MAX_TAIL_ROWS)
   return (
-    <box flexDirection="column" rowGap={1}>
+    <box flexDirection="column">
       {tail.length === 0 ? (
         <text fg={STREAM_DIM}>Waiting for agent events…</text>
       ) : tail.map((block, i) => renderBlock(block, `${block.type}-${i}`))}

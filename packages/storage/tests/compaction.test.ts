@@ -5,9 +5,9 @@ import { mkdtemp, rm, stat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { AppendLog, Compactor, Snapshot } from '../src/storage/jsonl-store'
-import { makeCnkHome } from './helpers/jsonl-fixture'
+import { makeCnkHome } from '../../daemon/tests/helpers/jsonl-fixture.js'
 import { SubStore } from '../src/storage/sub-store-jsonl'
-import { subsLogPath, subsSnapPath } from '../src/runtime/state-paths.js'
+import { subsLogPath, subsSnapPath } from '@sanchaymittal/cnk-runtime'
 
 // ─── helpers ───────────────────────────────────────────────────────────────
 

@@ -165,7 +165,7 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
 
   cleanup()
 
-  let envelope: { data?: { terminal?: string; summary?: string } }
+  let envelope: { subject?: string; data?: { terminal?: string; summary?: string; summaryTruncated?: boolean } }
   try {
     envelope = JSON.parse(envelopeStr.trim()) as typeof envelope
   } catch (err) {
@@ -174,7 +174,7 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
   }
 
   const terminal = envelope.data?.terminal
-  const summary = envelope.data?.summary ?? ''
+  const summary = resolvePrintableSummary(envelope, subagentId)
 
   if (format === 'json') writeOut(envelopeStr.trim() + '\n')
   else if (format === 'summary') writeOut(summary)
@@ -196,6 +196,26 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
   if (terminal === 'cancelled') return 130
   if (terminal === 'timeout') return 124
   return 2
+}
+
+function resolvePrintableSummary(
+  envelope: { subject?: string; data?: { summary?: string; summaryTruncated?: boolean } },
+  fallbackSubagentId: string | null,
+): string {
+  const summary = envelope.data?.summary ?? ''
+  if (envelope.data?.summaryTruncated !== true) return summary
+  const subject = typeof envelope.subject === 'string' ? envelope.subject : fallbackSubagentId
+  if (!subject) return summary
+  try {
+    const transcript = readTranscript(subject)
+    for (let i = transcript.rows.length - 1; i >= 0; i--) {
+      const row = transcript.rows[i]
+      if (row.kind === 'terminal' || row.kind === 'error') return row.text
+    }
+  } catch {
+    // Fall back to the bounded envelope summary; the resultRef remains in JSON output.
+  }
+  return summary
 }
 
 /**

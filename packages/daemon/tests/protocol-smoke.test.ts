@@ -8,7 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { dispatch } from '../src/execution/dispatch.js'
@@ -47,6 +47,34 @@ async function waitForTerminal(subagentId: string, timeoutMs = 2000): Promise<vo
 }
 
 describe('protocol smoke — dispatch + tail (mock adapter)', () => {
+  async function waitForNotifyFile(path: string, timeoutMs = 2000): Promise<number> {
+    const start = Date.now()
+    while (Date.now() - start < timeoutMs) {
+      if (existsSync(path) && statSync(path).size > 0) return Date.now() - start
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    throw new Error(`notify file did not appear within ${timeoutMs}ms: ${path}`)
+  }
+
+  it('mock dispatch reaches terminal notify within the readiness budget', async () => {
+    const notifyPath = join(tmpHome, 'cnk-ready.json')
+    const { subagentId } = dispatch({
+      intent: 'readiness smoke',
+      agent: 'mock',
+      notify: [{ kind: 'file', path: notifyPath }],
+    })
+
+    const elapsedMs = await waitForNotifyFile(notifyPath)
+    const env = JSON.parse(readFileSync(notifyPath, 'utf8').trim())
+
+    expect(elapsedMs).toBeLessThan(2000)
+    expect(env.subject).toBe(subagentId)
+    expect(env.data.terminal).toBe('done')
+    expect(env.data.summary).toBe('mock done')
+    expect(env.data.tokenUsage).toMatchObject({ inputTokens: 100, outputTokens: 50 })
+    expect(env.data.burn).toMatchObject({ adapter: 'mock', routeType: 'relay', terminalKind: 'done' })
+  })
+
   it('dispatch returns a subagentId; tail returns the full sequence; terminalReached=true after done', async () => {
     const { subagentId } = dispatch({ intent: 'mock smoke', agent: 'mock', notify: makeNotifyForTest(tmpHome, '-smoke') })
     expect(subagentId).toMatch(/^[0-9a-f-]{36}$/)

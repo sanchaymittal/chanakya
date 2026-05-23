@@ -1,26 +1,29 @@
 import { startDaemon } from '../daemon/index.js'
-import { daemonLogPath, sockPath } from '@sanchaymittal/cnk-runtime'
+import { daemonLogPath, ensureDaemonRunning, sockPath } from '@sanchaymittal/cnk-runtime'
 import { reAttachSubagents } from '../daemon/re-attach.js'
 import { drainAndExit, gracefulShutdown } from '@sanchaymittal/cnk-runtime'
 import { closeStores } from '@sanchaymittal/cnk-event'
 import fs from 'node:fs'
 
 const DRAIN_TIMEOUT_MS = 30_000
+type ShutdownReason = 'sigterm' | 'sigint' | 'rpc'
 
 export async function runDaemonCli(argv: string[]): Promise<number> {
   const sub = argv[0] ?? 'start'
   if (sub === 'start') {
     const detach = argv.includes('--detach')
+    const child = process.env.CNK_DAEMON_CHILD === '1'
+    if (detach && !child) {
+      process.stdout.write(`cnk daemon starting at ${sockPath()}\n`)
+      await ensureDaemonRunning()
+      return 0
+    }
     if (detach) { process.stdout.write(`cnk daemon starting at ${sockPath()}\n`) }
-    const handle = await startDaemon({ socketPath: sockPath() })
-    await reAttachSubagents({ sealCrashed: async (id) => fs.appendFileSync(daemonLogPath(), `seal ${id}\n`) })
-    // Important #6.6 — graceful shutdown: drain in-flight RPCs before close
-    // (spec §16 steps 1+2), then centralized file cleanup via gracefulShutdown
-    // (spec §16 steps 3–8). handle.close() covers stopRpc + stopGcTick; the
-    // closeStores() inside gracefulShutdown is a belt-and-suspenders flush
-    // (closeStores is idempotent/null-safe). process.once ensures the handler
-    // fires at most once even if both SIGTERM and SIGINT arrive.
-    const makeShutdown = (reason: 'sigterm' | 'sigint') => (): void => {
+    let handle: Awaited<ReturnType<typeof startDaemon>>
+    let shuttingDown = false
+    const beginShutdown = (reason: ShutdownReason): void => {
+      if (shuttingDown) return
+      shuttingDown = true
       void (async (): Promise<void> => {
         // §16 step 2: drain in-flight RPCs (30s budget)
         await drainAndExit({
@@ -37,6 +40,14 @@ export async function runDaemonCli(argv: string[]): Promise<number> {
         process.exit(0)
       })()
     }
+    handle = await startDaemon({ socketPath: sockPath(), onShutdown: () => beginShutdown('rpc') })
+    await reAttachSubagents({ sealCrashed: async (id) => fs.appendFileSync(daemonLogPath(), `seal ${id}\n`) })
+    // Important #6.6 — graceful shutdown: drain in-flight RPCs before close
+    // (spec §16 steps 1+2), then centralized file cleanup via gracefulShutdown
+    // (spec §16 steps 3–8). handle.close() covers stopRpc + stopGcTick; the
+    // closeStores() inside gracefulShutdown is a belt-and-suspenders flush
+    // (closeStores is idempotent/null-safe). process.once ensures the handler
+    // fires at most once even if both SIGTERM and SIGINT arrive.
     // Daemon hardening — Important #14: log unhandled errors instead of dying
     // silently. Don't process.exit; let supervisor re-spawn via spawn lockfile.
     process.on('uncaughtException', (err) => {
@@ -45,8 +56,8 @@ export async function runDaemonCli(argv: string[]): Promise<number> {
     process.on('unhandledRejection', (reason) => {
       fs.appendFileSync(daemonLogPath(), `unhandledRejection ${reason instanceof Error ? reason.stack : String(reason)}\n`)
     })
-    process.once('SIGTERM', makeShutdown('sigterm'))
-    process.once('SIGINT', makeShutdown('sigint'))
+    process.once('SIGTERM', () => beginShutdown('sigterm'))
+    process.once('SIGINT', () => beginShutdown('sigint'))
     await new Promise(() => { /* run until signaled */ })
     return 0
   }

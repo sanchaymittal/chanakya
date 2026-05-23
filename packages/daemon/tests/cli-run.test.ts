@@ -121,6 +121,35 @@ describe('cnk run CLI', () => {
     })
   })
 
+  it('--format summary reads full terminal text from transcript when envelope summary is truncated', async () => {
+    const fullSummary = 'full summary '.repeat(300)
+    const envelope = {
+      ...SAMPLE_DONE_ENVELOPE,
+      data: {
+        ...SAMPLE_DONE_ENVELOPE.data,
+        summary: fullSummary.slice(0, 2048),
+        summaryTruncated: true,
+        summaryChars: fullSummary.length,
+        summaryLimitChars: 2048,
+        resultRef: 'cnk://localhost/runtime/daemon/subagent/test-sub/transcript',
+      },
+    }
+    await withMockDaemon({ envelope }, async () => {
+      const home = process.env.CNK_HOME!
+      fs.mkdirSync(path.join(home, 'subagents'), { recursive: true })
+      fs.writeFileSync(path.join(home, 'subagents', 'test-sub.jsonl'), [
+        JSON.stringify({ ts: '2026-05-19T00:00:00.000Z', event: { type: 'done', summary: fullSummary } }),
+      ].join('\n') + '\n')
+      const out: string[] = []
+      const code = await runRunCli(
+        ['--agent', 'mock', '--format', 'summary', 'hi'],
+        { expectedVersion: 'test', writeOut: (s) => out.push(s), writeErr: () => {}, spawnFn: async () => {} },
+      )
+      expect(code).toBe(0)
+      expect(out.join('')).toBe(fullSummary)
+    })
+  })
+
   it('--format text prints summary + trailing newline', async () => {
     await withMockDaemon({ envelope: SAMPLE_DONE_ENVELOPE }, async () => {
       const out: string[] = []

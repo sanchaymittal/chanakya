@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
-import { makeCnkHome } from './helpers/jsonl-fixture'
+import { makeCnkHome } from '../../daemon/tests/helpers/jsonl-fixture.js'
 import { PidStore } from '../src/storage/pid-store-jsonl'
 
 describe('PidStore', () => {

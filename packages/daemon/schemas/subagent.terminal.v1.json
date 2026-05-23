@@ -8,6 +8,9 @@
   "properties": {
     "terminal":     { "enum": ["done", "error", "cancelled", "timeout"] },
     "summary":      { "type": "string", "maxLength": 2048 },
+    "summaryTruncated": { "type": "boolean" },
+    "summaryChars": { "type": "integer", "minimum": 0 },
+    "summaryLimitChars": { "type": "integer", "minimum": 1 },
     "tokenUsage":   { "$ref": "#/$defs/tokenUsage" },
     "wallMs":       { "type": "integer", "minimum": 0 },
     "errorMessage": { "type": "string" },

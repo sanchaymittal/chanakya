@@ -86,9 +86,9 @@ export function Statusline({
   ]
 
   segments.push(`${rows.length} active`)
-  segments.push(`${historyCount} history`)
-  if (task && !viewingLabel) segments.push(task)
   if (usage) segments.push(usage)
+  if (task && !viewingLabel) segments.push(task)
+  if (!task && !viewingLabel) segments.push(`${historyCount} history`)
   if (viewingLabel) segments.push(viewingLabel)
   const line = fit(segments.filter((segment): segment is string => segment !== null).join(' | '), width)
 

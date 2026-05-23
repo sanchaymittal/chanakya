@@ -88,6 +88,14 @@ function splitLines(text: string): string[] {
   return normalized.split('\n')
 }
 
+function renderMarkdownishLine(line: string): string {
+  return line.replace(/^(\s*)-\s+/, '$1• ')
+}
+
+function markdownishLines(text: string): string[] {
+  return splitLines(text).map(renderMarkdownishLine)
+}
+
 function compactText(text: string, max = 180): string {
   const singleLine = text.replace(/\s+/g, ' ').trim()
   if (singleLine.length <= max) return singleLine
@@ -280,7 +288,8 @@ export function normalizeStreamEvents(events: readonly unknown[]): NormalizedEve
     const type = typeof rec.type === 'string' ? rec.type : 'unknown'
     switch (type) {
       case 'subagent_started': {
-        const header = `${typeof rec.agent === 'string' ? rec.agent : 'unknown'}${typeof rec.model === 'string' ? ` · ${rec.model}` : ''}`
+        const agent = typeof rec.agent === 'string' ? rec.agent : 'unknown'
+        const header = `subagent_started · ${agent}${typeof rec.model === 'string' ? ` · ${rec.model}` : ''}`
         const body = [
           `cwd: ${compactText(typeof rec.cwd === 'string' ? rec.cwd : '', 120)}`,
           ...(typeof rec.intent === 'string' && rec.intent.trim().length > 0 ? [`intent: ${compactText(rec.intent, 120)}`] : []),
@@ -303,7 +312,7 @@ export function normalizeStreamEvents(events: readonly unknown[]): NormalizedEve
       case 'message': {
         const role = typeof rec.role === 'string' ? rec.role : 'assistant'
         const header = `${role}${typeof rec.adapter === 'string' ? ` · ${rec.adapter}` : ''}${typeof rec.model === 'string' ? ` · ${rec.model}` : ''}`
-        blocks.push({ type, header, body: splitLines(typeof rec.text === 'string' ? rec.text : ''), tone: 'body' })
+        blocks.push({ type, header, body: markdownishLines(typeof rec.text === 'string' ? rec.text : ''), tone: 'body' })
         break
       }
       case 'tool_call': {
@@ -311,7 +320,7 @@ export function normalizeStreamEvents(events: readonly unknown[]): NormalizedEve
         if (call.callId) callIndex.set(call.callId, call)
         blocks.push({
           type,
-          header: `tool call · ${call.toolName}`,
+          header: `● ${call.toolName}`,
           body: call.summaryLines,
           tone: 'body',
           meta: call.metaLines.length > 0 ? call.metaLines : call.callId ? [`id: ${call.callId}`] : undefined,
@@ -323,7 +332,7 @@ export function normalizeStreamEvents(events: readonly unknown[]): NormalizedEve
         const result = normalizeToolResult(rec, call)
         blocks.push({
           type,
-          header: `tool result · ${result.toolName}${result.statusLine ? ` · ${result.statusLine}` : ''}`,
+          header: `└ tool result · ${result.toolName}${result.statusLine ? ` · ${result.statusLine}` : ''}`,
           body: result.bodyLines,
           tone: result.isError ? 'err' : 'body',
           meta: result.metaLines.length > 0 ? result.metaLines : undefined,
@@ -357,7 +366,7 @@ export function normalizeStreamEvents(events: readonly unknown[]): NormalizedEve
         blocks.push({ type, header: 'error', body: [typeof rec.message === 'string' ? rec.message : 'unknown error'], tone: 'err' })
         break
       case 'user_prompt':
-        blocks.push({ type, header: 'user', body: splitLines(typeof rec.text === 'string' ? rec.text : ''), tone: 'dim' })
+        blocks.push({ type, header: 'user', body: markdownishLines(typeof rec.text === 'string' ? rec.text : '').map((line) => `> ${line}`), tone: 'dim' })
         break
       default:
         blocks.push({ type: 'unknown', header: 'event', body: [compactText(safeJson(event), 180)], tone: 'dim' })

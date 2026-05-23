@@ -2,10 +2,10 @@
 // Crash-safety boot-replay scenarios per spec §11.1.
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest'
 import { appendFile, writeFile } from 'node:fs/promises'
-import { makeCnkHome } from './helpers/jsonl-fixture'
+import { makeCnkHome } from '../../daemon/tests/helpers/jsonl-fixture.js'
 import { SubStore } from '../src/storage/sub-store-jsonl'
 import { SeqStore } from '../src/storage/seq-store-jsonl'
-import { subsLogPath, subjectSeqsLogPath } from '../src/runtime/state-paths.js'
+import { subsLogPath, subjectSeqsLogPath } from '@sanchaymittal/cnk-runtime'
 
 describe('boot replay — crash scenarios (spec §11.1)', () => {
   let fix: Awaited<ReturnType<typeof makeCnkHome>>

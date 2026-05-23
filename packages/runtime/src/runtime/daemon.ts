@@ -75,7 +75,9 @@ async function waitForExistingDaemonReady(
 }
 
 async function spawnDaemon(): Promise<void> {
-  spawnBunDetached([resolveCnkCliEntrypoint(), 'daemon', 'start', '--detach'])
+  spawnBunDetached([resolveCnkCliEntrypoint(), 'daemon', 'start', '--detach'], {
+    env: { ...process.env, CNK_DAEMON_CHILD: '1' },
+  })
 }
 
 export async function ensureDaemonRunning(opts: EnsureOptions = {}): Promise<void> {

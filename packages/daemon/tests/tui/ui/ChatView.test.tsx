@@ -92,7 +92,7 @@ describe('ChatView', () => {
     await renderOnce()
     const frame = captureCharFrame()
     expect(frame).toContain('message 20')
-    expect(frame).not.toContain('message 1')
+    expect(frame).not.toMatch(/(^|\n)\s*message 1\s*(\n|$)/)
   })
 
   it('opens completed session history at the latest event by default', async () => {

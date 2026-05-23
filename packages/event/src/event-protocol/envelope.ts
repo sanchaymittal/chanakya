@@ -28,26 +28,38 @@ export interface BuildTerminalArgs {
   resultRef?: string
 }
 
+const SUMMARY_LIMIT_CHARS = 2048
+
+function boundedSummary(raw: string): { summary: string; truncated: boolean; chars: number } {
+  const truncated = raw.length > SUMMARY_LIMIT_CHARS
+  return {
+    summary: truncated ? raw.slice(0, SUMMARY_LIMIT_CHARS) : raw,
+    truncated,
+    chars: raw.length,
+  }
+}
+
 export function buildTerminalEnvelope(a: BuildTerminalArgs): CEEnvelope {
   let terminal: 'done' | 'error' | 'cancelled' | 'timeout'
-  let summary = ''
+  let rawSummary = ''
   let errorMessage: string | undefined
   if (a.terminalEvent.type === 'done') {
     terminal = 'done'
-    summary = a.terminalEvent.summary.slice(0, 2048)
+    rawSummary = a.terminalEvent.summary
   } else if (a.terminalEvent.type === 'error') {
     terminal = 'error'
     errorMessage = a.terminalEvent.message
-    summary = a.terminalEvent.message.slice(0, 2048)
+    rawSummary = a.terminalEvent.message
   } else {
     terminal = 'error'
     errorMessage = a.terminalEvent.reason
-    summary = a.terminalEvent.reason.slice(0, 2048)
+    rawSummary = a.terminalEvent.reason
   }
+  const summary = boundedSummary(rawSummary)
 
   const data: Record<string, unknown> = {
     terminal,
-    summary,
+    summary: summary.summary,
     tokenUsage: a.tokenUsage,
     burn: buildBurnSummary({
       adapter: a.agent,
@@ -59,6 +71,12 @@ export function buildTerminalEnvelope(a: BuildTerminalArgs): CEEnvelope {
       tokenUsage: a.tokenUsage,
     }),
     wallMs: a.wallMs,
+  }
+  if (summary.truncated) {
+    data['summaryTruncated'] = true
+    data['summaryChars'] = summary.chars
+    data['summaryLimitChars'] = SUMMARY_LIMIT_CHARS
+    data['resultRef'] = a.resultRef ?? `cnk://localhost/runtime/daemon/subagent/${a.subagentId}/transcript`
   }
   if (errorMessage !== undefined) data['errorMessage'] = errorMessage
   if (a.resultRef !== undefined) data['resultRef'] = a.resultRef
