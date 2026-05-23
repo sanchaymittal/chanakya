@@ -24,6 +24,8 @@ import type {
 } from '../adapter.js'
 
 const DEFAULT_MODELS = [
+  'gemini-3.5-flash',
+  'gemini-3.5-pro',
   'gemini-2.5-flash',
   'gemini-2.5-pro',
 ] as const
@@ -369,8 +371,8 @@ type SpawnFn = typeof spawn
 export class GeminiAgentAdapter implements AgentAdapter {
   readonly name = 'gemini' as const
 
-  private _abort: AbortController | null = null
-  private _child: GeminiChildProcess | null = null
+  private readonly _activeControllers = new Set<AbortController>()
+  private readonly _activeChildren = new Set<GeminiChildProcess>()
   /** Overridable for tests — defaults to node:child_process spawn. */
   _spawn: SpawnFn = spawn
 
@@ -381,8 +383,8 @@ export class GeminiAgentAdapter implements AgentAdapter {
   }
 
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
-    this._abort = new AbortController()
-    const ac = this._abort
+    const ac = new AbortController()
+    this._activeControllers.add(ac)
     // Proxy external signal into internal AbortController.
     // Handle already-aborted signal immediately.
     if (args.signal?.aborted) {
@@ -398,23 +400,25 @@ export class GeminiAgentAdapter implements AgentAdapter {
       model: args.model,
     })
 
-    let child: GeminiChildProcess
+    let child: GeminiChildProcess | undefined
     try {
-      child = this._spawn('gemini', spawnArgs, {
+      const c = this._spawn('gemini', spawnArgs, {
         cwd: args.cwd,
         env: prepareGeminiChildEnv(this._options),
         stdio: [stdinData !== null ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       }) as unknown as GeminiChildProcess
-      this._child = child
-      if (stdinData !== null && child.stdin) {
-        child.stdin.write(stdinData, 'utf8')
-        child.stdin.end()
+      child = c
+      this._activeChildren.add(c)
+      if (stdinData !== null && c.stdin) {
+        c.stdin.write(stdinData, 'utf8')
+        c.stdin.end()
       }
     } catch (err: unknown) {
       yield {
         type: 'agent_init_failed',
         reason: toErrorMessage(err),
       }
+      this._activeControllers.delete(ac)
       return
     }
 
@@ -431,7 +435,10 @@ export class GeminiAgentAdapter implements AgentAdapter {
       await waitForChildSpawn(child)
       yield { type: 'agent_init_ok' }
     } catch (err: unknown) {
-      this._child = null
+      if (child) {
+        this._activeChildren.delete(child)
+      }
+      this._activeControllers.delete(ac)
       yield {
         type: 'agent_init_failed',
         reason: toErrorMessage(err),
@@ -525,7 +532,9 @@ export class GeminiAgentAdapter implements AgentAdapter {
     void waitForChildClose(child)
       .then(({ code, signal }) => {
         parser.end()
-        this._child = null
+        if (child) {
+          this._activeChildren.delete(child)
+        }
         if (terminalQueued) {
           queue.end()
           return
@@ -550,11 +559,17 @@ export class GeminiAgentAdapter implements AgentAdapter {
         queue.end()
       })
       .catch((err: unknown) => {
-        this._child = null
+        if (child) {
+          this._activeChildren.delete(child)
+        }
         emitError(toErrorMessage(err))
       })
       .finally(() => {
         ac.signal.removeEventListener('abort', abortChild)
+        this._activeControllers.delete(ac)
+        if (child) {
+          this._activeChildren.delete(child)
+        }
       })
 
     for await (const evt of queue) {
@@ -564,10 +579,14 @@ export class GeminiAgentAdapter implements AgentAdapter {
   }
 
   async cancel(): Promise<void> {
-    this._abort?.abort()
-    if (this._child) {
-      terminateChildWithGrace(this._child)
+    for (const controller of this._activeControllers) {
+      controller.abort()
     }
+    this._activeControllers.clear()
+    for (const child of this._activeChildren) {
+      terminateChildWithGrace(child)
+    }
+    this._activeChildren.clear()
   }
 }
 

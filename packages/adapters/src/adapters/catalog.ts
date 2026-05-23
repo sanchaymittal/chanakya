@@ -28,14 +28,18 @@ export const EFFORT_ORDER: readonly ModelEffort[] = ['low', 'medium', 'high', 'x
  */
 export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry> = {
   antigravity: {
-    defaultModel: 'antigravity-gemini-3-flash',
+    defaultModel: 'antigravity-gemini-3.5-flash',
     models: [
-      { id: 'antigravity-gemini-3-flash', effort: 'low' },
-      { id: 'antigravity-gemini-3.1-pro-low', effort: 'medium' },
+      { id: 'antigravity-gemini-3.5-flash', effort: 'low' },
+      { id: 'antigravity-gemini-3.5-pro-low', effort: 'medium' },
       { id: 'antigravity-gpt-oss-120b', effort: 'high' },
-      { id: 'antigravity-gemini-3.1-pro-high', effort: 'xhigh' },
+      { id: 'antigravity-gemini-3.5-pro-high', effort: 'xhigh' },
       { id: 'antigravity-claude-sonnet-4-6', effort: 'high', autoSelect: false },
       { id: 'antigravity-claude-opus-4-6-thinking', effort: 'max', autoSelect: false },
+      // Keep older models addressable manually
+      { id: 'antigravity-gemini-3-flash', effort: 'low', autoSelect: false },
+      { id: 'antigravity-gemini-3.1-pro-low', effort: 'medium', autoSelect: false },
+      { id: 'antigravity-gemini-3.1-pro-high', effort: 'xhigh', autoSelect: false },
     ],
   },
   'claude-code': {
@@ -57,12 +61,15 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
     ],
   },
   gemini: {
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-3.5-flash',
     models: [
-      { id: 'gemini-2.5-flash', effort: 'low' },
-      { id: 'gemini-2.5-flash', effort: 'medium' },
-      { id: 'gemini-2.5-pro', effort: 'high' },
-      { id: 'gemini-2.5-pro', effort: 'xhigh' },
+      { id: 'gemini-3.5-flash', effort: 'low' },
+      { id: 'gemini-3.5-flash', effort: 'medium' },
+      { id: 'gemini-3.5-pro', effort: 'high' },
+      { id: 'gemini-3.5-pro', effort: 'xhigh' },
+      // Keep older models addressable manually
+      { id: 'gemini-2.5-flash', effort: 'low', autoSelect: false },
+      { id: 'gemini-2.5-pro', effort: 'high', autoSelect: false },
     ],
   },
   mock: {

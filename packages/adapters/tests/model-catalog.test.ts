@@ -13,21 +13,21 @@ describe('adapter model catalog', () => {
   })
 
   it('keeps gemini effort mapping explicit', () => {
-    expect(defaultModelForAdapter('gemini')).toBe('gemini-2.5-flash')
-    expect(resolveModelForEffort('gemini', 'low')).toBe('gemini-2.5-flash')
-    expect(resolveModelForEffort('gemini', 'medium')).toBe('gemini-2.5-flash')
-    expect(resolveModelForEffort('gemini', 'high')).toBe('gemini-2.5-pro')
-    expect(resolveModelForEffort('gemini', 'xhigh')).toBe('gemini-2.5-pro')
-    expect(resolveModelForEffort('gemini', 'max')).toBe('gemini-2.5-pro')
+    expect(defaultModelForAdapter('gemini')).toBe('gemini-3.5-flash')
+    expect(resolveModelForEffort('gemini', 'low')).toBe('gemini-3.5-flash')
+    expect(resolveModelForEffort('gemini', 'medium')).toBe('gemini-3.5-flash')
+    expect(resolveModelForEffort('gemini', 'high')).toBe('gemini-3.5-pro')
+    expect(resolveModelForEffort('gemini', 'xhigh')).toBe('gemini-3.5-pro')
+    expect(resolveModelForEffort('gemini', 'max')).toBe('gemini-3.5-pro')
   })
 
   it('keeps antigravity auto-routing on gemini/gpt models, not claude defaults', () => {
-    expect(defaultModelForAdapter('antigravity')).toBe('antigravity-gemini-3-flash')
-    expect(resolveModelForEffort('antigravity', 'low')).toBe('antigravity-gemini-3-flash')
-    expect(resolveModelForEffort('antigravity', 'medium')).toBe('antigravity-gemini-3.1-pro-low')
+    expect(defaultModelForAdapter('antigravity')).toBe('antigravity-gemini-3.5-flash')
+    expect(resolveModelForEffort('antigravity', 'low')).toBe('antigravity-gemini-3.5-flash')
+    expect(resolveModelForEffort('antigravity', 'medium')).toBe('antigravity-gemini-3.5-pro-low')
     expect(resolveModelForEffort('antigravity', 'high')).toBe('antigravity-gpt-oss-120b')
-    expect(resolveModelForEffort('antigravity', 'xhigh')).toBe('antigravity-gemini-3.1-pro-high')
-    expect(resolveModelForEffort('antigravity', 'max')).toBe('antigravity-gemini-3.1-pro-high')
+    expect(resolveModelForEffort('antigravity', 'xhigh')).toBe('antigravity-gemini-3.5-pro-high')
+    expect(resolveModelForEffort('antigravity', 'max')).toBe('antigravity-gemini-3.5-pro-high')
   })
 
   it('manual model override always wins over effort routing', () => {

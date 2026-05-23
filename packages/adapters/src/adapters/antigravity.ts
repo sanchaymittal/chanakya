@@ -40,8 +40,11 @@ const MAX_TURNS_AG = 50
 
 // Static model list — mirrors MODEL_MAP primary (non-hidden) keys from
 // @sanchaymittal/antigravity-cli/src/models.js. Update if models.js changes.
-const DEFAULT_MODEL_KEY = 'antigravity-gemini-3-flash'
+const DEFAULT_MODEL_KEY = 'antigravity-gemini-3.5-flash'
 const SUPPORTED_MODELS = [
+  'antigravity-gemini-3.5-flash',
+  'antigravity-gemini-3.5-pro-low',
+  'antigravity-gemini-3.5-pro-high',
   'antigravity-gemini-3-flash',
   'antigravity-gemini-3.1-pro-low',
   'antigravity-gemini-3.1-pro-high',
@@ -328,7 +331,7 @@ async function runAntigravityCnkLoop(
 export class AntigravityAgentAdapter implements AgentAdapter {
   readonly name = 'antigravity' as const
 
-  private _abort: AbortController | null = null
+  private readonly _activeControllers = new Set<AbortController>()
 
   /**
    * Injection seam for tests. If set, replaces the real loadAgModules() call.
@@ -341,8 +344,8 @@ export class AntigravityAgentAdapter implements AgentAdapter {
   }
 
   async *start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent> {
-    this._abort = new AbortController()
-    const ac = this._abort
+    const ac = new AbortController()
+    this._activeControllers.add(ac)
     // fix-list antigravity.ts:66 (YELLOW): anonymous handler was never removed.
     // If caller's signal aborted after done/error, the stale listener would fire
     // ac.abort() on an already-finished controller — leaking intent across runs
@@ -624,6 +627,7 @@ export class AntigravityAgentAdapter implements AgentAdapter {
       // fix-list antigravity.ts:66 (YELLOW): remove named abort listener so
       // caller's signal does not fire ac.abort() after this run is complete.
       args.signal?.removeEventListener('abort', onAbort)
+      this._activeControllers.delete(ac)
       // fix-list antigravity.ts:200 (HIGH, seen 2×): runAgent has no
       // AbortSignal — only a logger-callback throw can interrupt it. After
       // cancel, AG may still be in an idle wait (mid LLM HTTP call) with no
@@ -645,6 +649,9 @@ export class AntigravityAgentAdapter implements AgentAdapter {
   }
 
   async cancel(): Promise<void> {
-    this._abort?.abort()
+    for (const controller of this._activeControllers) {
+      controller.abort()
+    }
+    this._activeControllers.clear()
   }
 }
