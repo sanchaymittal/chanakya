@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import {
   AntigravityAgentAdapter,
   buildAntigravityWorkerPrompt,
+  resolveAntigravityModel,
 } from '../src/adapters/antigravity.js'
 import { installUsagePatch } from '../src/adapters/antigravity-usage-patch.js'
 import type { AgentEvent } from '../src/adapter.js'
@@ -62,6 +63,30 @@ function makeAdapter() {
 }
 
 // ─── CNK optimized AG loop: minimal prompt + no MCP fan-in ───────────────────
+
+describe('AntigravityAgentAdapter — model overrides', () => {
+  it('maps Antigravity 2.0 Gemini 3.5 Flash tiers to sidecar enum values', () => {
+    const fallback = (model: string) => ({
+      key: model,
+      value: 1,
+      name: 'fallback',
+      owned_by: 'test',
+      context: 1,
+      output: 1,
+    })
+
+    expect(resolveAntigravityModel(fallback, undefined)).toMatchObject({
+      key: 'antigravity-gemini-3.5-flash-medium',
+      value: 1020,
+    })
+    expect(resolveAntigravityModel(fallback, 'antigravity-gemini-3.5-flash-low')).toMatchObject({ value: 1187 })
+    expect(resolveAntigravityModel(fallback, 'antigravity-gemini-3.5-flash-high')).toMatchObject({ value: 1133 })
+    expect(resolveAntigravityModel(fallback, 'antigravity-gemini-3-flash')).toMatchObject({
+      key: 'antigravity-gemini-3-flash',
+      value: 1,
+    })
+  })
+})
 
 describe('AntigravityAgentAdapter — CNK optimized loop', () => {
   it('uses a compact cnk worker prompt and does not serialize MCP tools', async () => {

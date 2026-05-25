@@ -26,3 +26,9 @@ skills-lock.json
 .agents/skills/*
 !.agents/skills/cnk-subagents/
 !.agents/skills/cnk-subagents/SKILL.md
+!.agents/skills/cnk-auto-research/
+!.agents/skills/cnk-auto-research/SKILL.md
+!.agents/skills/cnk-expert-runner/
+!.agents/skills/cnk-expert-runner/SKILL.md
+!.agents/skills/cnk-harness-feedback/
+!.agents/skills/cnk-harness-feedback/SKILL.md

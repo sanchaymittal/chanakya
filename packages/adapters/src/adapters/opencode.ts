@@ -52,20 +52,24 @@ export function permissionGates(
 }
 
 // D7: DEFAULT_MODEL bumped from opencode/hy3-preview-free (retired, "Model not found")
-// to opencode/minimax-m2.5-free (validated working, free zen tier).
-// Spike 2026-05-09 confirmed hy3-preview-free → UnknownError: Model not found.
+// to a currently available free zen-tier model.
+// 2026-05-25 smoke: opencode/minimax-m2.5-free is retired; nemotron-3-super-free works.
 // CI-allow-literal — adapter must pass provider/model strings to the SDK directly.
-const DEFAULT_MODEL = 'opencode/minimax-m2.5-free' // CI-allow-literal
+const DEFAULT_MODEL = 'opencode/nemotron-3-super-free' // CI-allow-literal
 
 // CI-allow-literal
-// D7: Updated model list. Free zen-tier first (no billing required), then paid.
+// D7: Updated model list. Free zen-tier first (no billing required), then paid/manual.
 // Source-of-truth catalog query: client.config.providers() — dynamic catalog is
 // out of scope; cnk maintains a curated stable set.
 const DEFAULT_SUPPORTED_MODELS = [
-  'opencode/minimax-m2.5-free',    // CI-allow-literal — free zen tier
+  'opencode/nemotron-3-super-free', // CI-allow-literal — free zen tier, live-smoked 2026-05-25
+  'opencode/deepseek-v4-flash-free', // CI-allow-literal — free zen tier, timed out in 2026-05-25 smoke
   'opencode/minimax-m2.7',         // CI-allow-literal — paid zen
   'opencode/claude-sonnet-4-6',    // CI-allow-literal — paid zen / direct anthropic key
+  'opencode/claude-opus-4-7',      // CI-allow-literal — paid zen
   'opencode/claude-haiku-4-5',     // CI-allow-literal — paid zen
+  'opencode/gpt-5.5',              // CI-allow-literal — paid zen
+  'opencode/gpt-5.4',              // CI-allow-literal — paid zen
   'opencode/gpt-5.3-codex',        // CI-allow-literal — paid zen
   'opencode/gemini-3.1-pro',       // CI-allow-literal — paid zen
   'anthropic/claude-sonnet-4-6',   // CI-allow-literal — direct anthropic key
@@ -484,6 +488,15 @@ export function buildSessionUsageFromAssistantMessage(info: any, sessionStartMs?
  * Exported for unit tests.
  */
 export function classifyOpencodeTypedError(err: any): Extract<AgentEvent, { type: 'error' }> {
+  const dataMessage = typeof err?.data?.message === 'string' ? err.data.message : undefined
+  const errMessage = typeof err?.message === 'string' ? err.message : undefined
+  const message = dataMessage ?? errMessage ?? 'unknown error'
+  const lowerMessage = message.toLowerCase()
+
+  if (lowerMessage.includes('model not found') || lowerMessage.includes('requested entity was not found')) {
+    return { type: 'error', kind: 'model_not_found', message, retryable: false }
+  }
+
   switch (err?.name) {
     case 'ProviderAuthError':
       return {
@@ -560,7 +573,7 @@ export function classifyOpencodeTypedError(err: any): Extract<AgentEvent, { type
       return {
         type: 'error',
         kind: 'unknown',
-        message: err?.data?.message ?? err?.message ?? 'unknown error',
+        message,
         retryable: false,
       }
   }
@@ -581,6 +594,9 @@ export function classifyOpencodeError(err: unknown): Extract<AgentEvent, { type:
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const status = typeof (err as any)?.status === 'number' ? (err as any).status : null
 
+  if (lower.includes('model not found') || lower.includes('requested entity was not found')) {
+    return { type: 'error', kind: 'model_not_found', message, retryable: false }
+  }
   if (status === 401 || status === 403 || lower.includes('unauthorized') || lower.includes('authentication')) {
     return { type: 'error', kind: 'auth', message, retryable: false }
   }

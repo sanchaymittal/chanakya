@@ -117,6 +117,7 @@ export function classifyCodexError(err: unknown): Extract<AgentEvent, { type: 'e
 const MAX_INTENT_LENGTH = 262_144
 
 const DEFAULT_MODELS = [
+  'gpt-5.5',
   'gpt-5.4',
   'gpt-5',
   'gpt-4.1',

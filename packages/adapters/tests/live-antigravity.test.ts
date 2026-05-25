@@ -1,6 +1,7 @@
 /**
  * Tier-2 live smoke. Real Antigravity sidecar call. Requires a running
- * Antigravity sidecar (~/.antigravity directory present). Skip in CI.
+ * Antigravity sidecar (~/.gemini/antigravity or legacy ~/.antigravity present).
+ * Skip in CI.
  *
  * Run with:
  *   CNK_LIVE_SMOKE=1 npx vitest run tests/live-antigravity.test.ts
@@ -16,7 +17,9 @@ import { _resetForTests } from '../../storage/src/subagent-store.js'
 import { makeNotifyForTest } from './helpers/notify.js'
 
 const LIVE = process.env.CNK_LIVE_SMOKE === '1'
-const HAS_AUTH = existsSync(join(homedir(), '.antigravity'))
+const HAS_AUTH =
+  existsSync(join(homedir(), '.gemini', 'antigravity')) ||
+  existsSync(join(homedir(), '.antigravity'))
 
 const describeIfLive = LIVE && HAS_AUTH ? describe : describe.skip
 

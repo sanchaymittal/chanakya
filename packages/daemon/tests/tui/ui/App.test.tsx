@@ -96,8 +96,8 @@ describe('App composition (opentui)', () => {
     )
     await renderOnce()
 
-    expect(captureCharFrame()).toContain('@gemini/gemini-3.5-flash')
-    expect(captureCharFrame()).toContain('gemini:gemini-3.5-flash')
+    expect(captureCharFrame()).toContain('@gemini/gemini-2.5-flash')
+    expect(captureCharFrame()).toContain('gemini:gemini-2.5-flash')
 
     await act(async () => {
       mockInput.pressKey('m')
@@ -106,7 +106,7 @@ describe('App composition (opentui)', () => {
     await renderOnce()
 
     expect(captureCharFrame()).toContain('MODEL — gemini')
-    expect(captureCharFrame()).toContain('gemini-3.5-flash')
+    expect(captureCharFrame()).toContain('gemini-2.5-flash')
   })
 
   it('opens Adapter switcher on Shift+A', async () => {
