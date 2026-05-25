@@ -835,6 +835,13 @@ function classifyGeminiError(
     return { kind: 'auth', retryable: false }
   }
 
+  if (
+    normalizedMessage.includes('requested entity was not found') ||
+    normalizedMessage.includes('model not found')
+  ) {
+    return { kind: 'model_not_found', retryable: false }
+  }
+
   return { kind: 'unknown', retryable: false }
 }
 

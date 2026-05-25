@@ -207,6 +207,20 @@ describe('translateGeminiEvent', () => {
     })
   })
 
+  it('classifies provider model-not-found errors separately from unknown errors', () => {
+    const events = translateGeminiEvent({
+      type: 'result',
+      status: 'error',
+      error: { message: '[API Error: Requested entity was not found.]' },
+    })
+    expect(events[1]).toMatchObject({
+      type: 'error',
+      kind: 'model_not_found',
+      message: 'gemini result status=error: [API Error: Requested entity was not found.]',
+      retryable: false,
+    })
+  })
+
   it('result with status=success → usage + done (no regression)', () => {
     const events = translateGeminiEvent({ type: 'result', status: 'success' })
     expect(events[1]).toEqual({ type: 'done', summary: '' })

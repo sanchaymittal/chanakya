@@ -1,0 +1,20 @@
+{
+  "name": "chanakya-local",
+  "interface": {
+    "displayName": "Chanakya Local"
+  },
+  "plugins": [
+    {
+      "name": "cnk-harness-feedback",
+      "source": {
+        "source": "local",
+        "path": "./plugins/cnk-harness-feedback"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

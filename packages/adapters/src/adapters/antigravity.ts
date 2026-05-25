@@ -40,11 +40,8 @@ const MAX_TURNS_AG = 50
 
 // Static model list — mirrors MODEL_MAP primary (non-hidden) keys from
 // @sanchaymittal/antigravity-cli/src/models.js. Update if models.js changes.
-const DEFAULT_MODEL_KEY = 'antigravity-gemini-3.5-flash'
+const DEFAULT_MODEL_KEY = 'antigravity-gemini-3-flash'
 const SUPPORTED_MODELS = [
-  'antigravity-gemini-3.5-flash',
-  'antigravity-gemini-3.5-pro-low',
-  'antigravity-gemini-3.5-pro-high',
   'antigravity-gemini-3-flash',
   'antigravity-gemini-3.1-pro-low',
   'antigravity-gemini-3.1-pro-high',

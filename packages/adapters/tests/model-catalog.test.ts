@@ -6,6 +6,11 @@ import {
   resolveDispatchModel,
   resolveModelForEffort,
 } from '../src/adapters/catalog.js'
+import {
+  getAdapter,
+  SUPPORTED_ADAPTERS,
+  type AdapterName,
+} from '../src/adapters/index.js'
 
 describe('adapter model catalog', () => {
   it('prefers gemini and antigravity for subagent routing', () => {
@@ -13,21 +18,33 @@ describe('adapter model catalog', () => {
   })
 
   it('keeps gemini effort mapping explicit', () => {
-    expect(defaultModelForAdapter('gemini')).toBe('gemini-3.5-flash')
-    expect(resolveModelForEffort('gemini', 'low')).toBe('gemini-3.5-flash')
-    expect(resolveModelForEffort('gemini', 'medium')).toBe('gemini-3.5-flash')
-    expect(resolveModelForEffort('gemini', 'high')).toBe('gemini-3.5-pro')
-    expect(resolveModelForEffort('gemini', 'xhigh')).toBe('gemini-3.5-pro')
-    expect(resolveModelForEffort('gemini', 'max')).toBe('gemini-3.5-pro')
+    expect(defaultModelForAdapter('gemini')).toBe('gemini-2.5-flash')
+    expect(resolveModelForEffort('gemini', 'low')).toBe('gemini-2.5-flash')
+    expect(resolveModelForEffort('gemini', 'medium')).toBe('gemini-2.5-flash')
+    expect(resolveModelForEffort('gemini', 'high')).toBe('gemini-2.5-pro')
+    expect(resolveModelForEffort('gemini', 'xhigh')).toBe('gemini-2.5-pro')
+    expect(resolveModelForEffort('gemini', 'max')).toBe('gemini-2.5-pro')
   })
 
   it('keeps antigravity auto-routing on gemini/gpt models, not claude defaults', () => {
-    expect(defaultModelForAdapter('antigravity')).toBe('antigravity-gemini-3.5-flash')
-    expect(resolveModelForEffort('antigravity', 'low')).toBe('antigravity-gemini-3.5-flash')
-    expect(resolveModelForEffort('antigravity', 'medium')).toBe('antigravity-gemini-3.5-pro-low')
+    expect(defaultModelForAdapter('antigravity')).toBe('antigravity-gemini-3-flash')
+    expect(resolveModelForEffort('antigravity', 'low')).toBe('antigravity-gemini-3-flash')
+    expect(resolveModelForEffort('antigravity', 'medium')).toBe('antigravity-gemini-3.1-pro-low')
     expect(resolveModelForEffort('antigravity', 'high')).toBe('antigravity-gpt-oss-120b')
-    expect(resolveModelForEffort('antigravity', 'xhigh')).toBe('antigravity-gemini-3.5-pro-high')
-    expect(resolveModelForEffort('antigravity', 'max')).toBe('antigravity-gemini-3.5-pro-high')
+    expect(resolveModelForEffort('antigravity', 'xhigh')).toBe('antigravity-gemini-3.1-pro-high')
+    expect(resolveModelForEffort('antigravity', 'max')).toBe('antigravity-gemini-3.1-pro-high')
+  })
+
+  it('routes codex to the locally available gpt-5.5 model', () => {
+    expect(defaultModelForAdapter('codex')).toBe('gpt-5.5')
+    expect(resolveModelForEffort('codex', 'max')).toBe('gpt-5.5')
+  })
+
+  it('routes opencode auto-selection to a free model that is available locally', () => {
+    expect(defaultModelForAdapter('opencode')).toBe('opencode/nemotron-3-super-free')
+    expect(resolveModelForEffort('opencode', 'low')).toBe('opencode/nemotron-3-super-free')
+    expect(resolveModelForEffort('opencode', 'medium')).toBe('opencode/nemotron-3-super-free')
+    expect(resolveModelForEffort('opencode', 'max')).toBe('opencode/nemotron-3-super-free')
   })
 
   it('manual model override always wins over effort routing', () => {
@@ -42,5 +59,20 @@ describe('adapter model catalog', () => {
     expect(defaultModelForAdapter('mock')).toBeUndefined()
     expect(listModelsForAdapter('mock')).toEqual([])
     expect(resolveDispatchModel({ agent: 'mock' })).toBeUndefined()
+  })
+
+  it('keeps catalog defaults and auto-select models aligned with adapter supportedModels', () => {
+    for (const agent of SUPPORTED_ADAPTERS) {
+      const supported = new Set(getAdapter(agent as AdapterName).supportedModels())
+      const defaultModel = defaultModelForAdapter(agent)
+      if (defaultModel) {
+        expect(supported.has(defaultModel), `${agent} default model ${defaultModel}`).toBe(true)
+      }
+
+      for (const model of listModelsForAdapter(agent)) {
+        if (model.autoSelect === false) continue
+        expect(supported.has(model.id), `${agent} auto-select model ${model.id}`).toBe(true)
+      }
+    }
   })
 })

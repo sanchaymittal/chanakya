@@ -39,8 +39,12 @@ the same CLI/MCP surface.
 
 - If the caller pins `agent` or `model`, honor that pin.
 - Prefer `gemini` first for routine coding, implementation, and lightweight
-  review when the task is worth Gemini CLI startup/context overhead.
-- Prefer `antigravity` for heavier reasoning, broader synthesis, or when a higher effort tier is requested.
+  review when the task is worth Gemini CLI startup/context overhead. Pin
+  `gemini-2.5-flash` for routine work and `gemini-2.5-pro` for heavier review.
+- Prefer `codex` with `gpt-5.5` for heavier reasoning when Antigravity is not
+  available.
+- Prefer `antigravity` for broader synthesis only after the local sidecar is
+  discovered.
 - Do not default to `claude-code` unless the user explicitly asks for Claude or pins a Claude model.
 - When unsure, start with `gemini` `medium`.
 
@@ -51,6 +55,8 @@ Use these defaults when `model` is omitted and the caller only specifies effort:
 | Adapter | `low` | `medium` | `high` | `xhigh` / `max` |
 |---|---|---|---|---|
 | `gemini` | `gemini-2.5-flash` | `gemini-2.5-flash` | `gemini-2.5-pro` | `gemini-2.5-pro` |
+| `codex` | `gpt-4o` | `gpt-4.1` | `gpt-5` | `gpt-5.5` |
+| `opencode` | `opencode/nemotron-3-super-free` | `opencode/nemotron-3-super-free` | `opencode/nemotron-3-super-free` | `opencode/nemotron-3-super-free` |
 | `antigravity` | `antigravity-gemini-3-flash` | `antigravity-gemini-3.1-pro-low` | `antigravity-gpt-oss-120b` | `antigravity-gemini-3.1-pro-high` |
 
 The canonical model source is `packages/adapters/src/adapters/catalog.ts`.
@@ -58,6 +64,11 @@ Prefer `--effort` over hard-coded `--model` so CNK picks the current catalog
 entry. Gemini currently uses the public `gemini` CLI and can incur large
 provider-side prompt/autoload overhead; avoid it for tiny subtasks where the
 startup cost outweighs the delegation value.
+
+Local readiness snapshot from 2026-05-25: mock OK; Gemini 2.5 Flash and 2.5
+Pro OK; Gemini 3.5 effort route returned model-not-found; Codex `gpt-5.5` OK;
+OpenCode `opencode/nemotron-3-super-free` OK; Claude Code failed auth;
+Antigravity needs a running sidecar; paid OpenCode models require billing.
 
 ## Command Shapes
 

@@ -17,6 +17,7 @@ export type AgentErrorKind =
   | 'context_overflow'
   | 'content_filter'
   | 'auth'
+  | 'model_not_found'
   | 'transient'
   | 'unknown'
 

@@ -22,7 +22,13 @@ skills/compress
 .claude/skills/compress
 skills-lock.json
 .agents/*
+!.agents/plugins/
+!.agents/plugins/marketplace.json
 !.agents/skills/
 .agents/skills/*
 !.agents/skills/cnk-subagents/
 !.agents/skills/cnk-subagents/SKILL.md
+!.agents/skills/cnk-auto-research/
+!.agents/skills/cnk-auto-research/SKILL.md
+!.agents/skills/cnk-expert-runner/
+!.agents/skills/cnk-expert-runner/SKILL.md

@@ -393,6 +393,15 @@ describe('typed error classification', () => {
     })
   })
 
+  it('UnknownError with model-not-found message → model_not_found', () => {
+    const err = { name: 'UnknownError', data: { message: 'Model not found: opencode/minimax-m2.5-free' } }
+    const out = classifyOpencodeTypedError(err)
+    expect(out).toMatchObject({
+      kind: 'model_not_found',
+      retryable: false
+    })
+  })
+
   it('MessageAbortedError (server abort) → unknown with provider reason', () => {
     const err = { name: 'MessageAbortedError', data: { message: 'Timeout' } }
     const out = classifyOpencodeTypedError(err)
@@ -484,6 +493,13 @@ describe('classifyOpencodeError — fallback untyped error classification', () =
   it('unauthorized phrase → auth', () => {
     expect(classifyOpencodeError(new Error('unauthorized'))).toMatchObject({
       kind: 'auth',
+    })
+  })
+
+  it('model-not-found phrase → model_not_found', () => {
+    expect(classifyOpencodeError(new Error('Model not found: opencode/minimax-m2.5-free'))).toMatchObject({
+      kind: 'model_not_found',
+      retryable: false,
     })
   })
 
