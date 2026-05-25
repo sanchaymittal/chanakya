@@ -1,16 +1,18 @@
 # CNK Readiness Tasks
 
 This task list comes from the 2026-05-24 readiness audit plus a CNK-delegated
-Gemini review. Antigravity delegation was attempted through CNK, but the local
-adapter returned `Antigravity sidecar not discovered`; treat that as an
-environment blocker to resolve before AG can participate in the loop.
+Gemini review. Antigravity 2.0 changed its sidecar process shape; the adapter
+now has a compatibility discovery path for the standalone app and routes
+default effort selection through Gemini 3.5 Flash Low/Medium/High.
 
 ## Delegation Record
 
 - Gemini: `cnk run --agent gemini --model gemini-2.5-flash --format summary ...`
   succeeded and returned a prioritized implementation list.
-- Antigravity: `cnk run --agent antigravity --effort medium --format summary ...`
-  failed before model work because no sidecar was discovered.
+- Antigravity: initial `cnk run --agent antigravity --effort medium --format summary ...`
+  failed because the old `ag` package did not discover the 2.0 sidecar. The
+  live 2.0 sidecar was later probed successfully through `GetStatus` and
+  `GetModelResponse` using Gemini 3.5 Flash enum routes.
 
 ## Adapter Smoke Matrix — 2026-05-25
 
@@ -26,7 +28,7 @@ environment blocker to resolve before AG can participate in the loop.
 | `opencode --model opencode/gpt-5.4` | BLOCKED | Local account has no OpenCode payment method. |
 | `opencode --model opencode/deepseek-v4-flash-free` | FAIL | Timed out after 180 seconds. |
 | `claude-code` | BLOCKED | Local Claude Code auth failed. |
-| `antigravity` | BLOCKED | Local Antigravity sidecar was not discovered. |
+| `antigravity` | OK after compatibility probe | Antigravity 2.0 app `2.0.6` exposes `language_server`; verified `GetModelResponse` with Gemini 3.5 Flash Low/Medium/High enum routes. |
 
 ## P0 — Restore Single-Writer Control-Plane Discipline
 
@@ -82,7 +84,9 @@ Problem: `gemini` effort routing previously auto-selected `gemini-3.5-flash`,
 which failed locally with `Requested entity was not found`; pinned
 `gemini-2.5-flash` and `gemini-2.5-pro` succeeded. OpenCode also had a stale
 free default: `opencode/minimax-m2.5-free` is now model-not-found, while
-`opencode/nemotron-3-super-free` succeeded.
+`opencode/nemotron-3-super-free` succeeded. Antigravity 2.0 moved to
+Gemini 3.5 Flash tiered sidecar enum models and no longer matches the old
+`ag status` discovery assumptions.
 
 Acceptance criteria:
 
@@ -90,6 +94,8 @@ Acceptance criteria:
   falls back with a clear terminal reason.
 - Gemini defaults are covered by a smoke test or explicit live-gated check.
 - OpenCode defaults are covered by a smoke test or explicit live-gated check.
+- Antigravity defaults are covered by a sidecar discovery/unit check or
+  explicit live-gated check.
 - Error classification distinguishes model-not-found from generic unknown.
 
 Verification:
@@ -97,6 +103,7 @@ Verification:
 ```bash
 cnk run --agent gemini --effort medium --format summary --timeout 240000 'return ok'
 cnk run --agent gemini --model gemini-2.5-flash --format summary --timeout 240000 'return ok'
+cnk run --agent antigravity --effort medium --format summary --timeout 240000 'return ok'
 ```
 
 ## P1 — Make Daemon Status Truthful And Tests Isolated

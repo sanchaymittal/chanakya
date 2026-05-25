@@ -15,8 +15,8 @@ Prefer routes verified on this repo before dispatching:
 - Routine work: `gemini --model gemini-2.5-flash`.
 - Heavier analysis: `gemini --model gemini-2.5-pro` or `codex --model gpt-5.5`.
 - Free OpenCode fallback: `opencode --model opencode/nemotron-3-super-free`.
-- Antigravity: use only after the sidecar is running; otherwise record the
-  blocker.
+- Antigravity: when the 2.0 sidecar is running, use `--effort medium` for
+  Gemini 3.5 Flash Medium; otherwise record the blocker.
 - Claude Code: use only after local auth is healthy.
 
 Prefer explicit `--model` pins for expert runs. Use `--effort` only after the

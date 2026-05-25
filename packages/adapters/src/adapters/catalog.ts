@@ -28,12 +28,16 @@ export const EFFORT_ORDER: readonly ModelEffort[] = ['low', 'medium', 'high', 'x
  */
 export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry> = {
   antigravity: {
-    defaultModel: 'antigravity-gemini-3-flash',
+    defaultModel: 'antigravity-gemini-3.5-flash-medium',
     models: [
-      { id: 'antigravity-gemini-3-flash', effort: 'low' },
-      { id: 'antigravity-gemini-3.1-pro-low', effort: 'medium' },
-      { id: 'antigravity-gpt-oss-120b', effort: 'high' },
-      { id: 'antigravity-gemini-3.1-pro-high', effort: 'xhigh' },
+      { id: 'antigravity-gemini-3.5-flash-low', effort: 'low' },
+      { id: 'antigravity-gemini-3.5-flash-medium', effort: 'medium' },
+      { id: 'antigravity-gemini-3.5-flash-high', effort: 'high' },
+      { id: 'antigravity-gemini-3.5-flash-high', effort: 'xhigh' },
+      { id: 'antigravity-gemini-3-flash', effort: 'low', autoSelect: false },
+      { id: 'antigravity-gemini-3.1-pro-low', effort: 'medium', autoSelect: false },
+      { id: 'antigravity-gemini-3.1-pro-high', effort: 'xhigh', autoSelect: false },
+      { id: 'antigravity-gpt-oss-120b', effort: 'high', autoSelect: false },
       { id: 'antigravity-claude-sonnet-4-6', effort: 'high', autoSelect: false },
       { id: 'antigravity-claude-opus-4-6-thinking', effort: 'max', autoSelect: false },
     ],

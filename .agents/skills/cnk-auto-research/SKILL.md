@@ -52,8 +52,9 @@ when effort routing is known to be unhealthy.
 
 Current local routing notes from 2026-05-25: Gemini 2.5 Flash and 2.5 Pro are
 working pins; `gemini --effort medium` previously hit a model-not-found error
-before the catalog was corrected. Antigravity should be attempted only when the
-sidecar is running; otherwise record `Antigravity sidecar not discovered` as an
+before the catalog was corrected. Antigravity 2.0 works when the standalone app
+sidecar is running; use `--effort medium` for Gemini 3.5 Flash Medium. If no
+sidecar is running, record `Antigravity sidecar not discovered` as an
 environment blocker and continue with Gemini/Codex.
 
 ## Output Contract

@@ -57,7 +57,7 @@ Use these defaults when `model` is omitted and the caller only specifies effort:
 | `gemini` | `gemini-2.5-flash` | `gemini-2.5-flash` | `gemini-2.5-pro` | `gemini-2.5-pro` |
 | `codex` | `gpt-4o` | `gpt-4.1` | `gpt-5` | `gpt-5.5` |
 | `opencode` | `opencode/nemotron-3-super-free` | `opencode/nemotron-3-super-free` | `opencode/nemotron-3-super-free` | `opencode/nemotron-3-super-free` |
-| `antigravity` | `antigravity-gemini-3-flash` | `antigravity-gemini-3.1-pro-low` | `antigravity-gpt-oss-120b` | `antigravity-gemini-3.1-pro-high` |
+| `antigravity` | `antigravity-gemini-3.5-flash-low` | `antigravity-gemini-3.5-flash-medium` | `antigravity-gemini-3.5-flash-high` | `antigravity-gemini-3.5-flash-high` |
 
 The canonical model source is `packages/adapters/src/adapters/catalog.ts`.
 Prefer `--effort` over hard-coded `--model` so CNK picks the current catalog
@@ -66,9 +66,9 @@ provider-side prompt/autoload overhead; avoid it for tiny subtasks where the
 startup cost outweighs the delegation value.
 
 Local readiness snapshot from 2026-05-25: mock OK; Gemini 2.5 Flash and 2.5
-Pro OK; Gemini 3.5 effort route returned model-not-found; Codex `gpt-5.5` OK;
-OpenCode `opencode/nemotron-3-super-free` OK; Claude Code failed auth;
-Antigravity needs a running sidecar; paid OpenCode models require billing.
+Pro OK; Codex `gpt-5.5` OK; OpenCode `opencode/nemotron-3-super-free` OK;
+Antigravity 2.0 sidecar detected with Gemini 3.5 Flash Low/Medium/High enum
+routes; Claude Code failed auth; paid OpenCode models require billing.
 
 ## Command Shapes
 

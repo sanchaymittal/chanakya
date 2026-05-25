@@ -1,6 +1,6 @@
 /**
  * Antigravity adapter — wraps @sanchaymittal/antigravity-cli in-process.
- * Auth: AG sidecar auto-discovered from a running `ag` process. No API key.
+ * Auth: AG sidecar auto-discovered from a running Antigravity app. No API key.
  *
  * Uses createRequire() to load CommonJS AG modules from ESM context, which
  * allows property-patching the mutable exports object (await import() returns
@@ -16,8 +16,11 @@
  * antigravity-usage-patch.ts and the cost-parity spec.
  */
 
+import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { userInfo } from 'node:os'
+import { promisify } from 'node:util'
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent } from '../adapter.js'
 import {
   installUsagePatch,
@@ -38,10 +41,15 @@ import type { discoverSidecar as DiscoverSidecarFn } from '@sanchaymittal/antigr
 // task_complete" (turns < this) when AG returns done:false. Bump if AG bumps.
 const MAX_TURNS_AG = 50
 
-// Static model list — mirrors MODEL_MAP primary (non-hidden) keys from
-// @sanchaymittal/antigravity-cli/src/models.js. Update if models.js changes.
-const DEFAULT_MODEL_KEY = 'antigravity-gemini-3-flash'
+const execFileAsync = promisify(execFile)
+
+// Static model list — includes the local @sanchaymittal/antigravity-cli keys
+// plus Antigravity 2.0 model enum values verified from the live sidecar.
+const DEFAULT_MODEL_KEY = 'antigravity-gemini-3.5-flash-medium'
 const SUPPORTED_MODELS = [
+  'antigravity-gemini-3.5-flash-low',
+  'antigravity-gemini-3.5-flash-medium',
+  'antigravity-gemini-3.5-flash-high',
   'antigravity-gemini-3-flash',
   'antigravity-gemini-3.1-pro-low',
   'antigravity-gemini-3.1-pro-high',
@@ -49,6 +57,38 @@ const SUPPORTED_MODELS = [
   'antigravity-claude-opus-4-6-thinking',
   'antigravity-gpt-oss-120b',
 ] as const
+
+const ANTIGRAVITY_MODEL_OVERRIDES = {
+  'antigravity-gemini-3.5-flash-low': {
+    value: 1187,
+    name: 'Gemini 3.5 Flash (Low)',
+    owned_by: 'google',
+    context: 1_048_576,
+    output: 65_536,
+  },
+  'antigravity-gemini-3.5-flash-medium': {
+    value: 1020,
+    name: 'Gemini 3.5 Flash (Medium)',
+    owned_by: 'google',
+    context: 1_048_576,
+    output: 65_536,
+  },
+  'antigravity-gemini-3.5-flash-high': {
+    value: 1133,
+    name: 'Gemini 3.5 Flash (High)',
+    owned_by: 'google',
+    context: 1_048_576,
+    output: 65_536,
+  },
+  'gemini-3.5-flash': {
+    value: 1020,
+    name: 'Gemini 3.5 Flash (Medium)',
+    owned_by: 'google',
+    context: 1_048_576,
+    output: 65_536,
+    hidden: true,
+  },
+} as const
 
 type AgMcpData = { tools: unknown[]; clients: Map<string, unknown> }
 type AgRawInference = (
@@ -89,13 +129,170 @@ type AgToolCall = {
   }
 }
 type AgLoopResult = { done: boolean; summary?: string; maxTurns?: boolean }
+type AgSidecarInfo = {
+  extensionServerPort: number
+  actualPorts: number[]
+  csrfTokens: string[]
+  certPath: string | null
+  pid: string
+}
+type AgDiscoveryContext = {
+  sidecarInfo?: AgSidecarInfo | null
+  sidecarInfoTimestamp?: number
+  SIDECAR_CACHE_TTL?: number
+  [key: string]: unknown
+}
+type MakeH2JsonCallFn = (
+  port: number,
+  csrf: string,
+  certPath: string | null,
+  method: string,
+  body: unknown,
+  retries?: number,
+  timeoutMs?: number,
+) => Promise<unknown>
 
 // createRequire gives back the mutable CJS exports object (Node holds in
 // Module._cache), enabling property-patching of callRawInference. Using
 // await import() here would return a frozen Module Namespace (TypeError on write).
 const requireCjs = createRequire(import.meta.url)
 
+function modelOverrideFor(key: string) {
+  return ANTIGRAVITY_MODEL_OVERRIDES[key as keyof typeof ANTIGRAVITY_MODEL_OVERRIDES]
+}
+
+export function resolveAntigravityModel(baseResolveModel: typeof ResolveModelFn, requestedModel?: string) {
+  const key = requestedModel && requestedModel !== 'antigravity'
+    ? requestedModel
+    : DEFAULT_MODEL_KEY
+  const override = modelOverrideFor(key)
+  if (override) return { key, ...override }
+  return baseResolveModel(requestedModel ?? key)
+}
+
+function parsePsLine(line: string): { user: string; pid: string; commandLine: string } | null {
+  const parts = line.trim().split(/\s+/)
+  const user = parts[0]
+  const pid = parts[1]
+  const commandLine = parts.slice(10).join(' ')
+  return user && pid && commandLine ? { user, pid, commandLine } : null
+}
+
+async function findAntigravity2Process(): Promise<{ pid: string; commandLine: string } | null> {
+  const { stdout } = await execFileAsync('/bin/ps', ['aux'], { encoding: 'utf8', timeout: 5000 })
+  let currentUser: string | null = null
+  try {
+    currentUser = userInfo().username
+  } catch {
+    currentUser = null
+  }
+  const candidates = stdout
+    .split('\n')
+    .map(parsePsLine)
+    .filter((proc): proc is { user: string; pid: string; commandLine: string } => Boolean(proc))
+    .filter((proc) => (
+      proc.commandLine.includes('/Antigravity.app/Contents/Resources/bin/language_server') &&
+      proc.commandLine.includes('--override_ide_name antigravity') &&
+      proc.commandLine.includes('--csrf_token')
+    ))
+    .sort((a, b) => {
+      const aScore = currentUser && a.user === currentUser ? 1 : 0
+      const bScore = currentUser && b.user === currentUser ? 1 : 0
+      return bScore - aScore
+    })
+  return candidates[0] ? { pid: candidates[0].pid, commandLine: candidates[0].commandLine } : null
+}
+
+async function listeningPortsForPid(pid: string): Promise<number[]> {
+  try {
+    const { stdout } = await execFileAsync('lsof', ['-iTCP', '-sTCP:LISTEN', '-nP', '-a', '-p', pid], {
+      encoding: 'utf8',
+      timeout: 5000,
+    })
+    return [
+      ...new Set(stdout
+        .split('\n')
+        .map((line) => line.match(/(?:127\.0\.0\.1|\*|localhost):(\d+)/)?.[1])
+        .filter((port): port is string => Boolean(port))
+        .map((port) => Number.parseInt(port, 10))
+        .filter((port) => Number.isInteger(port))),
+    ]
+  } catch {
+    return []
+  }
+}
+
+async function firstHealthyH2Port(
+  ports: number[],
+  csrf: string,
+  makeH2JsonCall: MakeH2JsonCallFn,
+): Promise<number | null> {
+  for (const port of ports) {
+    try {
+      await makeH2JsonCall(port, csrf, null, 'GetStatus', {}, 0, 2500)
+      return port
+    } catch {
+      // Antigravity also exposes a plain HTTP listener; skip it.
+    }
+  }
+  return null
+}
+
+async function discoverAntigravity2Sidecar(
+  ctx: AgDiscoveryContext,
+  makeH2JsonCall: MakeH2JsonCallFn,
+): Promise<AgSidecarInfo | null> {
+  const ttl = ctx.SIDECAR_CACHE_TTL ?? 60_000
+  if (ctx.sidecarInfo && Date.now() - (ctx.sidecarInfoTimestamp ?? 0) < ttl) return ctx.sidecarInfo
+
+  let proc: { pid: string; commandLine: string } | null
+  try {
+    proc = await findAntigravity2Process()
+  } catch {
+    return null
+  }
+  if (!proc) return null
+
+  const csrf = proc.commandLine.match(/--csrf_token\s+([a-f0-9-]+)/)?.[1]
+  if (!csrf) return null
+
+  const ports = await listeningPortsForPid(proc.pid)
+  const h2Port = await firstHealthyH2Port(ports, csrf, makeH2JsonCall)
+  if (!h2Port) return null
+
+  const sidecarInfo: AgSidecarInfo = {
+    extensionServerPort: h2Port,
+    actualPorts: [h2Port],
+    csrfTokens: [csrf],
+    certPath: null,
+    pid: proc.pid,
+  }
+  ctx.sidecarInfo = sidecarInfo
+  ctx.sidecarInfoTimestamp = Date.now()
+  return sidecarInfo
+}
+
+function buildDiscoverSidecar(
+  legacyDiscoverSidecar: typeof DiscoverSidecarFn,
+  makeH2JsonCall: MakeH2JsonCallFn,
+): typeof DiscoverSidecarFn {
+  return async (ctx: Record<string, unknown>) => {
+    const ag2 = await discoverAntigravity2Sidecar(ctx as AgDiscoveryContext, makeH2JsonCall)
+    if (ag2) return ag2
+    return legacyDiscoverSidecar(ctx)
+  }
+}
+
 async function loadAgModules() {
+  const discoveryMod = requireCjs('@sanchaymittal/antigravity-cli/src/sidecar/discovery.js') as {
+    discoverSidecar: typeof DiscoverSidecarFn
+  }
+  const rpcMod = requireCjs('@sanchaymittal/antigravity-cli/src/sidecar/rpc.js') as {
+    makeH2JsonCall: MakeH2JsonCallFn
+  }
+  const discoverSidecar = buildDiscoverSidecar(discoveryMod.discoverSidecar, rpcMod.makeH2JsonCall)
+  discoveryMod.discoverSidecar = discoverSidecar
+
   // Install usage patch on the raw module BEFORE agent.js loads (or uses it).
   // rawMod is the same mutable object agent.js holds via its own require('./sidecar/raw'),
   // so our wrapper is observed at every callRawInference call site inside agent.js.
@@ -104,16 +301,19 @@ async function loadAgModules() {
     [key: symbol]: boolean
   }
   installUsagePatch(rawMod)
+  const modelMod = requireCjs('@sanchaymittal/antigravity-cli/src/models.js') as {
+    resolveModel: typeof ResolveModelFn
+  }
   const dispatchMod = requireCjs('@sanchaymittal/antigravity-cli/src/tools/dispatch.js') as {
     buildAllTools: (mcpData: AgMcpData) => AgTool[]
     executeTool: (allTools: AgTool[], clients: Map<string, unknown>, toolCall: AgToolCall) => Promise<string>
   }
   return {
-    resolveModel:       requireCjs('@sanchaymittal/antigravity-cli/src/models.js').resolveModel as typeof ResolveModelFn,
+    resolveModel:       (model?: string) => resolveAntigravityModel(modelMod.resolveModel, model),
     runAgent:           requireCjs('@sanchaymittal/antigravity-cli/src/agent.js').runAgent as typeof RunAgentFn,
     initMcpServers:     requireCjs('@sanchaymittal/antigravity-cli/src/mcp/client.js').initMcpServers as typeof InitMcpServersFn,
     shutdownMcpServers: requireCjs('@sanchaymittal/antigravity-cli/src/mcp/client.js').shutdownMcpServers as typeof ShutdownMcpServersFn,
-    discoverSidecar:    requireCjs('@sanchaymittal/antigravity-cli/src/sidecar/discovery.js').discoverSidecar as typeof DiscoverSidecarFn,
+    discoverSidecar,
     callRawInference:   rawMod.callRawInference,
     buildAllTools:      dispatchMod.buildAllTools,
     executeTool:        dispatchMod.executeTool,

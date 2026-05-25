@@ -26,13 +26,13 @@ describe('adapter model catalog', () => {
     expect(resolveModelForEffort('gemini', 'max')).toBe('gemini-2.5-pro')
   })
 
-  it('keeps antigravity auto-routing on gemini/gpt models, not claude defaults', () => {
-    expect(defaultModelForAdapter('antigravity')).toBe('antigravity-gemini-3-flash')
-    expect(resolveModelForEffort('antigravity', 'low')).toBe('antigravity-gemini-3-flash')
-    expect(resolveModelForEffort('antigravity', 'medium')).toBe('antigravity-gemini-3.1-pro-low')
-    expect(resolveModelForEffort('antigravity', 'high')).toBe('antigravity-gpt-oss-120b')
-    expect(resolveModelForEffort('antigravity', 'xhigh')).toBe('antigravity-gemini-3.1-pro-high')
-    expect(resolveModelForEffort('antigravity', 'max')).toBe('antigravity-gemini-3.1-pro-high')
+  it('keeps antigravity auto-routing on the Gemini 3.5 Flash sidecar models', () => {
+    expect(defaultModelForAdapter('antigravity')).toBe('antigravity-gemini-3.5-flash-medium')
+    expect(resolveModelForEffort('antigravity', 'low')).toBe('antigravity-gemini-3.5-flash-low')
+    expect(resolveModelForEffort('antigravity', 'medium')).toBe('antigravity-gemini-3.5-flash-medium')
+    expect(resolveModelForEffort('antigravity', 'high')).toBe('antigravity-gemini-3.5-flash-high')
+    expect(resolveModelForEffort('antigravity', 'xhigh')).toBe('antigravity-gemini-3.5-flash-high')
+    expect(resolveModelForEffort('antigravity', 'max')).toBe('antigravity-gemini-3.5-flash-high')
   })
 
   it('routes codex to the locally available gpt-5.5 model', () => {
