@@ -88,4 +88,29 @@ describe('daemon CLI', () => {
       out.mockRestore()
     }
   })
+
+  it('status reports starting without deleting cnkd.json while daemon pid is alive but socket is not ready', async () => {
+    fs.writeFileSync(path.join(home, 'cnkd.json'), JSON.stringify({
+      pid: process.pid,
+      version: '0.0.0',
+      sockPath: path.join(home, 'cnkd.sock'),
+      startedAt: 0,
+    }))
+    const writes: string[] = []
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      writes.push(String(chunk))
+      return true
+    })
+    try {
+      const { runDaemonCli } = await import('../src/cli/daemon-cmd.js')
+
+      const code = await runDaemonCli(['status'])
+
+      expect(code).toBe(1)
+      expect(writes.join('')).toBe('starting\n')
+      expect(fs.existsSync(path.join(home, 'cnkd.json'))).toBe(true)
+    } finally {
+      out.mockRestore()
+    }
+  })
 })
