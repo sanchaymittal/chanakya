@@ -51,6 +51,39 @@ describe('startDaemon', () => {
   })
 })
 
+describe('startDaemon singleton ownership', () => {
+  const home = path.join(tmpdir(), `cnk-daemon-lock-${Date.now()}`)
+  let prev: string | undefined
+
+  beforeEach(() => {
+    prev = process.env.CNK_HOME
+    process.env.CNK_HOME = home
+    fs.mkdirSync(path.join(home, 'cnkd.lock.d'), { recursive: true })
+    fs.writeFileSync(path.join(home, 'cnkd.lock.d', 'pid'), String(process.ppid))
+  })
+
+  afterEach(() => {
+    fs.rmSync(home, { recursive: true, force: true })
+    if (prev) process.env.CNK_HOME = prev; else delete process.env.CNK_HOME
+  })
+
+  it('refuses to start a socket daemon when another live process owns the singleton lock', async () => {
+    const sock = path.join(home, 'cnkd.sock')
+    let handle: Awaited<ReturnType<typeof startDaemon>> | undefined
+    let err: unknown
+    try {
+      handle = await startDaemon({ socketPath: sock })
+    } catch (caught) {
+      err = caught
+    } finally {
+      await handle?.close()
+    }
+
+    expect(err).toBeInstanceOf(Error)
+    expect(String(err)).toContain('another cnk daemon owns the singleton lock')
+  })
+})
+
 // Regression: cnkd.json must be written BEFORE bootStores() so concurrent
 // clients can see the daemon process is alive while stores hydrate. Previously
 // the registry was written only after bootStores + startRpcServer, which made
