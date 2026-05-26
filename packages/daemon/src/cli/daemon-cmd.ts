@@ -125,9 +125,13 @@ export async function runDaemonCli(argv: string[]): Promise<number> {
       process.stdout.write('not running\n')
       return 1
     }
-    if (!isAlive(rec.pid) || !(await isSocketConnectable(rec.sockPath))) {
+    if (!isAlive(rec.pid)) {
       await cleanupStaleDaemonState(rec)
       process.stdout.write('not running\n')
+      return 1
+    }
+    if (!(await isSocketConnectable(rec.sockPath))) {
+      process.stdout.write('starting\n')
       return 1
     }
     process.stdout.write(JSON.stringify(rec) + '\n')
