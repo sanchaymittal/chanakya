@@ -11,7 +11,7 @@ function isAlive(pid: number): boolean {
 export async function acquireSingletonLock(lockDir: string, retried = false): Promise<AcquireResult> {
   try {
     await mkdir(lockDir, { recursive: false, mode: 0o700 })
-    await writeFile(join(lockDir, 'pid'), String(process.pid), { mode: 0o600 })
+    await writeSingletonLockOwner(lockDir, process.pid)
     return { acquired: true, ownerPid: process.pid }
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') throw err
@@ -23,6 +23,16 @@ export async function acquireSingletonLock(lockDir: string, retried = false): Pr
     await rm(lockDir, { recursive: true, force: true })
     return acquireSingletonLock(lockDir, true)
   }
+}
+
+export async function readSingletonLockOwner(lockDir: string): Promise<number | null> {
+  const pidStr = await readFile(join(lockDir, 'pid'), 'utf8').catch(() => '')
+  const pid = parseInt(pidStr.trim(), 10)
+  return Number.isFinite(pid) && pid > 0 ? pid : null
+}
+
+export async function writeSingletonLockOwner(lockDir: string, pid: number): Promise<void> {
+  await writeFile(join(lockDir, 'pid'), String(pid), { mode: 0o600 })
 }
 
 export async function releaseSingletonLock(lockDir: string): Promise<void> {

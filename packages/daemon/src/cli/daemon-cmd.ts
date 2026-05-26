@@ -1,12 +1,58 @@
 import { startDaemon } from '../daemon/index.js'
-import { daemonLogPath, ensureDaemonRunning, sockPath } from '@sanchaymittal/cnk-runtime'
+import {
+  daemonLogPath,
+  ensureDaemonRunning,
+  readCnkdJson,
+  sockPath,
+  unlinkCnkdJson,
+  type CnkdJson,
+} from '@sanchaymittal/cnk-runtime'
 import { reAttachSubagents } from '../daemon/re-attach.js'
 import { drainAndExit, gracefulShutdown } from '@sanchaymittal/cnk-runtime'
 import { closeStores } from '@sanchaymittal/cnk-event'
 import fs from 'node:fs'
+import net from 'node:net'
 
 const DRAIN_TIMEOUT_MS = 30_000
 type ShutdownReason = 'sigterm' | 'sigint' | 'rpc'
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function isSocketConnectable(path: string): Promise<boolean> {
+  if (!fs.existsSync(path)) return false
+  return await new Promise<boolean>((resolve) => {
+    const client = net.connect(path)
+    let settled = false
+    let timeout: ReturnType<typeof setTimeout>
+    const done = (ok: boolean): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeout)
+      client.removeAllListeners()
+      client.destroy()
+      resolve(ok)
+    }
+    timeout = setTimeout(() => done(false), 500)
+    client.once('connect', () => done(true))
+    client.once('error', () => done(false))
+  })
+}
+
+async function cleanupStaleDaemonState(rec?: CnkdJson): Promise<void> {
+  unlinkCnkdJson()
+  for (const path of new Set([rec?.sockPath, sockPath()])) {
+    if (!path) continue
+    if (await isSocketConnectable(path)) continue
+    try { fs.unlinkSync(path) } catch { /* already gone */ }
+  }
+}
 
 export async function runDaemonCli(argv: string[]): Promise<number> {
   const sub = argv[0] ?? 'start'
@@ -62,16 +108,29 @@ export async function runDaemonCli(argv: string[]): Promise<number> {
     return 0
   }
   if (sub === 'stop') {
-    const { readCnkdJson } = await import('@sanchaymittal/cnk-runtime')
     const rec = readCnkdJson()
     if (!rec) { process.stderr.write('no daemon running\n'); return 1 }
+    if (!isAlive(rec.pid)) {
+      await cleanupStaleDaemonState(rec)
+      process.stderr.write('no daemon running\n')
+      return 1
+    }
     try { process.kill(rec.pid, 'SIGTERM') } catch { /* already dead */ }
     return 0
   }
   if (sub === 'status') {
-    const { readCnkdJson } = await import('@sanchaymittal/cnk-runtime')
     const rec = readCnkdJson()
-    process.stdout.write(rec ? JSON.stringify(rec) + '\n' : 'not running\n')
+    if (!rec) {
+      await cleanupStaleDaemonState()
+      process.stdout.write('not running\n')
+      return 1
+    }
+    if (!isAlive(rec.pid) || !(await isSocketConnectable(rec.sockPath))) {
+      await cleanupStaleDaemonState(rec)
+      process.stdout.write('not running\n')
+      return 1
+    }
+    process.stdout.write(JSON.stringify(rec) + '\n')
     return 0
   }
   process.stderr.write('usage: cnk daemon (start|stop|status)\n')

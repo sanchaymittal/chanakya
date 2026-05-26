@@ -49,4 +49,16 @@ describe('runtime daemon helpers', () => {
     expect(spawned).toBe(true)
     expect(fs.existsSync(home)).toBe(true)
   })
+
+  it('hands the singleton lock to the spawned daemon pid', async () => {
+    const childPid = 43210
+    await ensureDaemonRunning({
+      expectedVersion: '0.0.1',
+      spawnFn: (async () => childPid) as any,
+      isAlive: (pid) => pid === childPid,
+      isSocketConnectable: async () => true,
+    })
+
+    expect(fs.readFileSync(path.join(home, 'cnkd.lock.d', 'pid'), 'utf8')).toBe(String(childPid))
+  })
 })
