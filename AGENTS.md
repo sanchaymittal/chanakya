@@ -32,9 +32,9 @@ published to npm. Versions are placeholders until a future release decision.
 
 - New cnk feature → `packages/daemon/src/...`
 - New adapter → `packages/adapters/src/adapters/<name>.ts` + register in
-  `packages/adapters/src/adapters/index.ts`. Also add the name to cnkcli's
-  hardcoded enum in `packages/daemon/src/tui/daemon/adapters.ts` until the
-  Phase 3 `list_adapters` RPC promotion lands.
+  `packages/adapters/src/adapters/index.ts`. CLI/MCP/TUI adapter enums are
+  derived from `SUPPORTED_ADAPTERS`; search for adapter names anyway to catch
+  docs, tests, golden output, and provider-specific notes.
 - New CLI subcommand → `packages/daemon/src/cli/<name>.ts` + register in
   `packages/daemon/src/cli.ts`
 - New cnkcli slash command → `packages/daemon/src/tui/slash/handlers.ts`
@@ -220,9 +220,11 @@ See `packages/daemon/README.md` for the full CLI/MCP surface.
 1. Create `packages/adapters/src/adapters/<name>.ts` implementing the adapter
    interface (see existing adapters for the shape).
 2. Register in `packages/adapters/src/adapters/index.ts`.
-3. Add the agent name to the union in dispatch validation. Search for
-   existing adapter names (`'claude-code'`, `'codex'`, `'gemini'`,
-   `'opencode'`, `'antigravity'`, `'mock'`) to find every enum site.
+3. Add the agent name to `AdapterName` / `SUPPORTED_ADAPTERS`. Search for
+   existing adapter names (`'aider'`, `'amp'`, `'antigravity'`, `'auggie'`,
+   `'claude-code'`, `'codex'`, `'cursor'`, `'gemini'`, `'goose'`, `'opencode'`,
+   `'openhands'`, `'qwen'`, `'mock'`) to find docs, tests, golden output, and
+   any remaining enum sites.
 4. Add tests under `packages/adapters/tests/<name>-adapter.test.ts` covering
    happy path + error path + token usage shape parity with `claude.ts`.
 5. Update `packages/daemon/README.md` adapter list.

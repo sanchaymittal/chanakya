@@ -9,6 +9,21 @@ import { getSubStore } from '@sanchaymittal/cnk-event'
 import { readCnkdJson } from '../src/daemon/cnkd-json.js'
 
 describe('startDaemon', () => {
+  let prev: string | undefined
+  let home: string
+
+  beforeEach(() => {
+    prev = process.env.CNK_HOME
+    home = fs.mkdtempSync(path.join(tmpdir(), 'cnk-bootstrap-home-'))
+    process.env.CNK_HOME = home
+  })
+
+  afterEach(() => {
+    fs.rmSync(home, { recursive: true, force: true })
+    if (prev === undefined) delete process.env.CNK_HOME
+    else process.env.CNK_HOME = prev
+  })
+
   it('returns a handle with close()', async () => {
     const handle = await startDaemon({ inProcess: true })
     expect(handle).toHaveProperty('close')

@@ -27,6 +27,22 @@ export const EFFORT_ORDER: readonly ModelEffort[] = ['low', 'medium', 'high', 'x
  * Other adapters keep deterministic defaults for callers that still pin them.
  */
 export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry> = {
+  aider: {
+    defaultModel: 'configured',
+    models: [
+      { id: 'configured', effort: 'low' },
+      { id: 'configured', effort: 'medium' },
+      { id: 'gpt-5', effort: 'high', autoSelect: false },
+    ],
+  },
+  amp: {
+    defaultModel: 'configured',
+    models: [
+      { id: 'configured', effort: 'low' },
+      { id: 'configured', effort: 'medium' },
+      { id: 'configured', effort: 'high' },
+    ],
+  },
   antigravity: {
     defaultModel: 'antigravity-gemini-3.5-flash-medium',
     models: [
@@ -40,6 +56,14 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
       { id: 'antigravity-gpt-oss-120b', effort: 'high', autoSelect: false },
       { id: 'antigravity-claude-sonnet-4-6', effort: 'high', autoSelect: false },
       { id: 'antigravity-claude-opus-4-6-thinking', effort: 'max', autoSelect: false },
+    ],
+  },
+  auggie: {
+    defaultModel: 'configured',
+    models: [
+      { id: 'configured', effort: 'low' },
+      { id: 'configured', effort: 'medium' },
+      { id: 'sonnet', effort: 'high', autoSelect: false },
     ],
   },
   'claude-code': {
@@ -61,6 +85,14 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
       { id: 'o3', effort: 'max', autoSelect: false },
     ],
   },
+  cursor: {
+    defaultModel: 'auto',
+    models: [
+      { id: 'auto', effort: 'low' },
+      { id: 'auto', effort: 'medium' },
+      { id: 'gpt-5', effort: 'high', autoSelect: false },
+    ],
+  },
   gemini: {
     defaultModel: 'gemini-2.5-flash',
     models: [
@@ -70,6 +102,14 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
       { id: 'gemini-2.5-pro', effort: 'xhigh' },
       { id: 'gemini-3.5-flash', effort: 'low', autoSelect: false },
       { id: 'gemini-3.5-pro', effort: 'high', autoSelect: false },
+    ],
+  },
+  goose: {
+    defaultModel: 'configured',
+    models: [
+      { id: 'configured', effort: 'low' },
+      { id: 'configured', effort: 'medium' },
+      { id: 'claude-4-sonnet', effort: 'high', autoSelect: false },
     ],
   },
   mock: {
@@ -89,6 +129,24 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
       { id: 'opencode/claude-opus-4-7', effort: 'max', autoSelect: false },
       { id: 'anthropic/claude-sonnet-4-6', effort: 'high', autoSelect: false },
       { id: 'openai/gpt-4.1', effort: 'medium', autoSelect: false },
+    ],
+  },
+  openhands: {
+    defaultModel: 'configured',
+    models: [
+      { id: 'configured', effort: 'low' },
+      { id: 'configured', effort: 'medium' },
+      { id: 'gpt-4o', effort: 'high', autoSelect: false },
+      { id: 'claude-sonnet-4-5-20250929', effort: 'high', autoSelect: false },
+    ],
+  },
+  qwen: {
+    defaultModel: 'qwen3-coder-plus',
+    models: [
+      { id: 'qwen3-coder-plus', effort: 'low' },
+      { id: 'qwen3-coder-plus', effort: 'medium' },
+      { id: 'qwen3-coder-plus', effort: 'high' },
+      { id: 'qwen3.6-plus', effort: 'xhigh', autoSelect: false },
     ],
   },
 }

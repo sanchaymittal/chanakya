@@ -8,7 +8,8 @@ import { ADAPTER_NAMES } from '../../../src/tui/daemon/adapters.js'
 describe('AgentPicker (opentui)', () => {
   it('renders one row per adapter', async () => {
     const { renderOnce, captureCharFrame } = await testRender(
-      <AgentPicker selected={null} onSelect={vi.fn()} onCancel={vi.fn()} />
+      <AgentPicker selected={null} onSelect={vi.fn()} onCancel={vi.fn()} />,
+      { width: 100, height: 40 },
     )
     await renderOnce()
     const frame = captureCharFrame()

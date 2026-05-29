@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { useKeyboard } from '@opentui/react'
+import { useKeyboard, useTerminalDimensions } from '@opentui/react'
 import { listModelsForAdapter, type AdapterName } from '../daemon/adapters.js'
 import { theme } from './theme.js'
 
@@ -16,11 +16,19 @@ export function ModelPicker({
   onSelect,
   onCancel,
 }: ModelPickerProps): React.ReactNode {
+  const { height } = useTerminalDimensions()
   const models = listModelsForAdapter(adapter)
   const initialIdx = selectedModel
     ? Math.max(0, models.findIndex((model) => model.id === selectedModel))
     : 0
   const [idx, setIdx] = useState(initialIdx)
+  const availableRows = Math.max(5, height - 11)
+  const visibleCount = Math.max(3, Math.min(models.length, availableRows - 1))
+  const windowStart = Math.min(
+    Math.max(0, idx - Math.floor(visibleCount / 2)),
+    Math.max(0, models.length - visibleCount),
+  )
+  const visibleModels = models.slice(windowStart, windowStart + visibleCount)
 
   useKeyboard((key) => {
     if (key.name === 'escape') {
@@ -42,11 +50,14 @@ export function ModelPicker({
   })
 
   return (
-    <box flexDirection="column" padding={1}>
-      <text fg={theme.accent}>{`MODEL — ${adapter}`}</text>
+    <box flexDirection="column">
+      <text fg={theme.accent}>{models.length > 0
+        ? `MODEL — ${adapter} ${windowStart + 1}-${windowStart + visibleModels.length}/${models.length}`
+        : `MODEL — ${adapter}`}</text>
       {models.length === 0 ? <text fg={theme.err}>no models available for this adapter</text> : null}
-      {models.map((model, i) => {
-        const isHighlighted = i === idx
+      {visibleModels.map((model, offset) => {
+        const absoluteIdx = windowStart + offset
+        const isHighlighted = absoluteIdx === idx
         const isActive = model.id === selectedModel
         const cursor = isHighlighted ? '●' : '○'
         const state = isActive ? 'current' : 'available'

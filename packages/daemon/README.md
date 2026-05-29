@@ -258,17 +258,29 @@ same push-notify pattern without a separate subscribe call.
 
 ## Adapters
 
-MVP supports `claude-code`, `codex`, `gemini`, `opencode`, `antigravity`,
-and a `mock` adapter for tests. Add a new agent by dropping a file into
-`packages/adapters/src/adapters/` and registering it in
+MVP supports `aider`, `amp`, `antigravity`, `auggie`, `claude-code`, `codex`, `cursor`,
+`gemini`, `goose`, `opencode`, `openhands`, `qwen`, and a `mock` adapter for tests. Add a new agent
+by dropping a file into `packages/adapters/src/adapters/` and registering it in
 `packages/adapters/src/adapters/index.ts`.
 
 Auth: each adapter reads its provider's home dir.
 
+- `aider` → user-configured Aider model/API settings; CNK passes
+  `--no-auto-commits --no-dirty-commits`
+- `amp` → Amp login or `AMP_API_KEY`; CNK uses execute mode
+- `auggie` → Augment/Auggie login or `AUGMENT_SESSION_AUTH`; CNK uses quiet
+  print mode
 - `claude-code` → OAuth subscription via `~/.claude/`
 - `codex` → ChatGPT-tier subscription via `~/.codex/config.toml` OR
   `OPENAI_API_KEY` env
+- `cursor` → Cursor Agent login or `CURSOR_API_KEY`; CNK uses print mode with
+  `--output-format stream-json`
 - `gemini` → free-OAuth via `~/.gemini/oauth_creds.json` OR `GEMINI_API_KEY`
+- `goose` → Goose provider/model settings; CNK uses `goose run --no-session`
+- `qwen` → Qwen Code `qwen auth` / API-key configuration; CNK uses headless
+  `stream-json` with partial messages enabled
+- `openhands` → OpenHands settings or `LLM_*` environment; CNK uses headless
+  mode
 - `opencode` / `antigravity` → respective provider home dirs
 
 cnk itself never holds an API key.

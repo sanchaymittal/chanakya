@@ -4,10 +4,11 @@
  * with drainAndExit. (cli/daemon-cmd.ts wiring is signal-driven and tested
  * via this integration: real RPC against in-process daemon.)
  */
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { connect } from 'node:net'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { startDaemon } from '../src/daemon/index.js'
 import { drainAndExit, ndjsonReader, ndjsonWriter, UdsClient } from '@sanchaymittal/cnk-runtime'
 
@@ -16,6 +17,21 @@ function tmpSock(): string {
 }
 
 describe('daemon drain integration', () => {
+  let prevCnkHome: string | undefined
+  let cnkHome: string
+
+  beforeEach(() => {
+    prevCnkHome = process.env.CNK_HOME
+    cnkHome = mkdtempSync(path.join(tmpdir(), 'cnk-drain-home-'))
+    process.env.CNK_HOME = cnkHome
+  })
+
+  afterEach(() => {
+    if (prevCnkHome === undefined) delete process.env.CNK_HOME
+    else process.env.CNK_HOME = prevCnkHome
+    rmSync(cnkHome, { recursive: true, force: true })
+  })
+
   it('inFlightCount reflects active RPC invocations', async () => {
     // Use ping handler which is registerable + slow it down via tail handler timing.
     const sock = tmpSock()
