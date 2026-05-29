@@ -7,7 +7,11 @@ const DEFAULT_AMP_MODELS = [
 
 export function buildAmpSpawnArgs(input: {
   intent: string
+  model?: string
 }): string[] {
+  if (input.model && input.model !== 'configured') {
+    throw new Error(`amp does not accept cnk model overrides; use Amp settings/modes instead: ${input.model}`)
+  }
   return [
     '--dangerously-allow-all',
     '--execute',
@@ -22,7 +26,7 @@ export class AmpAgentAdapter extends HeadlessCliAgentAdapter {
       defaultModels: DEFAULT_AMP_MODELS,
       buildCommand: (args: AgentAdapterStartArgs) => ({
         command: 'amp',
-        args: buildAmpSpawnArgs({ intent: args.intent }),
+        args: buildAmpSpawnArgs({ intent: args.intent, model: args.model }),
       }),
     })
   }

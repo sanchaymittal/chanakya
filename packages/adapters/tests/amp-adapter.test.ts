@@ -58,6 +58,11 @@ describe('buildAmpSpawnArgs', () => {
       'hello',
     ])
   })
+
+  it('rejects concrete model overrides because Amp exposes mode selection through its own settings', () => {
+    expect(() => buildAmpSpawnArgs({ intent: 'hello', model: 'deep' } as any))
+      .toThrow(/does not accept cnk model overrides/)
+  })
 })
 
 describe('AmpAgentAdapter', () => {
