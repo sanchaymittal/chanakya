@@ -61,6 +61,14 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
       { id: 'o3', effort: 'max', autoSelect: false },
     ],
   },
+  cursor: {
+    defaultModel: 'auto',
+    models: [
+      { id: 'auto', effort: 'low' },
+      { id: 'auto', effort: 'medium' },
+      { id: 'gpt-5', effort: 'high', autoSelect: false },
+    ],
+  },
   gemini: {
     defaultModel: 'gemini-2.5-flash',
     models: [

@@ -2,18 +2,20 @@ import type { AgentAdapter } from '../adapter.js'
 import { AntigravityAgentAdapter } from './antigravity.js'
 import { ClaudeAgentAdapter, type ClaudeAdapterOptions } from './claude.js'
 import { CodexAgentAdapter, type CodexAdapterOptions } from './codex.js'
+import { CursorAgentAdapter } from './cursor.js'
 import { GeminiAgentAdapter } from './gemini.js'
 import { MockAdapter, type MockAdapterOptions } from './mock.js'
 import { OpencodeAgentAdapter, type OpencodeAdapterOptions } from './opencode.js'
 import { QwenAgentAdapter } from './qwen.js'
 export { ADAPTER_STREAM_CONTRACTS, streamContractFor } from './stream-contracts.js'
 
-export type AdapterName = 'antigravity' | 'claude-code' | 'codex' | 'gemini' | 'mock' | 'opencode' | 'qwen'
+export type AdapterName = 'antigravity' | 'claude-code' | 'codex' | 'cursor' | 'gemini' | 'mock' | 'opencode' | 'qwen'
 
 export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
   'antigravity',
   'claude-code',
   'codex',
+  'cursor',
   'gemini',
   'mock',
   'opencode',
@@ -54,6 +56,8 @@ export function getAdapter(
         // Top-level sandboxMode wins over nested codex.sandboxMode when both set.
         ...(options.sandboxMode !== undefined ? { sandboxMode: options.sandboxMode } : {}),
       })
+    case 'cursor':
+      return new CursorAgentAdapter()
     case 'gemini':
       return new GeminiAgentAdapter()
     case 'mock':

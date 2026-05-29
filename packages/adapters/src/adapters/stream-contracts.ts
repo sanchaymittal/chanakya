@@ -44,6 +44,27 @@ export const ADAPTER_STREAM_CONTRACTS: Record<AdapterName, AdapterStreamContract
       'Cost is not exposed by the Codex SDK.',
     ],
   },
+  cursor: {
+    version: 1,
+    transport: 'cli-jsonl',
+    eventFidelity: {
+      message: 'native',
+      thought: 'unsupported',
+      toolCall: 'native',
+      toolResult: 'native',
+      usage: 'synthetic',
+      terminal: 'native',
+    },
+    usage: {
+      scope: 'session',
+      source: 'Cursor Agent result timing; token counts are not exposed in stream-json',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'Token counts and cost are not exposed by Cursor Agent stream-json, so usage token fields are zero.',
+      'The adapter runs Cursor Agent with --force for unattended subagent execution.',
+    ],
+  },
   gemini: {
     version: 1,
     transport: 'cli-jsonl',
