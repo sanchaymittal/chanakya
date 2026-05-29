@@ -108,6 +108,27 @@ export const ADAPTER_STREAM_CONTRACTS: Record<AdapterName, AdapterStreamContract
       'CLI startup and provider autoload overhead can exceed direct in-process SDK adapters.',
     ],
   },
+  goose: {
+    version: 1,
+    transport: 'cli-text',
+    eventFidelity: {
+      message: 'synthetic',
+      thought: 'unsupported',
+      toolCall: 'unsupported',
+      toolResult: 'unsupported',
+      usage: 'synthetic',
+      terminal: 'synthetic',
+    },
+    usage: {
+      scope: 'session',
+      source: 'cnk synthetic timing; Goose text mode is used for initial adapter support',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'The adapter uses goose run --no-session so Goose-owned session state is not retained across cnk dispatches.',
+      'Structured Goose stream-json events are not yet translated into cnk tool and usage events.',
+    ],
+  },
   opencode: {
     version: 1,
     transport: 'sdk',

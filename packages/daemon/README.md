@@ -259,7 +259,7 @@ same push-notify pattern without a separate subscribe call.
 ## Adapters
 
 MVP supports `aider`, `antigravity`, `claude-code`, `codex`, `cursor`,
-`gemini`, `opencode`, `qwen`, and a `mock` adapter for tests. Add a new agent
+`gemini`, `goose`, `opencode`, `qwen`, and a `mock` adapter for tests. Add a new agent
 by dropping a file into `packages/adapters/src/adapters/` and registering it in
 `packages/adapters/src/adapters/index.ts`.
 
@@ -273,6 +273,7 @@ Auth: each adapter reads its provider's home dir.
 - `cursor` → Cursor Agent login or `CURSOR_API_KEY`; CNK uses print mode with
   `--output-format stream-json`
 - `gemini` → free-OAuth via `~/.gemini/oauth_creds.json` OR `GEMINI_API_KEY`
+- `goose` → Goose provider/model settings; CNK uses `goose run --no-session`
 - `qwen` → Qwen Code `qwen auth` / API-key configuration; CNK uses headless
   `stream-json` with partial messages enabled
 - `opencode` / `antigravity` → respective provider home dirs

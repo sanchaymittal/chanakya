@@ -88,6 +88,14 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
       { id: 'gemini-3.5-pro', effort: 'high', autoSelect: false },
     ],
   },
+  goose: {
+    defaultModel: 'configured',
+    models: [
+      { id: 'configured', effort: 'low' },
+      { id: 'configured', effort: 'medium' },
+      { id: 'claude-4-sonnet', effort: 'high', autoSelect: false },
+    ],
+  },
   mock: {
     models: [],
   },

@@ -48,7 +48,7 @@ chanakya is the substrate that makes this uniform:
   No polling unless you want it.
 
 Adapters today: `aider`, `antigravity`, `claude-code`, `codex`, `cursor`,
-`gemini`, `opencode`, `qwen`, plus a `mock` adapter for tests.
+`gemini`, `goose`, `opencode`, `qwen`, plus a `mock` adapter for tests.
 
 ---
 

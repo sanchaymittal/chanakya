@@ -5,12 +5,13 @@ import { ClaudeAgentAdapter, type ClaudeAdapterOptions } from './claude.js'
 import { CodexAgentAdapter, type CodexAdapterOptions } from './codex.js'
 import { CursorAgentAdapter } from './cursor.js'
 import { GeminiAgentAdapter } from './gemini.js'
+import { GooseAgentAdapter } from './goose.js'
 import { MockAdapter, type MockAdapterOptions } from './mock.js'
 import { OpencodeAgentAdapter, type OpencodeAdapterOptions } from './opencode.js'
 import { QwenAgentAdapter } from './qwen.js'
 export { ADAPTER_STREAM_CONTRACTS, streamContractFor } from './stream-contracts.js'
 
-export type AdapterName = 'aider' | 'antigravity' | 'claude-code' | 'codex' | 'cursor' | 'gemini' | 'mock' | 'opencode' | 'qwen'
+export type AdapterName = 'aider' | 'antigravity' | 'claude-code' | 'codex' | 'cursor' | 'gemini' | 'goose' | 'mock' | 'opencode' | 'qwen'
 
 export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
   'aider',
@@ -19,6 +20,7 @@ export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
   'codex',
   'cursor',
   'gemini',
+  'goose',
   'mock',
   'opencode',
   'qwen',
@@ -64,6 +66,8 @@ export function getAdapter(
       return new CursorAgentAdapter()
     case 'gemini':
       return new GeminiAgentAdapter()
+    case 'goose':
+      return new GooseAgentAdapter()
     case 'mock':
       return new MockAdapter(options.mock)
     case 'opencode':
