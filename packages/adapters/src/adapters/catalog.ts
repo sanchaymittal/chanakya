@@ -27,6 +27,14 @@ export const EFFORT_ORDER: readonly ModelEffort[] = ['low', 'medium', 'high', 'x
  * Other adapters keep deterministic defaults for callers that still pin them.
  */
 export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry> = {
+  aider: {
+    defaultModel: 'configured',
+    models: [
+      { id: 'configured', effort: 'low' },
+      { id: 'configured', effort: 'medium' },
+      { id: 'gpt-5', effort: 'high', autoSelect: false },
+    ],
+  },
   antigravity: {
     defaultModel: 'antigravity-gemini-3.5-flash-medium',
     models: [

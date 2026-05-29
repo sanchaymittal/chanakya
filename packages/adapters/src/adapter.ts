@@ -64,7 +64,7 @@ export type AdapterUsageScope = 'session' | 'turn' | 'none'
 
 export interface AdapterStreamContract {
   readonly version: 1
-  readonly transport: 'sdk' | 'cli-jsonl' | 'library' | 'synthetic'
+  readonly transport: 'sdk' | 'cli-jsonl' | 'cli-text' | 'library' | 'synthetic'
   readonly eventFidelity: {
     readonly message: AdapterSignalFidelity
     readonly thought: AdapterSignalFidelity

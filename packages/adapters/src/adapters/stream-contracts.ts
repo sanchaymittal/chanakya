@@ -2,6 +2,27 @@ import type { AdapterStreamContract } from '../adapter.js'
 import type { AdapterName } from './index.js'
 
 export const ADAPTER_STREAM_CONTRACTS: Record<AdapterName, AdapterStreamContract> = {
+  aider: {
+    version: 1,
+    transport: 'cli-text',
+    eventFidelity: {
+      message: 'synthetic',
+      thought: 'unsupported',
+      toolCall: 'unsupported',
+      toolResult: 'unsupported',
+      usage: 'synthetic',
+      terminal: 'synthetic',
+    },
+    usage: {
+      scope: 'session',
+      source: 'cnk synthetic timing; Aider text mode does not expose token usage',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'Aider does not expose a documented structured stream for tool and token events.',
+      'The adapter disables Aider-managed commits so the parent harness owns version control.',
+    ],
+  },
   'claude-code': {
     version: 1,
     transport: 'sdk',

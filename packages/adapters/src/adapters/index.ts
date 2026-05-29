@@ -1,4 +1,5 @@
 import type { AgentAdapter } from '../adapter.js'
+import { AiderAgentAdapter } from './aider.js'
 import { AntigravityAgentAdapter } from './antigravity.js'
 import { ClaudeAgentAdapter, type ClaudeAdapterOptions } from './claude.js'
 import { CodexAgentAdapter, type CodexAdapterOptions } from './codex.js'
@@ -9,9 +10,10 @@ import { OpencodeAgentAdapter, type OpencodeAdapterOptions } from './opencode.js
 import { QwenAgentAdapter } from './qwen.js'
 export { ADAPTER_STREAM_CONTRACTS, streamContractFor } from './stream-contracts.js'
 
-export type AdapterName = 'antigravity' | 'claude-code' | 'codex' | 'cursor' | 'gemini' | 'mock' | 'opencode' | 'qwen'
+export type AdapterName = 'aider' | 'antigravity' | 'claude-code' | 'codex' | 'cursor' | 'gemini' | 'mock' | 'opencode' | 'qwen'
 
 export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
+  'aider',
   'antigravity',
   'claude-code',
   'codex',
@@ -44,6 +46,8 @@ export function getAdapter(
   options: GetAdapterOptions = {},
 ): AgentAdapter {
   switch (name) {
+    case 'aider':
+      return new AiderAgentAdapter()
     case 'antigravity':
       return new AntigravityAgentAdapter()
     case 'claude-code':
