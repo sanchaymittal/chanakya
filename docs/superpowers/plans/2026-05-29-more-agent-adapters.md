@@ -4,7 +4,7 @@
 
 **Goal:** Add support for more coding-agent CLIs while keeping CNK's daemon-first adapter contract uniform.
 
-**Architecture:** Add a small reusable CLI adapter module for headless agents that emit stdout/stderr, then register concrete adapters for Qwen Code, Cursor Agent, and Aider. Qwen gets a stream-json translator because its headless protocol is structured; Cursor and Aider start as text-output adapters with explicit synthetic stream contracts.
+**Architecture:** Add a small reusable CLI adapter module for headless agents that emit stdout/stderr, then register concrete adapters for Qwen Code, Cursor Agent, Aider, Goose, Amp, Auggie, and OpenHands. Qwen and Cursor get stream-json translators because their headless protocols are structured; the other provider CLIs start as text-output adapters with explicit synthetic stream contracts.
 
 **Tech Stack:** TypeScript, Bun/Vitest, `node:child_process`, existing `AgentAdapter` and model catalog interfaces.
 
@@ -46,9 +46,9 @@
 - Modify: `packages/adapters/src/adapters/stream-contracts.ts`
 - Test: `packages/adapters/tests/cursor-adapter.test.ts`
 
-- [ ] **Step 1: Write failing tests** that assert Cursor command construction uses `cursor-agent -p --output-format text <intent>` and model overrides are forwarded.
+- [ ] **Step 1: Write failing tests** that assert Cursor command construction uses `cursor-agent -p --output-format stream-json <intent>` and model overrides are forwarded.
 - [ ] **Step 2: Run focused tests** and verify failures reference missing Cursor exports/catalog entries.
-- [ ] **Step 3: Implement `CursorAgentAdapter`** via the shared headless runner with text output and synthetic usage.
+- [ ] **Step 3: Implement `CursorAgentAdapter`** with a stream-json parser, native message/tool events, and synthetic usage.
 - [ ] **Step 4: Run focused tests** and commit `feat(adapters): add cursor agent adapter`.
 
 ### Task 4: Aider Adapter
@@ -68,12 +68,32 @@
 ### Task 5: Surface, Docs, and Regression Verification
 
 **Files:**
+- Create: `packages/adapters/src/adapters/goose.ts`
+- Create: `packages/adapters/src/adapters/amp.ts`
+- Create: `packages/adapters/src/adapters/auggie.ts`
+- Create: `packages/adapters/src/adapters/openhands.ts`
+- Modify: `packages/adapters/src/adapters/index.ts`
+- Modify: `packages/adapters/src/adapters/catalog.ts`
+- Modify: `packages/adapters/src/adapters/stream-contracts.ts`
+- Test: `packages/adapters/tests/goose-adapter.test.ts`
+- Test: `packages/adapters/tests/amp-adapter.test.ts`
+- Test: `packages/adapters/tests/auggie-adapter.test.ts`
+- Test: `packages/adapters/tests/openhands-adapter.test.ts`
+
+- [ ] **Step 1: Write failing command-construction tests** for Goose, Amp, Auggie, and OpenHands.
+- [ ] **Step 2: Implement each text-mode adapter** through `HeadlessCliAgentAdapter`, keeping provider-specific auth and approval quirks in source/docs.
+- [ ] **Step 3: Add catalog and stream-contract entries** for each adapter.
+- [ ] **Step 4: Run focused adapter tests** and commit the adapters in small provider-scoped commits.
+
+### Task 6: Surface, Docs, and Regression Verification
+
+**Files:**
 - Modify: `README.md`
 - Modify: `packages/daemon/README.md`
 - Modify: `AGENTS.md`
 - Test: existing adapter, catalog, daemon dispatch contract, MCP golden coverage.
 
-- [ ] **Step 1: Update adapter docs** with Qwen, Cursor, and Aider notes and provider-native auth expectations.
+- [ ] **Step 1: Update adapter docs** with all new adapter notes and provider-native auth expectations.
 - [ ] **Step 2: Run adapter and daemon focused tests** covering catalog, stream contracts, dispatch validation, and MCP tool golden output.
 - [ ] **Step 3: Run package builds** for adapters and daemon.
 - [ ] **Step 4: Commit docs and any golden updates** as `docs: document expanded agent adapter set`.

@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { useKeyboard } from '@opentui/react'
+import { useKeyboard, useTerminalDimensions } from '@opentui/react'
 import { ADAPTER_NAMES, listModelsForAdapter, type AdapterName } from '../daemon/adapters.js'
 import { theme } from './theme.js'
 
@@ -10,8 +10,16 @@ export interface AgentPickerProps {
 }
 
 export function AgentPicker({ selected, onSelect, onCancel }: AgentPickerProps): React.ReactNode {
+  const { height } = useTerminalDimensions()
   const initialIdx = selected ? Math.max(0, ADAPTER_NAMES.indexOf(selected)) : 0
   const [idx, setIdx] = useState(initialIdx)
+  const availableRows = Math.max(5, height - 11)
+  const visibleCount = Math.max(3, Math.min(ADAPTER_NAMES.length, availableRows - 1))
+  const windowStart = Math.min(
+    Math.max(0, idx - Math.floor(visibleCount / 2)),
+    Math.max(0, ADAPTER_NAMES.length - visibleCount),
+  )
+  const visibleAdapters = ADAPTER_NAMES.slice(windowStart, windowStart + visibleCount)
 
   useKeyboard((key) => {
     if (key.name === 'escape') {
@@ -32,10 +40,11 @@ export function AgentPicker({ selected, onSelect, onCancel }: AgentPickerProps):
   })
 
   return (
-    <box flexDirection="column" padding={1}>
-      <text fg={theme.accent}>ADAPTER</text>
-      {ADAPTER_NAMES.map((name, i) => {
-        const isHighlighted = i === idx
+    <box flexDirection="column">
+      <text fg={theme.accent}>{`ADAPTER ${windowStart + 1}-${windowStart + visibleAdapters.length}/${ADAPTER_NAMES.length}`}</text>
+      {visibleAdapters.map((name, offset) => {
+        const absoluteIdx = windowStart + offset
+        const isHighlighted = absoluteIdx === idx
         const isActive = name === selected
         const cursor = isHighlighted ? '●' : '○'
         const state = isActive ? 'current' : listModelsForAdapter(name).length > 0 ? 'available' : 'unavailable'
