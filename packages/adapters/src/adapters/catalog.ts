@@ -91,6 +91,15 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
       { id: 'openai/gpt-4.1', effort: 'medium', autoSelect: false },
     ],
   },
+  qwen: {
+    defaultModel: 'qwen3-coder-plus',
+    models: [
+      { id: 'qwen3-coder-plus', effort: 'low' },
+      { id: 'qwen3-coder-plus', effort: 'medium' },
+      { id: 'qwen3-coder-plus', effort: 'high' },
+      { id: 'qwen3.6-plus', effort: 'xhigh', autoSelect: false },
+    ],
+  },
 }
 
 export const PREFERRED_SUBAGENT_ADAPTERS: readonly AdapterName[] = ['gemini', 'antigravity'] as const

@@ -5,9 +5,10 @@ import { CodexAgentAdapter, type CodexAdapterOptions } from './codex.js'
 import { GeminiAgentAdapter } from './gemini.js'
 import { MockAdapter, type MockAdapterOptions } from './mock.js'
 import { OpencodeAgentAdapter, type OpencodeAdapterOptions } from './opencode.js'
+import { QwenAgentAdapter } from './qwen.js'
 export { ADAPTER_STREAM_CONTRACTS, streamContractFor } from './stream-contracts.js'
 
-export type AdapterName = 'antigravity' | 'claude-code' | 'codex' | 'gemini' | 'mock' | 'opencode'
+export type AdapterName = 'antigravity' | 'claude-code' | 'codex' | 'gemini' | 'mock' | 'opencode' | 'qwen'
 
 export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
   'antigravity',
@@ -16,6 +17,7 @@ export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
   'gemini',
   'mock',
   'opencode',
+  'qwen',
 ]
 
 export interface GetAdapterOptions {
@@ -60,6 +62,8 @@ export function getAdapter(
       return new OpencodeAgentAdapter(
         options.permissionMode !== undefined ? { permissionMode: options.permissionMode } : {},
       )
+    case 'qwen':
+      return new QwenAgentAdapter()
     default: {
       const _exhaustive: never = name
       throw new Error(`unknown adapter: ${String(_exhaustive)}`)

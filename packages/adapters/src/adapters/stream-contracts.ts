@@ -87,6 +87,27 @@ export const ADAPTER_STREAM_CONTRACTS: Record<AdapterName, AdapterStreamContract
       'A local opencode server is started per run and must close on every terminal path.',
     ],
   },
+  qwen: {
+    version: 1,
+    transport: 'cli-jsonl',
+    eventFidelity: {
+      message: 'native',
+      thought: 'unsupported',
+      toolCall: 'unsupported',
+      toolResult: 'unsupported',
+      usage: 'native',
+      terminal: 'native',
+    },
+    usage: {
+      scope: 'session',
+      source: 'Qwen Code stream-json result.stats',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'Tool call and tool result events are not yet mapped from Qwen Code stream-json output.',
+      'Unattended mode uses Qwen Code --yolo; callers must choose safe working directories.',
+    ],
+  },
   antigravity: {
     version: 1,
     transport: 'library',
