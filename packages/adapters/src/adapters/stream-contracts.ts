@@ -213,6 +213,27 @@ export const ADAPTER_STREAM_CONTRACTS: Record<AdapterName, AdapterStreamContract
       'Terminal done is inferred from task_complete/max-turn outcomes.',
     ],
   },
+  auggie: {
+    version: 1,
+    transport: 'cli-text',
+    eventFidelity: {
+      message: 'synthetic',
+      thought: 'unsupported',
+      toolCall: 'unsupported',
+      toolResult: 'unsupported',
+      usage: 'synthetic',
+      terminal: 'synthetic',
+    },
+    usage: {
+      scope: 'session',
+      source: 'cnk synthetic timing; Auggie quiet print mode writes the final assistant message to stdout',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'The adapter uses Auggie print mode without saving Auggie session history.',
+      'Token and credit usage are not parsed from Auggie output in the initial text-mode adapter.',
+    ],
+  },
   mock: {
     version: 1,
     transport: 'synthetic',

@@ -47,8 +47,8 @@ chanakya is the substrate that makes this uniform:
   the daemon pushes a terminal CE envelope when the subagent finishes.
   No polling unless you want it.
 
-Adapters today: `aider`, `amp`, `antigravity`, `claude-code`, `codex`,
-`cursor`, `gemini`, `goose`, `opencode`, `qwen`, plus a `mock` adapter for tests.
+Adapters today: `aider`, `amp`, `antigravity`, `auggie`, `claude-code`,
+`codex`, `cursor`, `gemini`, `goose`, `opencode`, `qwen`, plus a `mock` adapter for tests.
 
 ---
 

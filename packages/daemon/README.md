@@ -258,7 +258,7 @@ same push-notify pattern without a separate subscribe call.
 
 ## Adapters
 
-MVP supports `aider`, `amp`, `antigravity`, `claude-code`, `codex`, `cursor`,
+MVP supports `aider`, `amp`, `antigravity`, `auggie`, `claude-code`, `codex`, `cursor`,
 `gemini`, `goose`, `opencode`, `qwen`, and a `mock` adapter for tests. Add a new agent
 by dropping a file into `packages/adapters/src/adapters/` and registering it in
 `packages/adapters/src/adapters/index.ts`.
@@ -268,6 +268,8 @@ Auth: each adapter reads its provider's home dir.
 - `aider` → user-configured Aider model/API settings; CNK passes
   `--no-auto-commits --no-dirty-commits`
 - `amp` → Amp login or `AMP_API_KEY`; CNK uses execute mode
+- `auggie` → Augment/Auggie login or `AUGMENT_SESSION_AUTH`; CNK uses quiet
+  print mode
 - `claude-code` → OAuth subscription via `~/.claude/`
 - `codex` → ChatGPT-tier subscription via `~/.codex/config.toml` OR
   `OPENAI_API_KEY` env

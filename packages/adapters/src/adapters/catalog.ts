@@ -58,6 +58,14 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
       { id: 'antigravity-claude-opus-4-6-thinking', effort: 'max', autoSelect: false },
     ],
   },
+  auggie: {
+    defaultModel: 'configured',
+    models: [
+      { id: 'configured', effort: 'low' },
+      { id: 'configured', effort: 'medium' },
+      { id: 'sonnet', effort: 'high', autoSelect: false },
+    ],
+  },
   'claude-code': {
     defaultModel: 'claude-sonnet-4-6',
     models: [

@@ -2,6 +2,7 @@ import type { AgentAdapter } from '../adapter.js'
 import { AiderAgentAdapter } from './aider.js'
 import { AmpAgentAdapter } from './amp.js'
 import { AntigravityAgentAdapter } from './antigravity.js'
+import { AuggieAgentAdapter } from './auggie.js'
 import { ClaudeAgentAdapter, type ClaudeAdapterOptions } from './claude.js'
 import { CodexAgentAdapter, type CodexAdapterOptions } from './codex.js'
 import { CursorAgentAdapter } from './cursor.js'
@@ -12,12 +13,13 @@ import { OpencodeAgentAdapter, type OpencodeAdapterOptions } from './opencode.js
 import { QwenAgentAdapter } from './qwen.js'
 export { ADAPTER_STREAM_CONTRACTS, streamContractFor } from './stream-contracts.js'
 
-export type AdapterName = 'aider' | 'amp' | 'antigravity' | 'claude-code' | 'codex' | 'cursor' | 'gemini' | 'goose' | 'mock' | 'opencode' | 'qwen'
+export type AdapterName = 'aider' | 'amp' | 'antigravity' | 'auggie' | 'claude-code' | 'codex' | 'cursor' | 'gemini' | 'goose' | 'mock' | 'opencode' | 'qwen'
 
 export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
   'aider',
   'amp',
   'antigravity',
+  'auggie',
   'claude-code',
   'codex',
   'cursor',
@@ -56,6 +58,8 @@ export function getAdapter(
       return new AmpAgentAdapter()
     case 'antigravity':
       return new AntigravityAgentAdapter()
+    case 'auggie':
+      return new AuggieAgentAdapter()
     case 'claude-code':
       return new ClaudeAgentAdapter(
         options.permissionMode !== undefined ? { permissionMode: options.permissionMode } : {},
