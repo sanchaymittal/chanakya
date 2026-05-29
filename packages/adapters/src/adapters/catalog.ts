@@ -131,6 +131,15 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
       { id: 'openai/gpt-4.1', effort: 'medium', autoSelect: false },
     ],
   },
+  openhands: {
+    defaultModel: 'configured',
+    models: [
+      { id: 'configured', effort: 'low' },
+      { id: 'configured', effort: 'medium' },
+      { id: 'gpt-4o', effort: 'high', autoSelect: false },
+      { id: 'claude-sonnet-4-5-20250929', effort: 'high', autoSelect: false },
+    ],
+  },
   qwen: {
     defaultModel: 'qwen3-coder-plus',
     models: [

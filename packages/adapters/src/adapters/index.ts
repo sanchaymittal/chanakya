@@ -10,10 +10,11 @@ import { GeminiAgentAdapter } from './gemini.js'
 import { GooseAgentAdapter } from './goose.js'
 import { MockAdapter, type MockAdapterOptions } from './mock.js'
 import { OpencodeAgentAdapter, type OpencodeAdapterOptions } from './opencode.js'
+import { OpenHandsAgentAdapter } from './openhands.js'
 import { QwenAgentAdapter } from './qwen.js'
 export { ADAPTER_STREAM_CONTRACTS, streamContractFor } from './stream-contracts.js'
 
-export type AdapterName = 'aider' | 'amp' | 'antigravity' | 'auggie' | 'claude-code' | 'codex' | 'cursor' | 'gemini' | 'goose' | 'mock' | 'opencode' | 'qwen'
+export type AdapterName = 'aider' | 'amp' | 'antigravity' | 'auggie' | 'claude-code' | 'codex' | 'cursor' | 'gemini' | 'goose' | 'mock' | 'opencode' | 'openhands' | 'qwen'
 
 export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
   'aider',
@@ -27,6 +28,7 @@ export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
   'goose',
   'mock',
   'opencode',
+  'openhands',
   'qwen',
 ]
 
@@ -82,6 +84,8 @@ export function getAdapter(
       return new OpencodeAgentAdapter(
         options.permissionMode !== undefined ? { permissionMode: options.permissionMode } : {},
       )
+    case 'openhands':
+      return new OpenHandsAgentAdapter()
     case 'qwen':
       return new QwenAgentAdapter()
     default: {

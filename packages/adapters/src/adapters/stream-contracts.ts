@@ -171,6 +171,27 @@ export const ADAPTER_STREAM_CONTRACTS: Record<AdapterName, AdapterStreamContract
       'A local opencode server is started per run and must close on every terminal path.',
     ],
   },
+  openhands: {
+    version: 1,
+    transport: 'cli-text',
+    eventFidelity: {
+      message: 'synthetic',
+      thought: 'unsupported',
+      toolCall: 'unsupported',
+      toolResult: 'unsupported',
+      usage: 'synthetic',
+      terminal: 'synthetic',
+    },
+    usage: {
+      scope: 'session',
+      source: 'cnk synthetic timing; OpenHands headless text output is used for initial adapter support',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'OpenHands headless mode always runs with approval disabled; callers must choose safe working directories.',
+      'OpenHands JSONL action/observation events are not yet translated into cnk tool events.',
+    ],
+  },
   qwen: {
     version: 1,
     transport: 'cli-jsonl',
