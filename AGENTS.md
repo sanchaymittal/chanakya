@@ -221,8 +221,9 @@ See `packages/daemon/README.md` for the full CLI/MCP surface.
    interface (see existing adapters for the shape).
 2. Register in `packages/adapters/src/adapters/index.ts`.
 3. Add the agent name to the union in dispatch validation. Search for
-   existing adapter names (`'claude-code'`, `'codex'`, `'gemini'`,
-   `'opencode'`, `'antigravity'`, `'mock'`) to find every enum site.
+   existing adapter names (`'aider'`, `'antigravity'`, `'claude-code'`,
+   `'codex'`, `'cursor'`, `'gemini'`, `'opencode'`, `'qwen'`, `'mock'`) to find
+   every enum site.
 4. Add tests under `packages/adapters/tests/<name>-adapter.test.ts` covering
    happy path + error path + token usage shape parity with `claude.ts`.
 5. Update `packages/daemon/README.md` adapter list.

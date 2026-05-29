@@ -12,12 +12,15 @@
         "agent": {
           "type": "string",
           "enum": [
+            "aider",
             "antigravity",
             "claude-code",
             "codex",
+            "cursor",
             "gemini",
             "mock",
-            "opencode"
+            "opencode",
+            "qwen"
           ],
           "description": "Target coding-agent."
         },

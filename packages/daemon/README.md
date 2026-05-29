@@ -258,17 +258,23 @@ same push-notify pattern without a separate subscribe call.
 
 ## Adapters
 
-MVP supports `claude-code`, `codex`, `gemini`, `opencode`, `antigravity`,
-and a `mock` adapter for tests. Add a new agent by dropping a file into
-`packages/adapters/src/adapters/` and registering it in
+MVP supports `aider`, `antigravity`, `claude-code`, `codex`, `cursor`,
+`gemini`, `opencode`, `qwen`, and a `mock` adapter for tests. Add a new agent
+by dropping a file into `packages/adapters/src/adapters/` and registering it in
 `packages/adapters/src/adapters/index.ts`.
 
 Auth: each adapter reads its provider's home dir.
 
+- `aider` → user-configured Aider model/API settings; CNK passes
+  `--no-auto-commits --no-dirty-commits`
 - `claude-code` → OAuth subscription via `~/.claude/`
 - `codex` → ChatGPT-tier subscription via `~/.codex/config.toml` OR
   `OPENAI_API_KEY` env
+- `cursor` → Cursor Agent login or `CURSOR_API_KEY`; CNK uses print mode with
+  `--output-format stream-json`
 - `gemini` → free-OAuth via `~/.gemini/oauth_creds.json` OR `GEMINI_API_KEY`
+- `qwen` → Qwen Code `qwen auth` / API-key configuration; CNK uses headless
+  `stream-json` with partial messages enabled
 - `opencode` / `antigravity` → respective provider home dirs
 
 cnk itself never holds an API key.
