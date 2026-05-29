@@ -23,6 +23,27 @@ export const ADAPTER_STREAM_CONTRACTS: Record<AdapterName, AdapterStreamContract
       'The adapter disables Aider-managed commits so the parent harness owns version control.',
     ],
   },
+  amp: {
+    version: 1,
+    transport: 'cli-text',
+    eventFidelity: {
+      message: 'synthetic',
+      thought: 'unsupported',
+      toolCall: 'unsupported',
+      toolResult: 'unsupported',
+      usage: 'synthetic',
+      terminal: 'synthetic',
+    },
+    usage: {
+      scope: 'session',
+      source: 'cnk synthetic timing; Amp execute mode writes the final message to stdout',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'The adapter uses Amp execute mode with --dangerously-allow-all for unattended subagent work.',
+      'Amp concrete model selection is controlled by Amp settings/modes; cnk exposes this as configured.',
+    ],
+  },
   'claude-code': {
     version: 1,
     transport: 'sdk',

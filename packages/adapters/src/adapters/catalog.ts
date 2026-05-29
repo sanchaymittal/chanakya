@@ -35,6 +35,14 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
       { id: 'gpt-5', effort: 'high', autoSelect: false },
     ],
   },
+  amp: {
+    defaultModel: 'configured',
+    models: [
+      { id: 'configured', effort: 'low' },
+      { id: 'configured', effort: 'medium' },
+      { id: 'configured', effort: 'high' },
+    ],
+  },
   antigravity: {
     defaultModel: 'antigravity-gemini-3.5-flash-medium',
     models: [
