@@ -285,6 +285,31 @@ Auth: each adapter reads its provider's home dir.
 
 cnk itself never holds an API key.
 
+### Local adapter readiness snapshot
+
+Last probed: 2026-05-30 with a default-route `cnk run --agent <adapter>
+--cwd <temp-git-repo> --timeout 120000 --format json` smoke prompt. This is
+an environment snapshot, not a provider guarantee. `Working` means the adapter
+reached terminal `done`; `env blocked` means the local daemon could not start
+the provider CLI; `auth blocked` means the adapter started far enough to report
+provider authentication failure.
+
+| Adapter | Default route/model | 2026-05-30 status | Probe result |
+|---|---|---:|---|
+| `aider` | `configured` | env blocked | `aider` executable not found in `$PATH` |
+| `amp` | `configured` | env blocked | `amp` executable not found in `$PATH` |
+| `antigravity` | `antigravity-gemini-3.5-flash-medium` | Working | returned `CNK_ADAPTER_SMOKE_OK` |
+| `auggie` | `configured` | env blocked | `auggie` executable not found in `$PATH` |
+| `claude-code` | `claude-sonnet-4-6` | auth blocked | `authentication_failed` |
+| `codex` | `gpt-5.5` | Working | returned `CNK_ADAPTER_SMOKE_OK` |
+| `cursor` | `auto` | env blocked | `cursor-agent` executable not found in `$PATH` |
+| `gemini` | `gemini-2.5-flash` | Working | returned `CNK_ADAPTER_SMOKE_OK` |
+| `goose` | `configured` | env blocked | `goose` executable not found in `$PATH` |
+| `mock` | synthetic test adapter | Working | returned `mock done` |
+| `opencode` | `opencode/nemotron-3-super-free` | Working | returned `CNK_ADAPTER_SMOKE_OK` |
+| `openhands` | `configured` | env blocked | `openhands` executable not found in `$PATH` |
+| `qwen` | `qwen3-coder-plus` | env blocked | `qwen` executable not found in `$PATH` |
+
 ## What's intentionally NOT here
 
 No state machine, no DAG, no per-task git worktree, no decision cache, no
