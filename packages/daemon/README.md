@@ -75,6 +75,13 @@ from prior runs.
   shim invoked via `node dist/cli.js serve`. The daemon process itself is
   spawned under Bun.
 
+When a client auto-starts the daemon, cnk preserves the caller's `PATH` and
+adds common user CLI locations (`~/.bun/bin`, `~/.local/bin`,
+`/opt/homebrew/bin`, `/usr/local/bin`, and the current runtime's bin dir).
+Set `CNK_EXTRA_PATH` to a path-delimited list when provider CLIs live
+elsewhere; cnk consumes it during daemon boot and appends those entries to the
+daemon `PATH` before launching adapter subprocesses.
+
 ## Install
 
 ```bash
@@ -287,14 +294,14 @@ cnk itself never holds an API key.
 
 ### Local adapter readiness snapshot
 
-Last probed: 2026-05-30 with a default-route `cnk run --agent <adapter>
---cwd <temp-git-repo> --timeout 120000 --format json` smoke prompt. This is
-an environment snapshot, not a provider guarantee. `Working` means the adapter
-reached terminal `done`; `env blocked` means the local daemon could not start
-the provider CLI; `auth blocked` means the adapter started far enough to report
-provider authentication failure.
+Last probed: 2026-05-31 with a default-route `cnk run --agent <adapter>
+--cwd <temp-git-repo> --timeout 120000 --format json` smoke prompt after
+daemon `PATH` enrichment. This is an environment snapshot, not a provider
+guarantee. `Working` means the adapter reached terminal `done`; `env blocked`
+means the local daemon could not start the provider CLI; `auth blocked` means
+the adapter started far enough to report provider authentication failure.
 
-| Adapter | Default route/model | 2026-05-30 status | Probe result |
+| Adapter | Default route/model | 2026-05-31 status | Probe result |
 |---|---|---:|---|
 | `aider` | `configured` | env blocked | `aider` executable not found in `$PATH` |
 | `amp` | `configured` | env blocked | `amp` executable not found in `$PATH` |

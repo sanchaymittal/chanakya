@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { ChildProcess } from 'node:child_process'
-import { resolveBunExecutable, spawnBunDetached } from '../src/runtime/process.js'
+import { delimiter } from 'node:path'
+import { buildDaemonSpawnEnv, resolveBunExecutable, spawnBunDetached } from '../src/runtime/process.js'
 
 describe('runtime process helpers', () => {
   it('prefers the current Bun executable when running under Bun', () => {
@@ -28,5 +29,26 @@ describe('runtime process helpers', () => {
       }),
     )
     expect(unref).toHaveBeenCalled()
+  })
+
+  it('builds a daemon env with caller PATH, explicit extras, and common user CLI bins', () => {
+    const env = buildDaemonSpawnEnv({
+      HOME: '/Users/tester',
+      PATH: `/usr/bin${delimiter}/bin${delimiter}/usr/bin`,
+      CNK_EXTRA_PATH: `/custom/bin${delimiter}/usr/bin`,
+      CNK_HOME: '/tmp/cnk-runtime-test',
+    })
+
+    expect(env.CNK_HOME).toBe('/tmp/cnk-runtime-test')
+    expect(env.PATH?.split(delimiter).slice(0, 4)).toEqual([
+      '/usr/bin',
+      '/bin',
+      '/custom/bin',
+      '/Users/tester/.bun/bin',
+    ])
+    expect(env.PATH?.split(delimiter)).toContain('/opt/homebrew/bin')
+    expect(env.PATH?.split(delimiter)).toContain('/usr/local/bin')
+    expect(env.PATH?.split(delimiter).filter((entry) => entry === '/usr/bin')).toHaveLength(1)
+    expect(env.CNK_EXTRA_PATH).toBeUndefined()
   })
 })

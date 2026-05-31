@@ -11,7 +11,7 @@ import {
   writeSingletonLockOwner,
 } from '../daemon/singleton-lock.js'
 import { resolveCnkCliEntrypoint } from './entrypoints.js'
-import { spawnBunDetached } from './process.js'
+import { buildDaemonSpawnEnv, spawnBunDetached } from './process.js'
 
 const _require = createRequire(import.meta.url)
 const cnkPkg = _require('../../package.json') as { version: string }
@@ -81,11 +81,11 @@ async function waitForExistingDaemonReady(
 
 async function spawnDaemon(): Promise<number | undefined> {
   const child = spawnBunDetached([resolveCnkCliEntrypoint(), 'daemon', 'start', '--detach'], {
-    env: {
+    env: buildDaemonSpawnEnv({
       ...process.env,
       CNK_DAEMON_CHILD: '1',
       CNK_DAEMON_BOOTSTRAP_PARENT_PID: String(process.pid),
-    },
+    }),
   })
   return child.pid
 }
