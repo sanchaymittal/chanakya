@@ -1,47 +1,41 @@
 #!/usr/bin/env bun
 import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { runDispatchCli } from './cli/dispatch.js'
-import { runRunCli } from './cli/run.js'
-import { runCancelCli } from './cli/cancel.js'
-import { runSubCli } from './cli/sub.js'
-import { runRotateCli } from './cli/rotate.js'
-import { runTailCli } from './cli/tail.js'
-import { runStatusCli } from './cli/status.js'
-import { runUsageCli } from './cli/usage.js'
-import { runTranscriptCli } from './cli/transcript.js'
-import { runDaemonCli } from './cli/daemon-cmd.js'
-import { runWorkerEntrypointCli } from './execution/worker-entrypoint.js'
-import { startMcpShim } from './mcp/shim.js'
 
 export type CliRoute = (a: string[]) => Promise<number>
+export type CliRouteLoader = () => Promise<CliRoute>
 
 export async function launchTui(): Promise<void> {
   const mod = await import('./tui/cli.js')
   await mod.main()
 }
 
-const defaultRoutes: Record<string, CliRoute> = {
-  run: runRunCli,
-  dispatch: runDispatchCli,
-  cancel: runCancelCli,
-  sub: runSubCli,
-  rotate: runRotateCli,
-  tail: runTailCli,
-  status: runStatusCli,
-  usage: runUsageCli,
-  transcript: runTranscriptCli,
-  daemon: runDaemonCli,
+const defaultRouteLoaders: Record<string, CliRouteLoader> = {
+  run: async () => (await import('./cli/run.js')).runRunCli,
+  dispatch: async () => (await import('./cli/dispatch.js')).runDispatchCli,
+  cancel: async () => (await import('./cli/cancel.js')).runCancelCli,
+  sub: async () => (await import('./cli/sub.js')).runSubCli,
+  rotate: async () => (await import('./cli/rotate.js')).runRotateCli,
+  tail: async () => (await import('./cli/tail.js')).runTailCli,
+  status: async () => (await import('./cli/status.js')).runStatusCli,
+  usage: async () => (await import('./cli/usage.js')).runUsageCli,
+  transcript: async () => (await import('./cli/transcript.js')).runTranscriptCli,
+  daemon: async () => (await import('./cli/daemon-cmd.js')).runDaemonCli,
   // C1 — `cnk run-subagent --json '{...}'` is the out-of-process pump child
   // spawned by the daemon. Not user-facing; spec §6.2.
-  'run-subagent': runWorkerEntrypointCli,
-  serve: async () => { await startMcpShim(); return 0 },
+  'run-subagent': async () => (await import('./execution/worker-entrypoint.js')).runWorkerEntrypointCli,
+  serve: async () => async () => {
+    const { startMcpShim } = await import('./mcp/shim.js')
+    await startMcpShim()
+    return 0
+  },
 }
 
 export interface RunCliOptions {
   binName?: string
   launchTui?: () => Promise<void>
   routes?: Partial<Record<string, CliRoute>>
+  routeLoaders?: Partial<Record<string, CliRouteLoader>>
   writeErr?: (s: string) => void
 }
 
@@ -49,7 +43,8 @@ export async function runCli(argv: string[], opts: RunCliOptions = {}): Promise<
   const binName = opts.binName ?? basename(process.argv[1] ?? 'cnk')
   const openTui = opts.launchTui ?? launchTui
   const writeErr = opts.writeErr ?? ((s) => process.stderr.write(s))
-  const routes = { ...defaultRoutes, ...(opts.routes ?? {}) }
+  const routeLoaders = { ...defaultRouteLoaders, ...(opts.routeLoaders ?? {}) }
+  const routeOverrides = opts.routes ?? {}
 
   if (binName === 'cnkcli') {
     await openTui()
@@ -63,7 +58,7 @@ export async function runCli(argv: string[], opts: RunCliOptions = {}): Promise<
     return 0
   }
 
-  const fn = routes[cmd]
+  const fn = routeOverrides[cmd] ?? (await routeLoaders[cmd]?.())
   if (!fn) {
     writeErr('usage: cnk [tui] | <run|dispatch|cancel|sub|rotate|tail|status|usage|transcript|daemon|serve> ...\n')
     return 1
