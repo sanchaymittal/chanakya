@@ -5,6 +5,12 @@ adapter as an ephemeral subagent using that provider's own subscription auth,
 with provider-specific model selection, push-notify on terminal events, and
 optional cursor-streamed events back to the parent.
 
+For the launch-level overview, start with the root
+[`README.md`](../../README.md). This file is the daemon/product reference.
+Adapter defaults and effort routing live in
+[`packages/adapters/src/adapters/catalog.ts`](../adapters/src/adapters/catalog.ts);
+the generated table is in [`docs/model-catalog.md`](../../docs/model-catalog.md).
+
 ## Architecture
 
 - **Daemon** — long-running supervisor. Owns the subagent process tree,
@@ -98,13 +104,13 @@ exposed to the caller.
 
 ```bash
 # Single-command sync — blocks until done, prints CE envelope JSON, exit 0
-cnk run --agent claude-code 'print Hello, World! and exit'
+cnk run --agent codex --model gpt-5.5 'Review this diff for correctness regressions. Findings first.'
 
 # Just the summary string (data.summary)
-cnk run --agent claude-code --format summary 'print Hello, World!'
+cnk run --agent codex --model gpt-5.5 --format summary 'Review this README for launch clarity. Return top fixes.'
 
 # Summary + trailing newline
-cnk run --agent claude-code --format text 'print Hello, World!'
+cnk run --agent codex --model gpt-5.5 --format text 'Review this README for launch clarity. Return top fixes.'
 ```
 
 Exit codes: `0` done, `1` error, `124` timeout, `130` cancelled (SIGINT),
@@ -265,10 +271,17 @@ same push-notify pattern without a separate subscribe call.
 
 ## Adapters
 
-MVP supports `aider`, `amp`, `antigravity`, `auggie`, `claude-code`, `codex`, `cursor`,
-`gemini`, `goose`, `opencode`, `openhands`, `qwen`, and a `mock` adapter for tests. Add a new agent
-by dropping a file into `packages/adapters/src/adapters/` and registering it in
+CNK supports `aider`, `amp`, `antigravity`, `auggie`, `claude-code`, `codex`,
+`cursor`, `gemini`, `goose`, `opencode`, `openhands`, `qwen`, and a `mock`
+adapter for tests. Add a new agent by dropping a file into
+`packages/adapters/src/adapters/` and registering it in
 `packages/adapters/src/adapters/index.ts`.
+
+The model catalog is the single source of truth for adapter default models,
+effort routing, and manual-only model pins. Update
+`packages/adapters/src/adapters/catalog.ts` first, then regenerate
+[`docs/model-catalog.md`](../../docs/model-catalog.md). The catalog tests fail
+if the checked-in docs table drifts.
 
 Auth: each adapter reads its provider's home dir.
 

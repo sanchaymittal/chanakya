@@ -1,160 +1,162 @@
-# chanakya
+# cnk
 
-An agentic OS for coding agents. CNK is a provider-agnostic aggregator for
-coding-agent adapters with model selection per provider: any parent harness can
-spawn another coding agent as an ephemeral subagent, using that provider's
-native subscription and auth, with shared event semantics and push-notify on
-completion.
+Run any coding agent as a subagent from any other coding agent.
 
-> **Current offering: `packages/daemon/`** — cross-provider subagent relay
-> (daemon + thin CLI + MCP shim + TUI). The legacy `chanakya run` orchestrator
-> has been removed; reachable via `git log --all`. All new work lives
-> under `packages/`.
+CNK lets Claude Code, Codex, Gemini CLI, OpenCode, Aider, Cursor Agent, and
+other coding-agent CLIs call each other through one daemon, one CLI, one MCP
+server, and one event stream. Use the harness you like; spend the model
+subscription that fits the task.
 
----
+## Why CNK
 
-## What it is
+Coding-agent tools are usually locked to one model family and one runtime. That
+is awkward when a task would be cheaper, faster, or higher quality in another
+agent.
 
-A coding agent should not be locked to the model family of the harness it is
-running in. Claude Code, Codex, Gemini CLI, OpenCode, CI, or a shell can act as
-the parent. CNK lets that parent dispatch bounded work to the best available
-agent adapter and provider-specific model for the job: Gemini for routine
-implementation, Antigravity for heavier synthesis, Claude/Codex/OpenCode when
-those subscriptions or toolchains fit better.
+CNK turns those agents into ephemeral subagents:
 
-The dispatched agent is intentionally ephemeral. It starts with one task, uses
-its own provider-native memory/auth, emits structured events, and exits. That
-makes it useful as a subagent: isolated context, clear completion boundary, and
-no long-lived conversation to manage.
+- dispatch one bounded task to another provider;
+- use that provider's native auth, memory, and subscription;
+- stream normalized events and transcripts;
+- get push completion through file or exec notify targets;
+- keep the parent harness in control of review, retries, and commits.
 
-chanakya is the substrate that makes this uniform:
+Use it for cross-provider reviews, parallel investigations, implementation
+slices, test generation, model comparisons, and agent-harness integrations.
 
-- **One daemon** owns the process tree, adapter event streams, CloudEvents
-  terminal logs, append-only JSONL control-plane stores, and notification
-  dispatch.
-- **One event protocol** (CloudEvents-shaped, `dev.cnk.subagent.*`) so
-  every adapter speaks the same wire format.
-- **Two doors, same surface** — a CLI (`cnk <subcmd>`) for shells, CI,
-  and non-MCP agents, and an MCP shim (`cnk serve`) for MCP-native
-  parents like Claude Code. Both proxy into the same daemon.
-- **Provider-native auth** — each adapter reads its own provider's home
-  dir (`~/.claude/`, `~/.codex/`, `~/.gemini/`, …). chanakya holds no
-  API keys.
-- **Subscription-aware routing** — use the current parent harness for
-  orchestration, then spend another provider's subscription/model where it is a
-  better fit.
-- **Notify-default** — register a file or exec callback per dispatch;
-  the daemon pushes a terminal CE envelope when the subagent finishes.
-  No polling unless you want it.
+## Quickstart
 
-Adapters today: `aider`, `amp`, `antigravity`, `auggie`, `claude-code`,
-`codex`, `cursor`, `gemini`, `goose`, `opencode`, `openhands`, `qwen`, plus a `mock` adapter for tests.
-
----
-
-## Quickstart (cnk)
-
-```bash
-npm install            # installs all workspace packages
-npm run build          # builds all workspace packages
-
-# Sync — blocks until terminal, prints CE envelope, exit code per terminal kind.
-cnk run --agent claude-code 'print Hello, World! and exit'
-# → full CE envelope JSON on stdout; exit 0 done, 1 error, 124 timeout, 130 cancelled
-
-# For AI orchestrator / harness callers — short summary, exit code carries terminal kind.
-cnk run --agent claude-code --format summary 'print Hello, World!'
-# → "Hello, World!"
-```
-
-Async / fan-out: `cnk dispatch` returns `{subagentId}` immediately and
-takes a `--notify-exec` or `--notify-file` push target. Other CLI
-subcommands: `cnk tail` (debug-only), `cnk cancel`, `cnk usage --runId`,
-`cnk status`, `cnk sub create|delete|list|ping`,
-`cnk daemon start|stop|status`. See
-[`packages/daemon/README.md`](./packages/daemon/README.md) for the full surface,
-MCP shim wiring (Claude Code etc.), and adapter notes.
-
----
-
-## Interactive TUI
-
-The TUI is part of the `cnk` daemon package. Running `cnk` with no args opens
-the OpenTUI interface; `cnk tui` is explicit; `cnkcli` is only a compatibility
-alias to the same binary.
-
-The TUI is a provider-agnostic, read+write daemon client: bottom-anchored
-composer, bounded inline LiveTail, 2-row statusline, AgentPicker (Tab), and
-slash commands (`/codingagent`, `/dispatch`, `/cancel`, `/help`, `/quit`).
-It auto-spawns the daemon and requires Bun ≥1.3.0 because `@opentui/core`
-uses native Zig FFI bindings.
-
-Install via `npm link` from `packages/daemon` after `npm run build`.
-
----
-
-## Why two doors
-
-Same daemon, same semantics, different ergonomics:
-
-| Consumer | Use |
-|---|---|
-| Claude Code or other MCP-native parent agent | MCP shim (`mcp__cnk__*`) — native tool calls, no subprocess hop |
-| Human terminal sessions | TUI — `cnk`, `cnk tui`, or compatibility alias `cnkcli` |
-| Shell, CI, cron, scripts | CLI subcommands — pipeable, scriptable, exit codes |
-| Other coding agents (Gemini CLI, Codex CLI, OpenCode subagents) | CLI — lingua franca for non-MCP-native callers |
-| Debugging (`ps`, `strace`, `lsof`) | CLI |
-
-Behavior parity is enforced. Don't pick by capability; pick by who's
-calling.
-
----
-
-## Legacy: `chanakya run`
-
-The earlier orchestrator (`chanakya run "intent"`,
-`chanakya run-parallel`, scorer-based agent selection, per-task
-worktrees, Phoenix observability) has been removed from `main`. It was
-never published to npm. Source is reachable via `git log --all` if a
-historical reference is needed; nothing in `main` depends on it. New
-integrations target `packages/daemon/`.
-
----
-
-## Repo layout
-
-```
-packages/
-  daemon/          — current product: daemon + CLI + MCP shim + TUI
-  notify/          — kind=exec subscriber transport helper (cnk-notify CLI)
-docs/              — cnk-related specs + design docs (under docs/superpowers/)
-```
-
-Built from npm workspaces; see `packages/`.
-
----
-
-## Contributing
+Local preview install:
 
 ```bash
 git clone https://github.com/sanchaymittal/chanakya
 cd chanakya
-npm install            # workspace install — fetches deps for all packages
-npm run build          # builds every package in packages/
-npm test               # runs every package's test suite
+npm install
+npm run build
+cd packages/daemon && npm link
 ```
 
-See [`AGENTS.md`](./AGENTS.md) for repo conventions and
-[`packages/daemon/README.md`](./packages/daemon/README.md) for cnk specifics.
+Runtime requirements:
 
----
+- Bun >= 1.3 for the daemon and OpenTUI interface.
+- Node >= 20 for the CLI wrapper and MCP shim.
+- Provider CLIs/auth for whichever adapters you dispatch.
 
-## Docs
+Run one subagent and return a compact result:
 
-- [`packages/daemon/README.md`](./packages/daemon/README.md) — current product
-- [`docs/superpowers/specs/`](./docs/superpowers/specs/) — design docs
-- [`docs/superpowers/plans/`](./docs/superpowers/plans/) — implementation plans
+```bash
+cnk run --agent codex --model gpt-5.5 --format summary \
+  'Review this repo README for launch clarity. Return the top 5 fixes.'
+```
 
----
+Use effort routing from the catalog instead of pinning a model:
 
-ISC License
+```bash
+cnk run --agent codex --effort max --format summary \
+  'Find correctness risks in this diff. Findings first.'
+```
+
+Fan out asynchronously and get pushed terminal events:
+
+```bash
+OUT="$(mktemp -t cnk-out.XXXXXX.jsonl)"
+cnk dispatch \
+  --agent gemini \
+  --effort high \
+  --intent 'Map the adapter code paths. Do not edit files.' \
+  --notify-file "$OUT"
+```
+
+## Product Surfaces
+
+| Surface | Use it for |
+|---|---|
+| `cnk run` | Blocking, scriptable subagent calls with useful exit codes |
+| `cnk dispatch` | Async fan-out with push terminal delivery |
+| `cnk` / `cnk tui` | Interactive OpenTUI interface with AgentPicker and LiveTail |
+| `cnk serve` | MCP stdio shim for parent agents such as Claude Code |
+| `cnk tail`, `cnk transcript`, `cnk usage` | Debugging, audit trails, and burn summaries |
+
+All surfaces proxy into the same daemon. Pick by caller ergonomics, not by
+capability.
+
+## Adapters And Models
+
+Adapters today: `aider`, `amp`, `antigravity`, `auggie`, `claude-code`,
+`codex`, `cursor`, `gemini`, `goose`, `opencode`, `openhands`, `qwen`, plus
+`mock` for tests.
+
+The model catalog lives in
+[`packages/adapters/src/adapters/catalog.ts`](./packages/adapters/src/adapters/catalog.ts).
+That file is the source of truth for default models, effort routing, and
+manual-only model pins. The generated table is documented in
+[`docs/model-catalog.md`](./docs/model-catalog.md).
+
+Current expert/advisor default for high-reasoning work is:
+
+```bash
+cnk run --agent codex --model gpt-5.5 --format summary '...'
+```
+
+## Architecture
+
+CNK is daemon-first.
+
+- The daemon owns process lifecycle, adapter event streams, CloudEvents
+  terminal logs, append-only JSONL control-plane stores, and notification
+  delivery.
+- The CLI, MCP shim, and TUI are thin clients over the same UDS-RPC daemon.
+- Adapter auth stays provider-native: `~/.claude/`, `~/.codex/`,
+  `~/.gemini/`, and equivalent provider homes. CNK does not hold API keys.
+- Persistent state is JSONL under `~/.cnk/`; no SQLite control plane.
+
+For full daemon, MCP, adapter, and storage details, read
+[`packages/daemon/README.md`](./packages/daemon/README.md).
+
+## Demo Plan
+
+Before public launch, record these assets:
+
+- 15-second hero GIF: Codex parent dispatches a Gemini/Codex subagent and gets
+  a clean summary.
+- 60-75 second terminal video: fan out review/investigation tasks, show TUI
+  LiveTail, terminal notification, transcript, and usage.
+- 2-5 minute narrated walkthrough: install, first run, MCP wiring, and how the
+  model catalog chooses routes.
+
+The public launch checklist is in [`docs/launch.md`](./docs/launch.md).
+
+## Repo Layout
+
+```text
+packages/
+  adapters/        provider adapters and canonical model catalog
+  client/          daemon client helpers
+  daemon/          cnk daemon, CLI, MCP shim, and OpenTUI TUI
+  event/           CloudEvents-shaped event protocol and JSONL stores
+  notify/          cnk-notify exec subscriber transport
+  runtime/         runtime paths, daemon lifecycle, UDS RPC, singleton lock
+docs/
+  model-catalog.md generated adapter/model table
+  superpowers/     design specs and implementation plans
+```
+
+## Contributing
+
+```bash
+npm install
+npm run build
+npm test
+```
+
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for contribution flow,
+[`SECURITY.md`](./SECURITY.md) for auth/security notes, and
+[`AGENTS.md`](./AGENTS.md) for coding-agent conventions.
+
+## Status
+
+This repo is private until launch prep is complete. Public launch blockers are
+tracked in [`docs/launch.md`](./docs/launch.md): package install, demo assets,
+GitHub topics/description, release tag, and seeded issues.
+
+ISC License.

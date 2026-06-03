@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   defaultModelForAdapter,
+  formatAdapterModelCatalogMarkdown,
+  listAdapterModelCatalog,
   listModelsForAdapter,
   PREFERRED_SUBAGENT_ADAPTERS,
   resolveDispatchModel,
@@ -61,6 +64,41 @@ describe('adapter model catalog', () => {
     expect(resolveDispatchModel({ agent: 'mock' })).toBeUndefined()
   })
 
+  it('exposes a docs-ready catalog for every supported coding agent', () => {
+    const rows = listAdapterModelCatalog()
+
+    expect(rows.map((row) => row.agent)).toEqual(SUPPORTED_ADAPTERS)
+
+    const codex = rows.find((row) => row.agent === 'codex')
+    expect(codex).toMatchObject({
+      agent: 'codex',
+      defaultModel: 'gpt-5.5',
+      efforts: {
+        low: 'gpt-4o',
+        medium: 'gpt-4.1',
+        high: 'gpt-5',
+        xhigh: 'gpt-5.4',
+        max: 'gpt-5.5',
+      },
+      models: ['gpt-4o', 'gpt-4.1', 'gpt-5', 'gpt-5.4', 'gpt-5.5', 'o3'],
+      manualOnlyModels: ['o3'],
+    })
+  })
+
+  it('renders the canonical model catalog as markdown', () => {
+    const markdown = formatAdapterModelCatalogMarkdown()
+
+    expect(markdown).toContain('| Adapter | Default | `low` | `medium` | `high` | `xhigh` | `max` | Manual-only models |')
+    expect(markdown).toContain('| `codex` | `gpt-5.5` | `gpt-4o` | `gpt-4.1` | `gpt-5` | `gpt-5.4` | `gpt-5.5` | `o3` |')
+    expect(markdown).toContain('| `mock` | - | - | - | - | - | - | - |')
+  })
+
+  it('keeps docs model catalog synced with the source catalog', () => {
+    const docs = readFileSync(new URL('../../../docs/model-catalog.md', import.meta.url), 'utf8')
+
+    expect(docs).toContain(formatAdapterModelCatalogMarkdown())
+  })
+
   it('keeps catalog defaults and auto-select models aligned with adapter supportedModels', () => {
     for (const agent of SUPPORTED_ADAPTERS) {
       const supported = new Set(getAdapter(agent as AdapterName).supportedModels())
@@ -72,6 +110,18 @@ describe('adapter model catalog', () => {
       for (const model of listModelsForAdapter(agent)) {
         if (model.autoSelect === false) continue
         expect(supported.has(model.id), `${agent} auto-select model ${model.id}`).toBe(true)
+      }
+    }
+  })
+
+  it('catalogs every supported model exposed by coding-agent adapters', () => {
+    for (const agent of SUPPORTED_ADAPTERS) {
+      if (agent === 'mock') continue
+      const supported = getAdapter(agent as AdapterName).supportedModels()
+      const cataloged = new Set(listModelsForAdapter(agent).map((model) => model.id))
+
+      for (const model of supported) {
+        expect(cataloged.has(model), `${agent} supported model ${model}`).toBe(true)
       }
     }
   })
