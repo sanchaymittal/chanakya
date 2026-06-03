@@ -1,4 +1,4 @@
-import type { AdapterName } from './index.js'
+import { SUPPORTED_ADAPTERS, type AdapterName } from './index.js'
 
 export type ModelEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
@@ -18,6 +18,17 @@ export interface AdapterModelCatalogEntry {
 }
 
 export const EFFORT_ORDER: readonly ModelEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+
+export type AdapterEffortMap = Partial<Record<ModelEffort, string>>
+
+export interface AdapterModelCatalogSummary {
+  agent: AdapterName
+  defaultModel?: string
+  efforts: AdapterEffortMap
+  models: readonly string[]
+  autoSelectModels: readonly string[]
+  manualOnlyModels: readonly string[]
+}
 
 /**
  * Canonical model catalog for cnk dispatch-time routing.
@@ -127,6 +138,7 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
       { id: 'opencode/gpt-5.3-codex', effort: 'xhigh', autoSelect: false },
       { id: 'opencode/claude-sonnet-4-6', effort: 'high', autoSelect: false },
       { id: 'opencode/claude-opus-4-7', effort: 'max', autoSelect: false },
+      { id: 'opencode/claude-haiku-4-5', effort: 'medium', autoSelect: false },
       { id: 'anthropic/claude-sonnet-4-6', effort: 'high', autoSelect: false },
       { id: 'openai/gpt-4.1', effort: 'medium', autoSelect: false },
     ],
@@ -175,6 +187,26 @@ export function listModelsForAdapter(agent: AdapterName): readonly AdapterModelP
   return result
 }
 
+export function listAdapterModelCatalog(): readonly AdapterModelCatalogSummary[] {
+  return SUPPORTED_ADAPTERS.map((agent) => {
+    const models = listModelsForAdapter(agent)
+    const efforts: AdapterEffortMap = {}
+    for (const effort of EFFORT_ORDER) {
+      const model = resolveModelForEffort(agent, effort)
+      if (model) efforts[effort] = model
+    }
+
+    return {
+      agent,
+      defaultModel: defaultModelForAdapter(agent),
+      efforts,
+      models: models.map((model) => model.id),
+      autoSelectModels: models.filter((model) => model.autoSelect !== false).map((model) => model.id),
+      manualOnlyModels: models.filter((model) => model.autoSelect === false).map((model) => model.id),
+    }
+  })
+}
+
 export function defaultModelForAdapter(agent: AdapterName): string | undefined {
   return ADAPTER_MODEL_CATALOG[agent].defaultModel
 }
@@ -208,4 +240,29 @@ export function resolveDispatchModel(input: {
   if (input.model) return input.model
   if (input.effort) return resolveModelForEffort(input.agent, input.effort)
   return defaultModelForAdapter(input.agent)
+}
+
+function markdownModel(model?: string): string {
+  return model ? `\`${model}\`` : '-'
+}
+
+function markdownModelList(models: readonly string[]): string {
+  return models.length > 0 ? models.map((model) => `\`${model}\``).join(', ') : '-'
+}
+
+export function formatAdapterModelCatalogMarkdown(): string {
+  const header = '| Adapter | Default | `low` | `medium` | `high` | `xhigh` | `max` | Manual-only models |'
+  const divider = '|---|---|---|---|---|---|---|---|'
+  const rows = listAdapterModelCatalog().map((row) => [
+    markdownModel(row.agent),
+    markdownModel(row.defaultModel),
+    markdownModel(row.efforts.low),
+    markdownModel(row.efforts.medium),
+    markdownModel(row.efforts.high),
+    markdownModel(row.efforts.xhigh),
+    markdownModel(row.efforts.max),
+    markdownModelList(row.manualOnlyModels),
+  ].join(' | '))
+
+  return [header, divider, ...rows.map((row) => `| ${row} |`)].join('\n')
 }

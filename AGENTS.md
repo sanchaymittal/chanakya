@@ -34,7 +34,10 @@ published to npm. Versions are placeholders until a future release decision.
 - New adapter → `packages/adapters/src/adapters/<name>.ts` + register in
   `packages/adapters/src/adapters/index.ts`. CLI/MCP/TUI adapter enums are
   derived from `SUPPORTED_ADAPTERS`; search for adapter names anyway to catch
-  docs, tests, golden output, and provider-specific notes.
+  docs, tests, golden output, and provider-specific notes. Adapter default
+  models, effort routing, and manual-only pins live only in
+  `packages/adapters/src/adapters/catalog.ts`; regenerate
+  `docs/model-catalog.md` after catalog edits.
 - New CLI subcommand → `packages/daemon/src/cli/<name>.ts` + register in
   `packages/daemon/src/cli.ts`
 - New cnkcli slash command → `packages/daemon/src/tui/slash/handlers.ts`
@@ -191,8 +194,9 @@ Single-context repo: root `CONTEXT.md` plus `docs/adr/` for architectural decisi
 When working on cnk inside an agent harness, you can dispatch sibling
 subagents via cnk itself. Use the `cnk-subagents` skill when deciding whether
 to delegate, which adapter/model to use, and how to frame specialist prompts.
-Use the `chanakya` skill when another skill wants to spawn agents through CNK
-or when you need CNK-backed fan-out instead of provider-native subagent APIs.
+This one skill is the repo's canonical CNK subagent path, including when
+another skill wants to spawn agents or when fan-out should go through CNK
+instead of provider-native subagent APIs.
 
 From an MCP-speaking parent (Claude Code etc.):
 ```ts
@@ -225,10 +229,13 @@ See `packages/daemon/README.md` for the full CLI/MCP surface.
    `'claude-code'`, `'codex'`, `'cursor'`, `'gemini'`, `'goose'`, `'opencode'`,
    `'openhands'`, `'qwen'`, `'mock'`) to find docs, tests, golden output, and
    any remaining enum sites.
-4. Add tests under `packages/adapters/tests/<name>-adapter.test.ts` covering
+4. Add default/effort/manual-only routes in
+   `packages/adapters/src/adapters/catalog.ts`, then regenerate
+   `docs/model-catalog.md`.
+5. Add tests under `packages/adapters/tests/<name>-adapter.test.ts` covering
    happy path + error path + token usage shape parity with `claude.ts`.
-5. Update `packages/daemon/README.md` adapter list.
-6. Document any provider-side quirks in the adapter's source comments
+6. Update `packages/daemon/README.md` adapter list.
+7. Document any provider-side quirks in the adapter's source comments
    (kept minimal — README captures user-facing notes).
 
 ## Things to avoid

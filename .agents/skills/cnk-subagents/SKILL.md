@@ -1,116 +1,98 @@
 ---
 name: cnk-subagents
-description: Use CNK/Chanakya as a provider-agnostic coding-agent adapter aggregator for ephemeral subagents, with model selection inside each provider adapter. Trigger when a task should be delegated to another coding agent, when the user wants cross-provider subagents, parallel fan-out, specialist agents such as reviewers or investigators, subscription/model routing, or when avoiding direct Claude/Codex/Gemini subprocess calls. Use cnk run/dispatch instead of ad-hoc provider-specific commands.
+description: Use when the user wants to delegate work to subagents/sub-agents, native Codex or Claude Code style child agents, experts/advisors/reviewers, second opinions, research or implementation workers, fan-out/parallel agents, cross-provider routing, post-run CNK feedback, or when another skill wants to spawn agents through CNK.
 ---
 
 # cnk-subagents
 
-Use `cnk` when the current coding agent should hand bounded work to another
-coding agent or model. CNK is the adapter layer: one parent/harness can call
-Claude Code, Codex, Gemini, OpenCode, Antigravity, or future adapters through
-the same CLI/MCP surface.
+CNK is this repo's subagent bridge. Treat it like native Codex or Claude Code
+subagents: the parent keeps ownership, sends a bounded intent, receives a
+reviewable result, and decides what to trust or apply. The difference is that
+CNK can route the child through any registered coding-agent adapter using the
+same CLI/MCP daemon surface.
 
-## Product Frame
+## When To Use
 
-- CNK turns coding agents into **ephemeral subagents**: start with a task,
-  use that provider's native auth and memory, emit structured events, then
-  terminate. Do not assume a long-lived chat session.
-- CNK is **host-agnostic**: the parent may be Codex, Claude Code, Gemini CLI,
-  OpenCode, CI, or a shell. The subagent can be any registered adapter.
-- CNK helps route around model/provider constraints: if the current harness is
-  using one subscription or model family, delegate suitable work to another
-  subscription/model instead of burning the parent context and credits.
-- CNK is not a replacement for local reasoning. Use it when a bounded,
-  independently-checkable task benefits from isolation, parallelism, or a
-  different model's strengths.
+- Use when the user asks for subagents, experts, advisors, review agents,
+  research agents, implementation slices, testing help, or fan-out.
+- Use when another skill wants to spawn an agent; translate that into CNK.
+- Use when a task benefits from isolation, parallelism, another provider's
+  subscription, or another model family.
+- Do not use for tiny local edits, irreversible actions, or tasks that need
+  continuous shared chat state.
 
-## When To Use CNK
+Intent can be anything, but keep each child prompt bounded and checkable.
 
-- Use for independent implementation slices, investigations, code review,
-  test generation, refactor planning, documentation passes, and comparison
-  between model families.
-- Use for parallel fan-out when multiple subtasks do not need shared state.
-- Use when the user asks for subagents, cross-provider delegation, or wants to
-  use subscriptions/models outside the current harness.
-- Do not use for tiny local edits, tasks requiring immediate shared context, or
-  irreversible operations unless the parent reviews and applies the result.
+## Routing
 
-## Adapter Selection
+- Honor explicit user pins for `agent`, `model`, `effort`, sandbox, or
+  permissions.
+- For high-reasoning expert/advisor/review work, default to:
 
-- If the caller pins `agent` or `model`, honor that pin.
-- Prefer `gemini` first for routine coding, implementation, and lightweight
-  review when the task is worth Gemini CLI startup/context overhead. Pin
-  `gemini-2.5-flash` for routine work and `gemini-2.5-pro` for heavier review.
-- Prefer `codex` with `gpt-5.5` for heavier reasoning when Antigravity is not
-  available.
-- Prefer `antigravity` for broader synthesis only after the local sidecar is
-  discovered.
-- Do not default to `claude-code` unless the user explicitly asks for Claude or pins a Claude model.
-- When unsure, start with `gemini` `medium`.
+```bash
+cnk run --agent codex --model gpt-5.5 --format summary '...'
+```
 
-## Effort Map
-
-Use these defaults when `model` is omitted and the caller only specifies effort:
-
-| Adapter | `low` | `medium` | `high` | `xhigh` / `max` |
-|---|---|---|---|---|
-| `gemini` | `gemini-2.5-flash` | `gemini-2.5-flash` | `gemini-2.5-pro` | `gemini-2.5-pro` |
-| `codex` | `gpt-4o` | `gpt-4.1` | `gpt-5` | `gpt-5.5` |
-| `opencode` | `opencode/nemotron-3-super-free` | `opencode/nemotron-3-super-free` | `opencode/nemotron-3-super-free` | `opencode/nemotron-3-super-free` |
-| `antigravity` | `antigravity-gemini-3.5-flash-low` | `antigravity-gemini-3.5-flash-medium` | `antigravity-gemini-3.5-flash-high` | `antigravity-gemini-3.5-flash-high` |
-
-The canonical model source is `packages/adapters/src/adapters/catalog.ts`.
-Prefer `--effort` over hard-coded `--model` so CNK picks the current catalog
-entry. Gemini currently uses the public `gemini` CLI and can incur large
-provider-side prompt/autoload overhead; avoid it for tiny subtasks where the
-startup cost outweighs the delegation value.
-
-Local readiness snapshot from 2026-05-25: mock OK; Gemini 2.5 Flash and 2.5
-Pro OK; Codex `gpt-5.5` OK; OpenCode `opencode/nemotron-3-super-free` OK;
-Antigravity 2.0 sidecar detected with Gemini 3.5 Flash Low/Medium/High enum
-routes; Claude Code failed auth; paid OpenCode models require billing.
+- For catalog-based routing, use `--effort` and let CNK resolve the model from
+  `packages/adapters/src/adapters/catalog.ts`.
+- `docs/model-catalog.md` is the generated human table. Do not copy model maps
+  into this skill.
+- Record adapter auth, sidecar, or model failures as environment readiness
+  facts, not proof that CNK is conceptually wrong.
 
 ## Command Shapes
 
-For one blocking subagent:
+Blocking subagent:
 
 ```bash
-cnk run --agent gemini --effort medium 'Implement X. Return summary and changed files.' --format summary
+cnk run --agent codex --model gpt-5.5 --format summary --cwd "$PWD" \
+  'Use high reasoning. Review this diff for correctness regressions. Findings first.'
 ```
 
-For async or fan-out work:
+Async/fan-out subagent:
 
 ```bash
-cnk dispatch --agent antigravity --effort xhigh --intent '...' --notify-file /abs/path/out.json
+OUT="$(mktemp -t cnk-subagent.XXXXXX.jsonl)"
+cnk dispatch --agent codex --model gpt-5.5 \
+  --intent 'Investigate X. Do not edit files. Return files, symbols, risks.' \
+  --notify-file "$OUT"
 ```
 
-Prefer `--format summary` for orchestrator calls so the parent receives a
-short result instead of the full CloudEvents envelope.
+Skill manifest handoff:
 
-## Skill Access
+```bash
+cnk run --agent codex --model gpt-5.5 --format summary --cwd "$PWD" \
+  --skills-json '[{"name":"tdd","path":"/abs/path/to/tdd/SKILL.md","note":"use if implementation is requested"}]' \
+  'Implement one bounded slice. Return changed files and tests run.'
+```
 
-CNK must not prefeed skill bodies or manifest text into the child prompt as a
-generic workaround. If skills are needed, pass a compact `skills` /
-`--skills-json` manifest so the adapter can expose provider-native access when
-that backend supports it. Treat current adapter support as capability-specific:
-review the target adapter before assuming a child can activate a skill.
+## Prompt Patterns
 
-## Specialist Patterns
+- Investigator: find code, symbols, data flow, and risks. Do not edit.
+- Reviewer: findings first with file/line evidence. Do not edit.
+- Builder: edit only the named files or directory. Do not revert unrelated
+  changes. Return changed paths and tests.
+- Tester: add or run focused tests. Return exact failing or passing commands.
+- Researcher: compare options with evidence, tradeoffs, and recommendation.
 
-Make subagent prompts narrow, typed, and reviewable. Good specialist prompts:
+## Parent Duties
 
-- **Investigator**: "Find where feature X is implemented. Do not edit. Return files, symbols, and risks."
-- **Builder**: "Edit only files under A/B. Implement Y. Do not revert unrelated changes. Return changed paths and tests run."
-- **Reviewer**: "Review this diff for correctness regressions. Findings first, with file/line refs. Do not make edits."
-- **Tester**: "Add or run tests for behavior Z. Return failing output or exact pass command."
-- **Researcher**: "Compare adapter options for goal G. Return recommendation, tradeoffs, and evidence."
+- Review subagent output before applying edits or trusting claims.
+- For fan-out, reconcile conflicts and run parent-side verification.
+- Give disjoint write scopes to editing subagents.
+- Prefer `--format summary` for orchestrator calls; use `transcript` when
+  judging result quality or debugging adapter behavior.
 
-## Parent Responsibilities
+## Feedback Reports
 
-- Keep ownership in the parent agent. Review subagent output before applying
-  changes or trusting claims.
-- Do not duplicate work locally while the subagent is handling it.
-- For code-edit subagents, give a disjoint write scope and tell them other
-  agents may be editing the repo.
-- For fan-out, collect summaries, reconcile conflicts, then run parent-side
-  verification.
+If a CNK run exposes adapter failures, routing friction, unclear docs, or poor
+errors, capture:
+
+- `context`: parent harness, repo path, date, CLI/MCP/TUI/plugin route.
+- `attempts`: command or MCP call, adapter, model/effort, timeout, permissions,
+  sandbox, terminal result.
+- `friction`: stale model routing, auth/sidecar blockers, noisy transcript,
+  notify confusion, skill passing, or weak errors.
+- `improvements`: concrete P0/P1/P2 fixes with files or docs when known.
+- `privacy`: confirm secrets, tokens, raw auth files, and private prompt
+  contents were omitted.
