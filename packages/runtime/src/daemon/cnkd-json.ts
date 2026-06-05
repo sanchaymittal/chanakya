@@ -1,11 +1,12 @@
 import fs from 'node:fs'
 import { registryPath } from '../runtime/state-paths.js'
+import { writePrivateFileSync } from '../runtime/private-state.js'
 
 export interface CnkdJson { pid: number; version: string; sockPath: string; startedAt: number }
 
 export function writeCnkdJson(rec: Omit<CnkdJson, 'startedAt'>): void {
   const full: CnkdJson = { ...rec, startedAt: Date.now() }
-  fs.writeFileSync(registryPath(), JSON.stringify(full), { mode: 0o600 })
+  writePrivateFileSync(registryPath(), JSON.stringify(full))
 }
 
 export function readCnkdJson(): CnkdJson | null {

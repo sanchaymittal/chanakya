@@ -1,5 +1,6 @@
 import { startDaemon } from '../daemon/index.js'
 import {
+  appendPrivateFileSync,
   daemonLogPath,
   ensureDaemonRunning,
   readCnkdJson,
@@ -75,7 +76,7 @@ export async function runDaemonCli(argv: string[]): Promise<number> {
         await drainAndExit({
           countInFlight: () => handle.inFlightCount(),
           timeoutMs: DRAIN_TIMEOUT_MS,
-          onTimeout: () => fs.appendFileSync(daemonLogPath(), `drain timeout after ${DRAIN_TIMEOUT_MS}ms; forcing close\n`),
+          onTimeout: () => appendPrivateFileSync(daemonLogPath(), `drain timeout after ${DRAIN_TIMEOUT_MS}ms; forcing close\n`),
         })
         // §16 step 1: stop RPC server + GC tick (stopRpc also unlinks sock)
         await handle.close()
@@ -87,7 +88,7 @@ export async function runDaemonCli(argv: string[]): Promise<number> {
       })()
     }
     handle = await startDaemon({ socketPath: sockPath(), onShutdown: () => beginShutdown('rpc') })
-    await reAttachSubagents({ sealCrashed: async (id) => fs.appendFileSync(daemonLogPath(), `seal ${id}\n`) })
+    await reAttachSubagents({ sealCrashed: async (id) => appendPrivateFileSync(daemonLogPath(), `seal ${id}\n`) })
     // Important #6.6 — graceful shutdown: drain in-flight RPCs before close
     // (spec §16 steps 1+2), then centralized file cleanup via gracefulShutdown
     // (spec §16 steps 3–8). handle.close() covers stopRpc + stopGcTick; the
@@ -97,10 +98,10 @@ export async function runDaemonCli(argv: string[]): Promise<number> {
     // Daemon hardening — Important #14: log unhandled errors instead of dying
     // silently. Don't process.exit; let supervisor re-spawn via spawn lockfile.
     process.on('uncaughtException', (err) => {
-      fs.appendFileSync(daemonLogPath(), `uncaughtException ${err.stack ?? err}\n`)
+      appendPrivateFileSync(daemonLogPath(), `uncaughtException ${err.stack ?? err}\n`)
     })
     process.on('unhandledRejection', (reason) => {
-      fs.appendFileSync(daemonLogPath(), `unhandledRejection ${reason instanceof Error ? reason.stack : String(reason)}\n`)
+      appendPrivateFileSync(daemonLogPath(), `unhandledRejection ${reason instanceof Error ? reason.stack : String(reason)}\n`)
     })
     process.once('SIGTERM', () => beginShutdown('sigterm'))
     process.once('SIGINT', () => beginShutdown('sigint'))

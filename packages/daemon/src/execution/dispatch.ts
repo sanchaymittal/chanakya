@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from 'uuid'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   getAdapter,
   type AdapterName,
@@ -31,7 +31,7 @@ import {
   type TokenUsage,
 } from '@sanchaymittal/cnk-event'
 import type { SkillManifestEntry } from '../harness/skills.js'
-import { homeCnk } from '@sanchaymittal/cnk-runtime'
+import { homeCnk, writePrivateFileSync } from '@sanchaymittal/cnk-runtime'
 
 export interface DispatchInput {
   intent: string
@@ -93,12 +93,19 @@ function workerStartGatePath(subagentId: string): string {
   return join(homeCnk(), 'worker-gates', `${subagentId}.ready`)
 }
 
+function workerPayloadPath(subagentId: string): string {
+  return join(homeCnk(), 'worker-payloads', `${subagentId}.json`)
+}
+
 function openWorkerStartGate(path: string): void {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-  writeFileSync(path, 'ready\n', { mode: 0o600 })
+  writePrivateFileSync(path, 'ready\n')
 }
 
 function cleanupWorkerStartGate(path: string): void {
+  rmSync(path, { force: true })
+}
+
+function cleanupWorkerPayload(path: string): void {
   rmSync(path, { force: true })
 }
 
@@ -468,12 +475,14 @@ export async function dispatchOutOfProcess(
     _startGatePath: workerStartGatePath(subagentId),
     notify: undefined, // already created above; child must not duplicate
   }
+  const payloadPath = workerPayloadPath(subagentId)
+  writePrivateFileSync(payloadPath, JSON.stringify(childPayload))
   const cliPath = opts.cliPath
     ?? process.env.CNK_CLI_PATH
     ?? new URL('../cli.js', import.meta.url).pathname
   let child: ReturnType<typeof spawnSubagent> | null = null
   try {
-    child = spawnSubagent('bun', [cliPath, 'run-subagent', '--json', JSON.stringify(childPayload)], {
+    child = spawnSubagent('bun', [cliPath, 'run-subagent', '--json-file', payloadPath], {
       stdio: 'ignore',
       env: { ...process.env },
     })
@@ -485,6 +494,7 @@ export async function dispatchOutOfProcess(
     child.unref()
   } catch (err) {
     cleanupWorkerStartGate(childPayload._startGatePath!)
+    cleanupWorkerPayload(payloadPath)
     if (child?.pid) {
       try { child.kill('SIGTERM') } catch { /* best-effort cleanup */ }
     }

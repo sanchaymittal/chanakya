@@ -1,6 +1,8 @@
 .worktrees/
+.claude/
 .claude/worktrees/
 .chanakya/
+Resume-Matcher/
 node_modules/
 dist/
 *.js.map

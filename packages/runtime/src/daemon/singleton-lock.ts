@@ -1,6 +1,7 @@
 // packages/daemon/src/daemon/singleton-lock.ts
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { chmodPrivateFile } from '../runtime/private-state.js'
 
 export interface AcquireResult { acquired: boolean; ownerPid: number }
 
@@ -33,6 +34,7 @@ export async function readSingletonLockOwner(lockDir: string): Promise<number | 
 
 export async function writeSingletonLockOwner(lockDir: string, pid: number): Promise<void> {
   await writeFile(join(lockDir, 'pid'), String(pid), { mode: 0o600 })
+  await chmodPrivateFile(join(lockDir, 'pid'))
 }
 
 export async function releaseSingletonLock(lockDir: string): Promise<void> {

@@ -7,7 +7,7 @@
  *  4. _inProcess: true escape hatch keeps adapter inline (for tests).
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { execSync } from 'node:child_process'
@@ -53,6 +53,29 @@ describe('C1 — out-of-process subagent spawn', () => {
     const events = lines.map((l) => JSON.parse(l) as { event: { type: string } })
     const types = events.map((e) => e.event.type)
     expect(types).toContain('done')
+  }, 30000)
+
+  it('cnk run-subagent CLI reads --json-file payload and unlinks it', () => {
+    const distCli = path.resolve(__dirname, '..', 'dist', 'cli.js')
+    if (!existsSync(distCli)) return // skip when dist not built
+    const subagentId = '33333333-3333-4333-8333-333333333333'
+    const payloadPath = path.join(home, 'worker-payload.json')
+    writeFileSync(payloadPath, JSON.stringify({
+      intent: 'c1 file smoke',
+      agent: 'mock',
+      _subagentId: subagentId,
+      _skipSetup: true,
+    }), { mode: 0o600 })
+    execSync(`bun ${distCli} run-subagent --json-file '${payloadPath}'`, {
+      env: { ...process.env, CNK_HOME: home },
+      stdio: 'pipe',
+    })
+    expect(existsSync(payloadPath)).toBe(false)
+    const file = path.join(home, 'subagents', `${subagentId}.jsonl`)
+    expect(existsSync(file)).toBe(true)
+    const lines = readFileSync(file, 'utf8').split('\n').filter((l) => l.length > 0)
+    const events = lines.map((l) => JSON.parse(l) as { event: { type: string } })
+    expect(events.map((e) => e.event.type)).toContain('done')
   }, 30000)
 
   it('validateDispatchInput strips all _underscore fields (trust-boundary)', async () => {

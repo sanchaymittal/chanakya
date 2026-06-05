@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -32,6 +32,12 @@ describe('mode state', () => {
     expect(readMode()).toBe('cockpit')
     writeMode('chat')
     expect(readMode()).toBe('chat')
+  })
+
+  it('writes mode state with private file mode', async () => {
+    const { writeMode } = await import('../../../src/tui/state/mode.js')
+    writeMode('cockpit')
+    expect(statSync(join(tmpDir, 'cnkcli-state.json')).mode & 0o777).toBe(0o600)
   })
 
   it('readMode ignores unknown mode values (defaults to chat)', async () => {

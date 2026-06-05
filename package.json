@@ -1,7 +1,7 @@
 {
-  "name": "chanakya-monorepo",
+  "name": "cnk-monorepo",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Run any coding agent as a subagent from any other coding agent.",
   "license": "ISC",
   "repository": "github:sanchaymittal/chanakya",
@@ -9,9 +9,9 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build --workspace @sanchaymittal/cnk-adapters && npm run build --workspace @sanchaymittal/cnk-runtime && npm run build --workspace @sanchaymittal/cnk-storage && npm run build --workspace @sanchaymittal/cnk-event && npm run build --workspace @sanchaymittal/cnk-client && npm run build --workspace @sanchaymittal/cnk-daemon && npm run build --workspace @sanchaymittal/cnk-notify",
-    "test": "npm run -ws --if-present test",
-    "lint": "npm run -ws --if-present lint"
+    "build": "npm run build --workspace @sanchaymittal/cnk-adapters && npm run build --workspace @sanchaymittal/cnk-runtime && npm run build --workspace @sanchaymittal/cnk-storage && npm run build --workspace @sanchaymittal/cnk-event && npm run build --workspace @sanchaymittal/cnk-client && npm run build --workspace @sanchaymittal/cnk && npm run build --workspace @sanchaymittal/cnk-notify",
+    "test": "npm run --workspaces --if-present test",
+    "lint": "npm run --workspaces --if-present lint"
   },
   "devDependencies": {
     "ink": "^5.0.1"

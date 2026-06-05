@@ -1,6 +1,6 @@
 # Security
 
-CNK is designed around provider-native auth. It does not store provider API
+cnk is designed around provider-native auth. It does not store provider API
 keys, OAuth tokens, or subscription credentials.
 
 ## Auth Model
@@ -18,27 +18,27 @@ bug reports.
 
 ## Local State
 
-CNK writes runtime state under `~/.cnk/`:
+cnk writes runtime state under `~/.cnk/`:
 
 - top-level control-plane files use mode `0o600`;
 - `~/.cnk/` and singleton lock directories use mode `0o700`;
 - adapter streams live under `~/.cnk/subagents/`;
 - CloudEvents logs live under `~/.cnk/events/`.
 
-Signing keys for subscriptions are base64-encoded in `subs.jsonl` records; CNK
+Signing keys for subscriptions are base64-encoded in `subs.jsonl` records; cnk
 does not create sidecar key files.
 
 ## Reporting Issues
 
-Report security concerns privately before opening a public issue. Before public
-launch, enable GitHub private vulnerability reporting for
-`sanchaymittal/chanakya` and use that channel for reports. Until that is
-enabled, contact the repository owner out-of-band and do not publish exploit
-details in an issue or discussion.
+Report security concerns privately before opening a public issue. Use GitHub's
+private vulnerability reporting on `sanchaymittal/chanakya` when it is
+available from the repository Security tab. If that channel is unavailable,
+contact the repository owner through GitHub and do not publish exploit details
+in an issue or discussion.
 
 Include:
 
-- affected CNK command or adapter;
+- affected cnk command or adapter;
 - operating system and runtime versions;
 - impact and reproduction steps;
 - redacted logs only.

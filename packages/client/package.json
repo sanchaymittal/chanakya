@@ -1,19 +1,26 @@
 {
   "name": "@sanchaymittal/cnk-client",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Shared daemon client SDK for chanakya frontends",
+  "version": "0.1.0",
+  "description": "Shared daemon client SDK for cnk frontends",
+  "license": "ISC",
+  "repository": "github:sanchaymittal/chanakya",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "tsc",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
     "test": "bun --bun run vitest run",
     "test:watch": "bun --bun run vitest"
   },
   "dependencies": {
-    "@sanchaymittal/cnk-adapters": "*",
-    "@sanchaymittal/cnk-runtime": "*"
+    "@sanchaymittal/cnk-adapters": "0.1.0",
+    "@sanchaymittal/cnk-runtime": "0.1.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

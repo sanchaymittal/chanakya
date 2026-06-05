@@ -1,14 +1,21 @@
 {
   "name": "@sanchaymittal/cnk-notify",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Reference shim binary for cnk's kind=exec subscriber transport",
+  "license": "ISC",
+  "repository": "github:sanchaymittal/chanakya",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "type": "module",
   "main": "./dist/main.js",
   "types": "./dist/main.d.ts",
   "bin": { "cnk-notify": "./dist/main.js" },
   "scripts": {
-    "build": "tsc",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc && node -e \"require('node:fs').chmodSync('dist/main.js',0o755)\"",
     "test": "vitest run"
   },
   "dependencies": {},

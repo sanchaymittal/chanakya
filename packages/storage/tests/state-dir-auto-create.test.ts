@@ -40,6 +40,28 @@ describe('state dir auto-create', () => {
     expect(fs.existsSync(singletonLockDir())).toBe(false) // released after spawn
   })
 
+  it('ensureDaemonRunning creates ~/.cnk/ with private mode on first run', async () => {
+    await ensureDaemonRunning({
+      spawnFn: async () => {},
+      expectedVersion: '0.0.1',
+      isAlive: () => false,
+      isSocketConnectable: async () => false,
+    })
+    expect(fs.statSync(homeCnk()).mode & 0o777).toBe(0o700)
+  })
+
+  it('ensureDaemonRunning tightens an existing loose ~/.cnk/ directory', async () => {
+    fs.mkdirSync(home, { recursive: true, mode: 0o755 })
+    fs.chmodSync(home, 0o755)
+    await ensureDaemonRunning({
+      spawnFn: async () => {},
+      expectedVersion: '0.0.1',
+      isAlive: () => false,
+      isSocketConnectable: async () => false,
+    })
+    expect(fs.statSync(homeCnk()).mode & 0o777).toBe(0o700)
+  })
+
   it('ensureDaemonRunning is idempotent (second call when already running)', async () => {
     fs.mkdirSync(home, { recursive: true })
     let spawnCount = 0

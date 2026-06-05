@@ -1,6 +1,6 @@
-# CNK Launch Plan
+# cnk Launch Plan
 
-CNK should not be made public or submitted to Trendshift until the repo has a
+cnk should not be made public or submitted to Trendshift until the repo has a
 clear first screen, a fast first run, and visible proof that cross-agent
 subagents work.
 
@@ -55,8 +55,8 @@ minimal fix plan.
 
 - [ ] Record and embed the hero GIF in `README.md`.
 - [ ] Record the 60-75 second terminal walkthrough.
-- [ ] Decide packaging path: npm global package, `bunx`, Homebrew, or installer.
-- [ ] Replace local-preview install with the public install command.
+- [x] Decide packaging path: scoped npm global package.
+- [x] Replace local-preview install with the public install command.
 - [ ] Add GitHub topics: `ai-agent`, `ai-coding-assistant`, `mcp`,
       `developer-tools`, `cli`, `typescript`, `multi-agent`,
       `agent-orchestration`, `coding-agents`, `subagents`.
@@ -72,17 +72,21 @@ minimal fix plan.
 
 ## Launch Sequence
 
-1. Make the repo public.
-2. Post the demo clip on X/LinkedIn.
-3. Submit Show HN.
-4. Share in relevant coding-agent, MCP, and open-source communities.
-5. Publish a follow-up post 48 hours later with a real multi-agent debugging or
+1. Publish npm packages in dependency order: `@sanchaymittal/cnk-adapters`,
+   `@sanchaymittal/cnk-runtime`, `@sanchaymittal/cnk-storage`,
+   `@sanchaymittal/cnk-event`, `@sanchaymittal/cnk-client`,
+   `@sanchaymittal/cnk-notify`, then `@sanchaymittal/cnk`.
+2. Make the repo public.
+3. Post the demo clip on X/LinkedIn.
+4. Submit Show HN.
+5. Share in relevant coding-agent, MCP, and open-source communities.
+6. Publish a follow-up post 48 hours later with a real multi-agent debugging or
    review story.
 
 ## Risks
 
 - Private repo, no topics, and no demo assets produce no discovery momentum.
 - Install friction can erase interest before the first successful run.
-- A table of blocked adapters without framing can make CNK look unreliable.
-- The category is crowded; CNK must present itself as connective tissue, not
+- A table of blocked adapters without framing can make cnk look unreliable.
+- The category is crowded; cnk must present itself as connective tissue, not
   another coding agent.

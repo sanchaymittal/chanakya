@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { stdin } from 'node:process'
+import { fileURLToPath } from 'node:url'
 
 interface CEEnvelope {
   id: string
@@ -33,13 +34,22 @@ export function handleEnvelope(env: CEEnvelope, vars: Record<string, string | un
   writeFileSync(outPath, JSON.stringify(env, null, 2), 'utf8')
 }
 
+function isMainModule(argvPath: string | undefined, modulePath: string): boolean {
+  if (argvPath === undefined) return false
+  try {
+    return realpathSync(argvPath) === realpathSync(modulePath)
+  } catch {
+    return argvPath === modulePath
+  }
+}
+
 async function readAllStdin(): Promise<string> {
   const chunks: Buffer[] = []
   for await (const c of stdin) chunks.push(typeof c === 'string' ? Buffer.from(c) : c)
   return Buffer.concat(chunks).toString('utf8')
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(process.argv[1], fileURLToPath(import.meta.url))) {
   void (async () => {
     try {
       const text = await readAllStdin()

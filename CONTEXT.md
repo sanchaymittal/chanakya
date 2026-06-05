@@ -1,6 +1,6 @@
 # Chanakya Context
 
-`chanakya` is the repo. `cnk` is the current product: a provider-agnostic
+`chanakya` is the repo. `cnk` is the public product: a provider-agnostic
 aggregator for coding-agent adapters with model selection per provider.
 
 ## Core Model
@@ -40,5 +40,6 @@ model family and one subscription. Real work benefits from routing:
 
 ## Naming Notes
 
-`Chanakya` may be rebranded later. Treat `cnk` as the current command/product
-name until a rebrand decision is recorded.
+Use `cnk` for the public product, CLI, package family, daemon, and docs. Treat
+`Chanakya` as the repository/origin-story name only; do not introduce it as a
+second product brand.

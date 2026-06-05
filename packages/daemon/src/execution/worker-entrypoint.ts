@@ -1,12 +1,12 @@
 /**
- * Internal worker entrypoint for `cnk run-subagent --json '<DispatchInput>'`.
+ * Internal worker entrypoint for `cnk run-subagent --json-file <path>`.
  *
  * The daemon performs trust-boundary setup before spawning this worker:
  * started event, transient notify targets, and pid recording. The worker
  * then boots stores, runs the adapter pump, handles SIGTERM/SIGINT, and
  * removes its own pid row on clean exit.
  */
-import { existsSync, unlinkSync } from 'node:fs'
+import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { getAborter } from '@sanchaymittal/cnk-storage'
 import { bootStores, closeStores } from '@sanchaymittal/cnk-event'
 import { PidStore } from '@sanchaymittal/cnk-storage'
@@ -43,22 +43,29 @@ async function waitForStartGate(path: string | undefined, timeoutMs = 30_000): P
 }
 
 export async function runWorkerEntrypointCli(argv: string[]): Promise<number> {
-  const idx = argv.indexOf('--json')
-  if (idx < 0 || !argv[idx + 1]) {
-    process.stderr.write('usage: cnk run-subagent --json <payload>\n')
+  const fileIdx = argv.indexOf('--json-file')
+  const jsonIdx = argv.indexOf('--json')
+  if ((fileIdx < 0 || !argv[fileIdx + 1]) && (jsonIdx < 0 || !argv[jsonIdx + 1])) {
+    process.stderr.write('usage: cnk run-subagent --json-file <payload-path>\n')
     return 1
   }
 
   let input: DispatchInput
   try {
-    input = JSON.parse(argv[idx + 1]) as DispatchInput
+    const raw = fileIdx >= 0
+      ? readFileSync(argv[fileIdx + 1]!, 'utf8')
+      : argv[jsonIdx + 1]!
+    input = JSON.parse(raw) as DispatchInput
+    if (fileIdx >= 0) {
+      try { unlinkSync(argv[fileIdx + 1]!) } catch { /* best-effort cleanup */ }
+    }
   } catch (err) {
-    process.stderr.write(`invalid --json payload: ${err instanceof Error ? err.message : String(err)}\n`)
+    process.stderr.write(`invalid worker payload: ${err instanceof Error ? err.message : String(err)}\n`)
     return 1
   }
 
   if (!input._subagentId) {
-    process.stderr.write('--json must include _subagentId (set by daemon spawner)\n')
+    process.stderr.write('worker payload must include _subagentId (set by daemon spawner)\n')
     return 1
   }
 

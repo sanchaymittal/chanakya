@@ -1,6 +1,6 @@
 # Contributing
 
-CNK is a daemon-first TypeScript workspace. Keep changes small, tested, and
+cnk is a daemon-first TypeScript workspace. Keep changes small, tested, and
 aligned with the existing package boundaries.
 
 ## Setup
@@ -35,7 +35,7 @@ Useful focused commands:
 
 ```bash
 npm run test --workspace @sanchaymittal/cnk-adapters -- model-catalog.test.ts
-npm run test --workspace @sanchaymittal/cnk-daemon
+npm run test --workspace @sanchaymittal/cnk
 npm run build
 ```
 

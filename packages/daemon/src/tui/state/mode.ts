@@ -1,5 +1,6 @@
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { writePrivateFileSync } from '@sanchaymittal/cnk-runtime'
 import { stateDir } from '../render/paths.js'
 
 export type Mode = 'chat' | 'cockpit'
@@ -26,7 +27,6 @@ export function readMode(): Mode {
 }
 
 export function writeMode(mode: Mode): void {
-  mkdirSync(stateDir(), { recursive: true, mode: 0o700 })
   let current: Record<string, unknown> = {}
   try {
     const raw = readFileSync(statePath(), 'utf8')
@@ -39,5 +39,5 @@ export function writeMode(mode: Mode): void {
     current = {}
   }
   current.mode = mode
-  writeFileSync(statePath(), JSON.stringify(current) + '\n')
+  writePrivateFileSync(statePath(), JSON.stringify(current) + '\n')
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 import { appendCEEvent, eventsPath } from '@sanchaymittal/cnk-event'
@@ -40,6 +40,12 @@ describe('jsonl-events', () => {
     expect(lines.length).toBe(2)
     const parsed1 = JSON.parse(lines[0]!) as CEEnvelope
     expect(parsed1.sequence).toBe('1')
+  })
+
+  it('creates events dir and CE log with private modes', () => {
+    appendCEEvent(envFor('cf8187cc-bc4f-4b71-90b0-2bd922959b88', 1))
+    expect(statSync(join(cnkHome, 'events')).mode & 0o777).toBe(0o700)
+    expect(statSync(eventsPath('cf8187cc-bc4f-4b71-90b0-2bd922959b88')).mode & 0o777).toBe(0o600)
   })
 
   it('eventsPath rejects non-UUID subject', () => {
