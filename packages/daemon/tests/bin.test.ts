@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   bunVersionSupportsDaemon,
   formatBunPrerequisiteError,
+  isMainModule,
   parseBunVersion,
 } from '../src/bin.js'
 
@@ -22,5 +26,18 @@ describe('cnk node bin shim', () => {
   it('formats a helpful missing-Bun error', () => {
     expect(formatBunPrerequisiteError('missing')).toContain('Bun >= 1.3.0 is required')
     expect(formatBunPrerequisiteError('1.2.9')).toContain('found Bun 1.2.9')
+  })
+
+  it('recognizes npm bin symlink invocation as main', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cnk-bin-'))
+    try {
+      const realBin = join(dir, 'bin.js')
+      const symlinkedBin = join(dir, 'cnk')
+      writeFileSync(realBin, '#!/usr/bin/env node\n')
+      symlinkSync(realBin, symlinkedBin)
+      expect(isMainModule(symlinkedBin, realBin)).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

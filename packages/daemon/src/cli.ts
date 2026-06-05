@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { realpathSync } from 'node:fs'
 import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -39,6 +40,15 @@ export interface RunCliOptions {
   writeErr?: (s: string) => void
 }
 
+function isMainModule(argvPath: string | undefined, modulePath: string): boolean {
+  if (argvPath === undefined) return false
+  try {
+    return realpathSync(argvPath) === realpathSync(modulePath)
+  } catch {
+    return argvPath === modulePath
+  }
+}
+
 export async function runCli(argv: string[], opts: RunCliOptions = {}): Promise<number> {
   const binName = opts.binName ?? basename(process.argv[1] ?? 'cnk')
   const openTui = opts.launchTui ?? launchTui
@@ -77,6 +87,6 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMainModule(process.argv[1], fileURLToPath(import.meta.url))) {
   void main()
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -33,6 +34,17 @@ export function formatBunPrerequisiteError(found: string | null): string {
     `Bun >= 1.3.0 is required to run cnk; ${foundText}.`,
     'Install Bun, then retry: https://bun.sh/docs/installation',
   ].join('\n')
+}
+
+export function isMainModule(argvPath: string | undefined, modulePath: string): boolean {
+  if (argvPath === undefined) return false
+  const resolvedArgv = resolve(argvPath)
+  const resolvedModule = resolve(modulePath)
+  try {
+    return realpathSync(resolvedArgv) === realpathSync(resolvedModule)
+  } catch {
+    return resolvedArgv === resolvedModule
+  }
 }
 
 function signalExitCode(signal: NodeJS.Signals): number {
@@ -77,10 +89,7 @@ export async function runNodeBin(argv = process.argv.slice(2), env = process.env
   })
 }
 
-const isMain = process.argv[1] !== undefined
-  && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-
-if (isMain) {
+if (isMainModule(process.argv[1], fileURLToPath(import.meta.url))) {
   void runNodeBin().then((code) => {
     process.exitCode = code
   })
