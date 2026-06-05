@@ -1,13 +1,20 @@
 {
   "name": "@sanchaymittal/cnk-runtime",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Bun runtime, daemon boot, and transport helpers for chanakya",
+  "version": "0.1.0",
+  "description": "Bun runtime, daemon boot, and transport helpers for cnk",
+  "license": "ISC",
+  "repository": "github:sanchaymittal/chanakya",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "tsc",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
     "test": "bun --bun run vitest run",
     "test:watch": "bun --bun run vitest"
   },

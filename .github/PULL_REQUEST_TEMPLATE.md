@@ -1,30 +1,14 @@
----
-name: Pull Request
-about: Propose changes for review and merge
-title: "feat(scope): short description"
-labels: ["status:review", "type:feature"]
-assignees: []
----
+## Summary
 
-## Description
-<!-- Briefly describe the changes introduced by this pull request. -->
-
-
-## Related Issues/Tasks
-<!-- Link any relevant issues or tasks here. E.g., closes #123, resolves #456 -->
-
-
-## What alternatives did you consider?
-<!-- Describe any alternative approaches you considered and why you chose this one. -->
-
+<!-- Briefly describe what changed and why. -->
 
 ## Testing
-<!-- Describe how these changes were tested (e.g., unit tests, integration tests, manual testing steps). -->
 
+<!-- List exact commands run, including failures or skipped checks. -->
 
 ## Checklist
-- [ ] Code follows project conventions.
-- [ ] Tests have been added/updated to cover new functionality/bug fixes.
-- [ ] All new and existing tests pass.
-- [ ] Documentation has been updated (if applicable).
-- [ ] Changes are ready for review.
+
+- [ ] I kept changes within the documented package boundaries.
+- [ ] I added or updated tests for behavior changes, or explained why this is docs/config only.
+- [ ] I updated docs when public behavior, install, security, or adapter support changed.
+- [ ] I reviewed `~/.cnk/` or transcript output for secrets before sharing logs.

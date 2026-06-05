@@ -1,6 +1,7 @@
 // packages/daemon/src/storage/jsonl-store.ts
 import { open, readFile, rename, unlink, writeFile, type FileHandle } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { chmodPrivateFile, ensurePrivateDir } from '@sanchaymittal/cnk-runtime'
 
 export type AppendLogOptions = {
   /** Max queued appendNoSync calls before back-pressure blocks further appends. */
@@ -28,7 +29,11 @@ export class AppendLog {
   resetCounters(): void { this._bytesWritten = 0; this._lineCount = 0 }
 
   private async ensureOpen(): Promise<FileHandle> {
-    if (!this.fh) this.fh = await open(this.path, 'a', 0o600)
+    if (!this.fh) {
+      await ensurePrivateDir(dirname(this.path))
+      this.fh = await open(this.path, 'a', 0o600)
+      await this.fh.chmod(0o600).catch(() => {})
+    }
     return this.fh
   }
 
@@ -144,7 +149,9 @@ export class Snapshot<T = unknown> {
   async writeAtomic(data: SnapshotData<T>): Promise<void> {
     const nextPath = this.path + '.next'
     await unlink(nextPath).catch(() => {})
+    await ensurePrivateDir(dirname(this.path))
     await writeFile(nextPath, JSON.stringify(data), { mode: 0o600 })
+    await chmodPrivateFile(nextPath)
     const fh = await open(nextPath, 'r')
     await fh.datasync()
     await fh.close()

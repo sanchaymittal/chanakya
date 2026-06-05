@@ -1,5 +1,6 @@
-import { readFileSync, writeFileSync, mkdirSync, appendFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { appendPrivateFileSync, writePrivateFileSync } from '@sanchaymittal/cnk-runtime'
 import { stateDir } from '../render/paths.js'
 
 export const HISTORY_CAP = 500
@@ -19,12 +20,11 @@ export function readHistory(): string[] {
 
 export function appendHistory(line: string): void {
   if (line.trim().length === 0) return
-  mkdirSync(stateDir(), { recursive: true, mode: 0o700 })
-  appendFileSync(historyPath(), line + '\n')
+  appendPrivateFileSync(historyPath(), line + '\n')
   // Cap on append: cheap when history is short; rewrite if cap exceeded.
   const lines = readHistory()
   if (lines.length > HISTORY_CAP) {
     const trimmed = lines.slice(lines.length - HISTORY_CAP)
-    writeFileSync(historyPath(), trimmed.join('\n') + '\n')
+    writePrivateFileSync(historyPath(), trimmed.join('\n') + '\n')
   }
 }

@@ -168,5 +168,5 @@ Verification:
 
 ```bash
 npm test
-npm run smoke:autonomous --workspace @sanchaymittal/cnk-daemon
+npm run smoke:autonomous --workspace @sanchaymittal/cnk
 ```

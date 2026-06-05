@@ -1,9 +1,9 @@
 import { createRequire } from 'node:module'
-import { mkdir } from 'node:fs/promises'
 import { SUPPORTED_ADAPTERS } from '@sanchaymittal/cnk-adapters'
 import { bootStores, closeStores, startGcTick, stopGcTick } from '@sanchaymittal/cnk-event'
 import {
   acquireSingletonLock,
+  ensurePrivateDir,
   homeCnk,
   readSingletonLockOwner,
   releaseSingletonLock,
@@ -80,7 +80,7 @@ export async function startDaemon(opts: StartDaemonOptions = {}): Promise<Daemon
   // declaring ready. If bootStores throws, the process dies and isAlive(pid)
   // returns false → client's heal-stale path cleans up cnkd.json + sock.
   if (opts.socketPath || !opts.inProcess) {
-    await mkdir(homeCnk(), { recursive: true })
+    await ensurePrivateDir(homeCnk())
     await acquireDaemonLifetimeLock(singletonLockDir())
     ownsSingletonLock = true
     socketPath = opts.socketPath ?? defaultSockPath()

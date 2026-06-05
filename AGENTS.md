@@ -1,11 +1,11 @@
-# AGENTS.md — chanakya agentic OS
+# AGENTS.md — cnk coding-agent contract
 
 This file is the single contract for AI coding agents working in this
 repository. It supersedes the deleted `CLAUDE.md` and `GEMINI.md`.
 
 ## Repo shape
 
-`chanakya` is an agentic OS for coding agents. The current product is `cnk`:
+`chanakya` is the repo/origin-story name. The public product is `cnk`:
 a provider-agnostic aggregator for coding-agent adapters with model selection
 per provider. Any parent harness can spawn another coding agent as an
 ephemeral subagent using that provider's native auth and subscription. The
@@ -25,8 +25,10 @@ repo is an npm workspace:
   **The cnk daemon also runs under Bun ≥1.3.** `cnk-notify` stays on Node ≥20.
 - `packages/notify/` — `cnk-notify` CLI shim for `kind=exec` subscriber transport
 
-All packages are `private: true` with `version: 0.0.0`. Nothing is
-published to npm. Versions are placeholders until a future release decision.
+The root workspace remains `private: true`; publishable workspace packages are
+scoped under `@sanchaymittal/cnk*` with real release versions. The public CLI
+package is `@sanchaymittal/cnk` and exposes `cnk` plus compatibility alias
+`cnkcli`.
 
 ## Where to add code
 
@@ -251,9 +253,9 @@ See `packages/daemon/README.md` for the full CLI/MCP surface.
   them at the trust boundary (see `packages/daemon/src/mcp-tools/dispatch.ts`
   for the pattern).
 - Don't claim work complete on the strength of a build pass alone — verify
-  against the documented baseline (cnk: 613 pass + 11 skip [6 skipped test
-  files = live + tier3 without build]; notify: 4 pass; cnk-statusline: 45
-  pass; cnkcli: 179 pass [178 unit + 1 integration via real daemon]).
+  against the documented baseline (`npm test`: adapters 270 pass + 10 skip;
+  client 2 pass; cnk 439 pass + 1 skip; event 158 pass; notify 4 pass;
+  runtime 71 pass; storage 62 pass).
 - Don't use `CNK_NODE_PATH` — that workaround is retired. The daemon spawns
   under Bun directly; `process.execPath` inside a Bun process correctly
   resolves to the Bun binary.

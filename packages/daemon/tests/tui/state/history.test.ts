@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { readHistory, appendHistory, HISTORY_CAP } from '../../../src/tui/state/history.js'
@@ -24,6 +24,11 @@ describe('prompt history', () => {
     appendHistory('second')
     appendHistory('third')
     expect(readHistory()).toEqual(['first', 'second', 'third'])
+  })
+
+  it('writes prompt history with private file mode', () => {
+    appendHistory('private prompt')
+    expect(statSync(path.join(dir, 'cnkcli-history')).mode & 0o777).toBe(0o600)
   })
 
   it(`caps at ${500}`, () => {

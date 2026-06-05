@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -76,6 +76,12 @@ describe('subagent-store: cache + counter survive LRU evict and restart', () => 
 })
 
 describe('subagent-store audit fixes', () => {
+  it('creates subagent stream dir and JSONL with private modes', () => {
+    appendEvent(VALID_SUBAGENT_ID, { type: 'message', text: 'private' })
+    expect(statSync(join(tmpHome, 'subagents')).mode & 0o777).toBe(0o700)
+    expect(statSync(join(tmpHome, 'subagents', `${VALID_SUBAGENT_ID}.jsonl`)).mode & 0o777).toBe(0o600)
+  })
+
   for (const invalidSubagentId of INVALID_SUBAGENT_IDS) {
     it(`rejects invalid subagentId ${JSON.stringify(invalidSubagentId)} across public store entrypoints`, () => {
       expect(() =>

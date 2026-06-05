@@ -9,9 +9,7 @@
  */
 
 import {
-  appendFileSync,
   existsSync,
-  mkdirSync,
   openSync,
   readSync,
   fstatSync,
@@ -21,6 +19,7 @@ import {
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentEvent, BurnRouteType, ParentContext, SkillManifestEntry } from '@sanchaymittal/cnk-adapters'
+import { appendPrivateFileSync, ensurePrivateDirSync } from '@sanchaymittal/cnk-runtime'
 
 export type StoredPayload =
   | AgentEvent
@@ -252,7 +251,7 @@ export function appendEvent(
   event: StoredPayload,
 ): StoredEvent {
   assertValidSubagentId(subagentId)
-  mkdirSync(subagentDir(), { recursive: true })
+  ensurePrivateDirSync(subagentDir())
   // fix-list:69/153 — _eventCounters resets on process restart (and on LRU
   // eviction per fix-list:119). Seed from the highest id on disk before
   // computing the next id so we never collide with an existing JSONL line.
@@ -266,7 +265,7 @@ export function appendEvent(
     ts: new Date().toISOString(),
     event,
   }
-  appendFileSync(path, JSON.stringify(stored) + '\n', 'utf8')
+  appendPrivateFileSync(path, JSON.stringify(stored) + '\n')
   _eventCounters.set(subagentId, id)
   cacheEvent(subagentId, stored)
   // C1 — keep _cachedDiskSize in sync after our own append so readEventsAfter

@@ -1,17 +1,25 @@
 {
-  "name": "@sanchaymittal/cnk-daemon",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Cross-provider subagent relay — daemon + CLI + MCP shim + TUI",
+  "name": "@sanchaymittal/cnk",
+  "version": "0.1.0",
+  "description": "Cross-provider subagent relay CLI, daemon, MCP shim, and TUI",
+  "license": "ISC",
+  "repository": "github:sanchaymittal/chanakya",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20",
+    "bun": ">=1.3.0"
+  },
   "type": "module",
   "main": "./dist/cli.js",
   "types": "./dist/cli.d.ts",
   "bin": {
-    "cnk": "./dist/cli.js",
-    "cnkcli": "./dist/cli.js"
+    "cnk": "./dist/bin.js",
+    "cnkcli": "./dist/bin.js"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
     "test": "bun --bun run vitest run",
     "smoke:autonomous": "node scripts/autonomous-smoke.mjs",
     "test:watch": "bun --bun run vitest"
@@ -23,11 +31,11 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
     "@opencode-ai/sdk": "^1.14.31",
-    "@sanchaymittal/cnk-adapters": "*",
-    "@sanchaymittal/cnk-client": "*",
-    "@sanchaymittal/cnk-event": "*",
-    "@sanchaymittal/cnk-runtime": "*",
-    "@sanchaymittal/cnk-storage": "*",
+    "@sanchaymittal/cnk-adapters": "0.1.0",
+    "@sanchaymittal/cnk-client": "0.1.0",
+    "@sanchaymittal/cnk-event": "0.1.0",
+    "@sanchaymittal/cnk-runtime": "0.1.0",
+    "@sanchaymittal/cnk-storage": "0.1.0",
     "@sanchaymittal/antigravity-cli": "^0.1.1",
     "@opentui/core": "^0.2.6",
     "@opentui/react": "^0.2.6",

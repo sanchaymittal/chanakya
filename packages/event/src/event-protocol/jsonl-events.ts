@@ -1,6 +1,5 @@
-import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { eventsDir } from '@sanchaymittal/cnk-runtime'
+import { appendPrivateFileSync, ensurePrivateDirSync, eventsDir } from '@sanchaymittal/cnk-runtime'
 import type { CEEnvelope } from './types.js'
 
 const SUBAGENT_ID_RE =
@@ -14,7 +13,7 @@ export function eventsPath(subagentId: string): string {
 }
 
 export function appendCEEvent(env: CEEnvelope): void {
-  mkdirSync(eventsDir(), { recursive: true })
+  ensurePrivateDirSync(eventsDir())
   const line = JSON.stringify(env) + '\n'
-  appendFileSync(eventsPath(env.subject), line, 'utf8')
+  appendPrivateFileSync(eventsPath(env.subject), line)
 }

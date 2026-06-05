@@ -1,19 +1,26 @@
 {
   "name": "@sanchaymittal/cnk-event",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Canonical event protocol and delivery helpers for chanakya",
+  "version": "0.1.0",
+  "description": "Canonical event protocol and delivery helpers for cnk",
+  "license": "ISC",
+  "repository": "github:sanchaymittal/chanakya",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "tsc",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
     "test": "bun --bun run vitest run",
     "test:watch": "bun --bun run vitest"
   },
   "dependencies": {
-    "@sanchaymittal/cnk-adapters": "*",
-    "@sanchaymittal/cnk-storage": "*",
+    "@sanchaymittal/cnk-adapters": "0.1.0",
+    "@sanchaymittal/cnk-storage": "0.1.0",
     "ulid": "^2.4.0"
   },
   "devDependencies": {

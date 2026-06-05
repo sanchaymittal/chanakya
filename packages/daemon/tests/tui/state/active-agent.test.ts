@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, readFileSync, writeFileSync as writeFileSyncRaw } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, writeFileSync as writeFileSyncRaw, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { readActiveAgent, writeActiveAgent } from '../../../src/tui/state/active-agent.js'
@@ -24,6 +24,11 @@ describe('active-agent state file', () => {
     expect(readActiveAgent()).toBe('codex')
     const raw = readFileSync(path.join(dir, 'cnkcli-state.json'), 'utf8')
     expect(JSON.parse(raw)).toEqual({ activeAgent: 'codex' })
+  })
+
+  it('writes active-agent state with private file mode', () => {
+    writeActiveAgent('codex')
+    expect(statSync(path.join(dir, 'cnkcli-state.json')).mode & 0o777).toBe(0o600)
   })
 
   it('rejects unknown adapter on write', () => {

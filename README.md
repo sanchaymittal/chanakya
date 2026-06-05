@@ -2,18 +2,18 @@
 
 Run any coding agent as a subagent from any other coding agent.
 
-CNK lets Claude Code, Codex, Gemini CLI, OpenCode, Aider, Cursor Agent, and
+cnk lets Claude Code, Codex, Gemini CLI, OpenCode, Aider, Cursor Agent, and
 other coding-agent CLIs call each other through one daemon, one CLI, one MCP
 server, and one event stream. Use the harness you like; spend the model
 subscription that fits the task.
 
-## Why CNK
+## Why cnk
 
 Coding-agent tools are usually locked to one model family and one runtime. That
 is awkward when a task would be cheaper, faster, or higher quality in another
 agent.
 
-CNK turns those agents into ephemeral subagents:
+cnk turns those agents into ephemeral subagents:
 
 - dispatch one bounded task to another provider;
 - use that provider's native auth, memory, and subscription;
@@ -24,21 +24,23 @@ CNK turns those agents into ephemeral subagents:
 Use it for cross-provider reviews, parallel investigations, implementation
 slices, test generation, model comparisons, and agent-harness integrations.
 
+The repository is named Chanakya after the strategist. The public tool is
+`cnk`: a short command for delegating bounded work to the right dedicated
+agent instead of forcing every task through one subscription or model family.
+
 ## Quickstart
 
-Local preview install:
+Install:
 
 ```bash
-git clone https://github.com/sanchaymittal/chanakya
-cd chanakya
-npm install
-npm run build
-cd packages/daemon && npm link
+npm install -g @sanchaymittal/cnk
+cnk --help
 ```
 
 Runtime requirements:
 
-- Bun >= 1.3 for the daemon and OpenTUI interface.
+- Bun >= 1.3 for the daemon and OpenTUI interface. The npm binary checks this
+  and prints a setup error if Bun is missing.
 - Node >= 20 for the CLI wrapper and MCP shim.
 - Provider CLIs/auth for whichever adapters you dispatch.
 
@@ -100,18 +102,43 @@ cnk run --agent codex --model gpt-5.5 --format summary '...'
 
 ## Architecture
 
-CNK is daemon-first.
+cnk is daemon-first.
 
 - The daemon owns process lifecycle, adapter event streams, CloudEvents
   terminal logs, append-only JSONL control-plane stores, and notification
   delivery.
 - The CLI, MCP shim, and TUI are thin clients over the same UDS-RPC daemon.
 - Adapter auth stays provider-native: `~/.claude/`, `~/.codex/`,
-  `~/.gemini/`, and equivalent provider homes. CNK does not hold API keys.
+  `~/.gemini/`, and equivalent provider homes. cnk does not hold API keys.
 - Persistent state is JSONL under `~/.cnk/`; no SQLite control plane.
 
 For full daemon, MCP, adapter, and storage details, read
 [`packages/daemon/README.md`](./packages/daemon/README.md).
+
+## Security And Privacy
+
+cnk persists local run data under `~/.cnk/`, including prompts, working
+directories, adapter event streams, transcripts, terminal envelopes, usage
+metadata, and notification subscription state. Top-level state files are
+created with mode `0o600`; state directories are created with mode `0o700`.
+
+Provider CLIs may keep their own auth, memory, telemetry, and transcripts in
+their provider-specific home directories. Review each provider's settings if a
+run contains private code or prompts.
+
+Some adapters use unattended tool-approval modes so subagents can complete a
+bounded task without interactive prompts. Run cnk from a working directory you
+trust, review transcripts before committing changes, and pass stricter
+provider options where the underlying adapter supports them.
+
+Delete local cnk state with:
+
+```bash
+rm -rf ~/.cnk
+```
+
+Security reporting details are in [`SECURITY.md`](./SECURITY.md). Privacy
+details are in [`PRIVACY.md`](./PRIVACY.md).
 
 ## Demo Plan
 
@@ -155,8 +182,8 @@ See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for contribution flow,
 
 ## Status
 
-This repo is private until launch prep is complete. Public launch blockers are
-tracked in [`docs/launch.md`](./docs/launch.md): package install, demo assets,
-GitHub topics/description, release tag, and seeded issues.
+cnk is pre-release software. The public launch checklist is tracked in
+[`docs/launch.md`](./docs/launch.md): demo assets, GitHub metadata, release
+tag, and seeded issues.
 
 ISC License.

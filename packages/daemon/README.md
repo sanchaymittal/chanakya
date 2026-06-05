@@ -77,9 +77,9 @@ from prior runs.
 - **Bun ≥ 1.3** — the daemon runs under Bun. `@opentui/core` native FFI and
   Bun-native `fdatasync` / atomic `mkdir` are used throughout. No
   `better-sqlite3` or `proper-lockfile` dependencies.
-- **Node ≥ 20** — only used for the `cnk` CLI entry-point wrapper and MCP
-  shim invoked via `node dist/cli.js serve`. The daemon process itself is
-  spawned under Bun.
+- **Node ≥ 20** — used for the published `cnk` CLI wrapper. The wrapper checks
+  that Bun is available, then launches the Bun CLI entrypoint. The daemon
+  process itself is spawned under Bun.
 
 When a client auto-starts the daemon, cnk preserves the caller's `PATH` and
 adds common user CLI locations (`~/.bun/bin`, `~/.local/bin`,
@@ -91,7 +91,16 @@ daemon `PATH` before launching adapter subprocesses.
 ## Install
 
 ```bash
-cd packages/daemon && bun install && bun run build && bun --bun run vitest run && npm link
+npm install -g @sanchaymittal/cnk
+cnk --help
+```
+
+Source checkout:
+
+```bash
+npm install
+npm run build
+npm link --workspace @sanchaymittal/cnk
 ```
 
 ## Quickstart — CLI (recommended)
@@ -214,7 +223,7 @@ What it does:
 - verifies the subagent actually wrote the requested file
 - records which adapter won each complexity tier and which adapters failed
 - records terminal burn data (`wallMs`, token totals, estimated cost when the
-  adapter emits it) so CNK-vs-direct comparisons use time, cost, and result
+  adapter emits it) so cnk-vs-direct comparisons use time, cost, and result
   success instead of vibes
 
 Default routing policy in the script:
@@ -228,9 +237,9 @@ Default routing policy in the script:
 The script prints JSON so an orchestrator can consume it directly. A non-zero
 exit means at least one requested complexity tier had no working adapter route.
 
-### CNK vs direct provider CLI
+### cnk vs direct provider CLI
 
-CNK adds value when you need lifecycle supervision, push terminal delivery,
+cnk adds value when you need lifecycle supervision, push terminal delivery,
 cross-provider routing, uniform transcripts, and comparable telemetry across
 adapters. A direct provider CLI can be better for a one-off interactive session
 where that provider already has the exact UX you want and no parent harness
@@ -238,7 +247,7 @@ needs to track the run.
 
 For Gemini specifically, the adapter intentionally wraps the public
 `gemini --output-format stream-json` headless surface. That means direct CLI
-and CNK use the same provider-side agent behavior; CNK's advantage is the
+and cnk use the same provider-side agent behavior; cnk's advantage is the
 normalized daemon contract, transcript storage under `~/.cnk/subagents/`, and
 session-level usage harvesting. It does not remove Gemini CLI's own startup
 prompt/autoload overhead.
@@ -254,8 +263,8 @@ absent).
 {
   "mcpServers": {
     "cnk": {
-      "command": "node",
-      "args": ["/absolute/path/to/cnk/dist/cli.js", "serve"],
+      "command": "cnk",
+      "args": ["serve"],
       "env": {}
     }
   }
@@ -271,7 +280,7 @@ same push-notify pattern without a separate subscribe call.
 
 ## Adapters
 
-CNK supports `aider`, `amp`, `antigravity`, `auggie`, `claude-code`, `codex`,
+cnk supports `aider`, `amp`, `antigravity`, `auggie`, `claude-code`, `codex`,
 `cursor`, `gemini`, `goose`, `opencode`, `openhands`, `qwen`, and a `mock`
 adapter for tests. Add a new agent by dropping a file into
 `packages/adapters/src/adapters/` and registering it in
@@ -285,21 +294,21 @@ if the checked-in docs table drifts.
 
 Auth: each adapter reads its provider's home dir.
 
-- `aider` → user-configured Aider model/API settings; CNK passes
+- `aider` → user-configured Aider model/API settings; cnk passes
   `--no-auto-commits --no-dirty-commits`
-- `amp` → Amp login or `AMP_API_KEY`; CNK uses execute mode
-- `auggie` → Augment/Auggie login or `AUGMENT_SESSION_AUTH`; CNK uses quiet
+- `amp` → Amp login or `AMP_API_KEY`; cnk uses execute mode
+- `auggie` → Augment/Auggie login or `AUGMENT_SESSION_AUTH`; cnk uses quiet
   print mode
 - `claude-code` → OAuth subscription via `~/.claude/`
 - `codex` → ChatGPT-tier subscription via `~/.codex/config.toml` OR
   `OPENAI_API_KEY` env
-- `cursor` → Cursor Agent login or `CURSOR_API_KEY`; CNK uses print mode with
+- `cursor` → Cursor Agent login or `CURSOR_API_KEY`; cnk uses print mode with
   `--output-format stream-json`
 - `gemini` → free-OAuth via `~/.gemini/oauth_creds.json` OR `GEMINI_API_KEY`
-- `goose` → Goose provider/model settings; CNK uses `goose run --no-session`
-- `qwen` → Qwen Code `qwen auth` / API-key configuration; CNK uses headless
+- `goose` → Goose provider/model settings; cnk uses `goose run --no-session`
+- `qwen` → Qwen Code `qwen auth` / API-key configuration; cnk uses headless
   `stream-json` with partial messages enabled
-- `openhands` → OpenHands settings or `LLM_*` environment; CNK uses headless
+- `openhands` → OpenHands settings or `LLM_*` environment; cnk uses headless
   mode
 - `opencode` / `antigravity` → respective provider home dirs
 

@@ -1,6 +1,7 @@
 export * from './runtime/daemon.js'
 export * from './runtime/entrypoints.js'
 export * from './runtime/process.js'
+export * from './runtime/private-state.js'
 export * from './runtime/state-paths.js'
 export * from './daemon/cnkd-json.js'
 export * from './daemon/graceful-shutdown.js'

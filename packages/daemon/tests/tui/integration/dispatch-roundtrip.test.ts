@@ -8,7 +8,7 @@ import { DaemonClient } from '../../../src/tui/daemon/client.js'
 import { loadSubagents } from '../../../src/tui/hooks/useSubagents.js'
 
 const _require = createRequire(import.meta.url)
-const cnkVer = (_require('@sanchaymittal/cnk-daemon/package.json') as { version: string }).version
+const cnkVer = (_require('@sanchaymittal/cnk/package.json') as { version: string }).version
 
 describe('dispatch round-trip', () => {
   let dir: string
@@ -33,7 +33,7 @@ describe('dispatch round-trip', () => {
   })
 
   it('dispatched mock subagent appears in loadSubagents within 1s', async () => {
-    process.env.CNK_CLI_PATH = _require.resolve('@sanchaymittal/cnk-daemon/dist/cli.js')
+    process.env.CNK_CLI_PATH = _require.resolve('@sanchaymittal/cnk/dist/cli.js')
     await ensureDaemonRunning({ expectedVersion: cnkVer })
     const uds = new UdsClient(sockPath())
     const client = new DaemonClient(uds)

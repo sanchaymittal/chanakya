@@ -1,5 +1,6 @@
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { writePrivateFileSync } from '@sanchaymittal/cnk-runtime'
 import { stateDir } from '../render/paths.js'
 import {
   defaultModelForAdapter,
@@ -28,8 +29,7 @@ function readState(): State {
 }
 
 function writeState(state: State): void {
-  mkdirSync(stateDir(), { recursive: true, mode: 0o700 })
-  writeFileSync(statePath(), JSON.stringify(state) + '\n')
+  writePrivateFileSync(statePath(), JSON.stringify(state) + '\n')
 }
 
 export function readActiveAgent(): AdapterName | null {

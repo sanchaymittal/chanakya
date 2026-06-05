@@ -1,4 +1,3 @@
-import { mkdir } from 'node:fs/promises'
 import fs from 'node:fs'
 import net from 'node:net'
 import { createRequire } from 'node:module'
@@ -11,6 +10,7 @@ import {
   writeSingletonLockOwner,
 } from '../daemon/singleton-lock.js'
 import { resolveCnkCliEntrypoint } from './entrypoints.js'
+import { ensurePrivateDir } from './private-state.js'
 import { buildDaemonSpawnEnv, spawnBunDetached } from './process.js'
 
 const _require = createRequire(import.meta.url)
@@ -95,7 +95,7 @@ export async function ensureDaemonRunning(opts: EnsureOptions = {}): Promise<voi
   inflight = (async () => {
     try {
       // Ensure ~/.cnk/ exists before any lock/cnkd.json writes.
-      await mkdir(homeCnk(), { recursive: true })
+      await ensurePrivateDir(homeCnk())
       // §10.2 first-boot housekeeping: removes legacy proper-lockfile file +
       // stale SQLite DB files left by pre-JSONL versions.
       await firstBootHousekeeping(homeCnk())
