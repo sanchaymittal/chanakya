@@ -8,8 +8,7 @@
  */
 import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { getAborter } from '@sanchaymittal/cnk-storage'
-import { bootStores, closeStores } from '@sanchaymittal/cnk-event'
-import { PidStore } from '@sanchaymittal/cnk-storage'
+import { bootStores, closeStores, getPidStore } from '@sanchaymittal/cnk-event'
 import { dispatch, type DispatchInput } from './dispatch.js'
 
 async function waitForStartGate(path: string | undefined, timeoutMs = 30_000): Promise<boolean> {
@@ -86,15 +85,12 @@ export async function runWorkerEntrypointCli(argv: string[]): Promise<number> {
   try {
     await result._pumpPromise
   } finally {
-    await closeStores()
     process.off('SIGTERM', onSigterm)
     process.off('SIGINT', onSigterm)
     if (input._subagentId) {
-      const pidStore = new PidStore()
-      await pidStore.boot()
-      await pidStore.remove(input._subagentId)
-      await pidStore.close()
+      await getPidStore().remove(input._subagentId).catch(() => {})
     }
+    await closeStores()
   }
   return 0
 }

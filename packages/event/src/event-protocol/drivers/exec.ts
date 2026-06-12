@@ -38,15 +38,21 @@ export async function execDriver(
     child.stdin.on('error', () => { /* swallow EPIPE; child exit code is the source of truth */ })
     let stderr = ''
     let killed = false
+    let sigkillTimer: NodeJS.Timeout | undefined
     const sigtermTimer = setTimeout(() => {
       killed = true
       child.kill('SIGTERM')
-      setTimeout(() => { try { child.kill('SIGKILL') } catch { /* ignore */ } }, EXEC_KILL_GRACE_MS)
+      sigkillTimer = setTimeout(() => { try { child.kill('SIGKILL') } catch { /* ignore */ } }, EXEC_KILL_GRACE_MS)
     }, EXEC_TIMEOUT_MS)
     child.stderr.on('data', chunk => { stderr += String(chunk) })
-    child.on('error', err => { clearTimeout(sigtermTimer); reject(err) })
+    child.on('error', err => {
+      clearTimeout(sigtermTimer)
+      if (sigkillTimer) clearTimeout(sigkillTimer)
+      reject(err)
+    })
     child.on('exit', (code, signal) => {
       clearTimeout(sigtermTimer)
+      if (sigkillTimer) clearTimeout(sigkillTimer)
       if (killed) return reject(new Error(`exec timeout after ${EXEC_TIMEOUT_MS}ms (signal=${signal ?? 'none'})`))
       if (code === 0) return resolve()
       reject(new ExecError(code ?? -1, stderr))

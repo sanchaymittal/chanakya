@@ -1,4 +1,5 @@
 import { v4 as uuidv4 } from 'uuid'
+import { fileURLToPath } from 'node:url'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -479,7 +480,7 @@ export async function dispatchOutOfProcess(
   writePrivateFileSync(payloadPath, JSON.stringify(childPayload))
   const cliPath = opts.cliPath
     ?? process.env.CNK_CLI_PATH
-    ?? new URL('../cli.js', import.meta.url).pathname
+    ?? fileURLToPath(new URL('../cli.js', import.meta.url))
   let child: ReturnType<typeof spawnSubagent> | null = null
   try {
     child = spawnSubagent('bun', [cliPath, 'run-subagent', '--json-file', payloadPath], {

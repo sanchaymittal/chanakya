@@ -130,10 +130,10 @@ function readAllEvents(path: string, subagentId?: string): StoredEvent[] {
     const { size } = fstatSync(fd)
     const readSize = Math.min(size, READ_TAIL_BYTES)
     const offset = size - readSize
-    const buf = Buffer.allocUnsafe(readSize)
-    readSync(fd, buf, 0, readSize, offset)
+    const buf = Buffer.alloc(readSize)
+    const bytesRead = readSync(fd, buf, 0, readSize, offset)
     // If we truncated, skip the first (possibly partial) line
-    let text = buf.toString('utf8')
+    let text = buf.toString('utf8', 0, bytesRead)
     if (offset > 0) {
       const nl = text.indexOf('\n')
       text = nl === -1 ? '' : text.slice(nl + 1)
@@ -172,9 +172,9 @@ function readLastIdFromDisk(path: string): number {
     const { size } = fstatSync(fd)
     const readSize = Math.min(size, READ_TAIL_BYTES)
     const offset = size - readSize
-    const buf = Buffer.allocUnsafe(readSize)
-    readSync(fd, buf, 0, readSize, offset)
-    let text = buf.toString('utf8')
+    const buf = Buffer.alloc(readSize)
+    const bytesRead = readSync(fd, buf, 0, readSize, offset)
+    let text = buf.toString('utf8', 0, bytesRead)
     if (offset > 0) {
       const nl = text.indexOf('\n')
       text = nl === -1 ? '' : text.slice(nl + 1)

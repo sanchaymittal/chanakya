@@ -1,4 +1,5 @@
 import type { Readable } from 'node:stream'
+import { StringDecoder } from 'node:string_decoder'
 
 /** Yielded by ndjsonReader when a line cannot be JSON.parsed. Callers must
  * branch on `instanceof NdjsonParseError` to handle (e.g. emit JSON-RPC -32700). */
@@ -15,9 +16,10 @@ export class NdjsonParseError extends Error {
 const MAX_LINE_BYTES = 4 * 1024 * 1024
 
 export async function* ndjsonReader(src: Readable): AsyncGenerator<unknown> {
+  const decoder = new StringDecoder('utf8')
   let buf = ''
   for await (const chunk of src) {
-    buf += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+    buf += typeof chunk === 'string' ? chunk : decoder.write(chunk)
     // Guard: if buf exceeds limit with no newline, the sender is misbehaving.
     if (buf.length > MAX_LINE_BYTES && buf.indexOf('\n') === -1) {
       yield new NdjsonParseError(buf.slice(0, 128) + '...', new Error('line too long'))

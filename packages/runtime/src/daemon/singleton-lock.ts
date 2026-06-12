@@ -21,7 +21,35 @@ export async function acquireSingletonLock(lockDir: string, retried = false): Pr
     if (existingPid && isAlive(existingPid)) return { acquired: false, ownerPid: existingPid }
     // stale — heal then retry once
     if (retried) return { acquired: false, ownerPid: existingPid || -1 }
-    await rm(lockDir, { recursive: true, force: true })
+
+    const healLockDir = lockDir + '.heal'
+    let gotHealLock = false
+    try {
+      await mkdir(healLockDir, { recursive: false, mode: 0o700 })
+      await writeFile(join(healLockDir, 'pid'), String(process.pid), { mode: 0o600 })
+      gotHealLock = true
+    } catch (healErr) {
+      if ((healErr as NodeJS.ErrnoException)?.code === 'EEXIST') {
+        const healPidStr = await readFile(join(healLockDir, 'pid'), 'utf8').catch(() => '')
+        const healPid = parseInt(healPidStr.trim(), 10)
+        if (!healPid || !isAlive(healPid)) {
+          await rm(healLockDir, { recursive: true, force: true }).catch(() => {})
+        }
+      }
+    }
+
+    if (gotHealLock) {
+      try {
+        const currentPidStr = await readFile(join(lockDir, 'pid'), 'utf8').catch(() => '')
+        const currentPid = parseInt(currentPidStr.trim(), 10)
+        if (currentPid === existingPid || !currentPid || !isAlive(currentPid)) {
+          await rm(lockDir, { recursive: true, force: true })
+        }
+      } finally {
+        await rm(healLockDir, { recursive: true, force: true }).catch(() => {})
+      }
+    }
+
     return acquireSingletonLock(lockDir, true)
   }
 }

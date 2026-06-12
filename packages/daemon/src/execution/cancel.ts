@@ -29,7 +29,7 @@ function tryCancelOutOfProcess(subagentId: string): boolean {
     if (!isAlive(rec.pid)) return false
     try { process.kill(rec.pid, 'SIGTERM') } catch { /* race: pid died between liveness check + kill */ }
     // Remove stale row regardless of kill success to prevent PID reuse attacks (T2-4).
-    void pidStore.remove(subagentId)
+    void pidStore.remove(subagentId).catch(() => {})
     return true
   } catch {
     return false

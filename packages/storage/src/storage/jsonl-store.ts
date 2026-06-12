@@ -113,7 +113,9 @@ export class AppendLog {
     if (oldFh) await oldFh.close()
     const oldPath = this.path + '.compacting'
     await unlink(oldPath).catch(() => {})
-    await rename(this.path, oldPath).catch(() => {}) // may ENOENT if log is empty — that's fine
+    await rename(this.path, oldPath).catch((err) => {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err
+    })
     // Reset counters so the fresh log starts clean.
     this.resetCounters()
     // NOW wake waiters — `this.path` is empty, ensureOpen() will create fresh.
