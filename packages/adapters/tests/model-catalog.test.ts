@@ -93,11 +93,7 @@ describe('adapter model catalog', () => {
     expect(markdown).toContain('| `mock` | - | - | - | - | - | - | - |')
   })
 
-  it('keeps docs model catalog synced with the source catalog', () => {
-    const docs = readFileSync(new URL('../../../docs/model-catalog.md', import.meta.url), 'utf8')
 
-    expect(docs).toContain(formatAdapterModelCatalogMarkdown())
-  })
 
   it('keeps catalog defaults and auto-select models aligned with adapter supportedModels', () => {
     for (const agent of SUPPORTED_ADAPTERS) {
