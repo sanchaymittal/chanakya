@@ -111,6 +111,7 @@ export async function emit(env: CEEnvelope): Promise<void> {
       sub.failure_count += 1
       await subStore.updateLastSeen(sub.sub_id)
       if (sub.failure_count >= FAILURE_QUARANTINE_THRESHOLD) {
+        console.warn(`[cnk] subscription ${sub.sub_id} quarantined after ${sub.failure_count} delivery failures`)
         await subStore.quarantine(sub.sub_id, sub.failure_count)
       }
     }
