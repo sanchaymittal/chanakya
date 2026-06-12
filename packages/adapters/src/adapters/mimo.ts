@@ -81,7 +81,10 @@ async function createMimoServer(options?: MimoServerOptions) {
   const opts = Object.assign(
     {
       hostname: '127.0.0.1',
-      port: 4096,
+      // Port 0 lets the OS pick a free ephemeral port on each boot, preventing
+      // bind failures when multiple mimo dispatches run concurrently. The actual
+      // bound URL is parsed from stdout (regex on "listening on <url>").
+      port: 0,
       timeout: 5000,
     },
     options ?? {},
@@ -192,6 +195,7 @@ export class MimoAgentAdapter implements AgentAdapter {
 
     let yieldedTerminal = false
     const seenCallIds = new Set<string>()
+    const emittedTextByPartId = new Map<string, string>()
     let lastAssistant: any | null = null
     const textByPartId = new Map<string, string>()
     const partOrderByMessageId = new Map<string, string[]>()
@@ -295,7 +299,7 @@ export class MimoAgentAdapter implements AgentAdapter {
           }
         }
 
-        const outEvents = translateEvent(cur.value, sid, seenCallIds)
+        const outEvents = translateEvent(cur.value, sid, seenCallIds, emittedTextByPartId)
         for (const out of outEvents) {
           if (out.type === 'done' && ac.signal.aborted) {
             yieldedTerminal = true

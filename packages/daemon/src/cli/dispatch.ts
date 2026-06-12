@@ -32,6 +32,7 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
         '  [--permission-mode default|plan|acceptEdits|bypassPermissions]\n' +
         '  [--sandbox-mode read-only|workspace-write|danger-full-access]\n' +
         '  [--skills-json <json-array>] [--parent-agent <name>] [--route-preference auto|relay|native]\n' +
+        '  [--max-retries <number>] [--worktree-base <commit-ish>]\n' +
         '  --notify-exec <cmd> [--notify-exec-args <json-array>] | --notify-file <path>  (required)\n' +
         '  [--parent-context-json <json>]\n' +
         '  [--input-json <full-payload-json>]\n',
@@ -73,6 +74,17 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
     if (args['sandbox-mode']) payload.sandboxMode = args['sandbox-mode']
     if (args['parent-agent']) payload.parentAgent = args['parent-agent']
     if (args['route-preference']) payload.routePreference = args['route-preference']
+    if (args['max-retries']) {
+      const maxRetries = parseInt(args['max-retries'], 10)
+      if (isNaN(maxRetries) || maxRetries < 0) {
+        process.stderr.write('--max-retries must be a non-negative integer\n')
+        return 1
+      }
+      payload.retryPolicy = { maxRetries }
+    }
+    if (args['worktree-base']) {
+      payload.worktreeBase = args['worktree-base']
+    }
     if (args['skills-json']) {
       try {
         payload.skillManifest = parseSkillManifestJson(args['skills-json'])

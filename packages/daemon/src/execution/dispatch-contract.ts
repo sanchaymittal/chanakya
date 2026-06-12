@@ -64,6 +64,22 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
       throw new Error(`effort must be one of: ${EFFORT_ORDER.join(', ')}`)
     }
   }
+  if (args['retryPolicy'] !== undefined) {
+    if (typeof args['retryPolicy'] !== 'object' || args['retryPolicy'] === null) {
+      throw new Error('retryPolicy must be an object')
+    }
+    const policy = args['retryPolicy'] as Record<string, unknown>
+    if (policy['maxRetries'] !== undefined) {
+      if (typeof policy['maxRetries'] !== 'number' || policy['maxRetries'] < 0 || !Number.isInteger(policy['maxRetries'])) {
+        throw new Error('retryPolicy.maxRetries must be a non-negative integer')
+      }
+    }
+  }
+  if (args['worktreeBase'] !== undefined) {
+    if (typeof args['worktreeBase'] !== 'string' || args['worktreeBase'].length === 0) {
+      throw new Error('worktreeBase must be a non-empty string')
+    }
+  }
   const skillManifestInput = args['skillManifest'] ?? args['skills']
   // Trust boundary — strip ALL underscore-prefixed fields. These are
   // internal flags (e.g. _subagentId, _skipSetup, _inProcess, _adapterOptions)

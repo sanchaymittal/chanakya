@@ -121,4 +121,11 @@ describe('adapter model catalog', () => {
       }
     }
   })
+
+  it('is in sync with docs/model-catalog.md', () => {
+    const markdown = formatAdapterModelCatalogMarkdown()
+    const filePath = new URL('../../../docs/model-catalog.md', import.meta.url)
+    const fileContent = readFileSync(filePath, 'utf8')
+    expect(fileContent).toBe(markdown)
+  })
 })

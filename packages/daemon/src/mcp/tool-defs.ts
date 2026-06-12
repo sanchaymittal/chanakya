@@ -69,6 +69,21 @@ export const TOOL_DEFS = [
           enum: ['read-only', 'workspace-write', 'danger-full-access'],
           description: 'Sandbox mode for the codex adapter. Default: workspace-write.',
         },
+        retryPolicy: {
+          type: 'object',
+          description: 'Optional retry policy for transient/rate-limit errors.',
+          properties: {
+            maxRetries: {
+              type: 'number',
+              description: 'Maximum number of retries before failing.',
+            },
+          },
+          required: ['maxRetries'],
+        },
+        worktreeBase: {
+          type: 'string',
+          description: 'Optional git commit/branch to create a temporary git worktree for the subagent run. The worktree is cleaned up automatically on termination.',
+        },
         notify: {
           type: 'array',
           minItems: 1,

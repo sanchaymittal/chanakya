@@ -17,6 +17,9 @@ export interface HeadlessCliAdapterConfig {
   name: string
   defaultModels: readonly string[]
   buildCommand(args: AgentAdapterStartArgs): HeadlessCliCommand
+  createInitialState?(args: AgentAdapterStartArgs): any
+  parseLine?(line: string, state: any): AgentEvent[] | null
+  onClose?(state: any, code: number | null, signal: NodeJS.Signals | null, stderrText: string): AgentEvent[] | null
 }
 
 interface HeadlessCliChild {
@@ -108,11 +111,25 @@ export class HeadlessCliAgentAdapter implements AgentAdapter {
     let terminalEmitted = false
     let cancelRequested = false
 
+    const state = this.config.createInitialState ? this.config.createInitialState(args) : undefined
+
     const flushStdoutLine = (line: string): void => {
       const text = line.endsWith('\r') ? line.slice(0, -1) : line
       if (text.length === 0) return
-      stdoutLines.push(text)
-      queue.push({ type: 'message', text })
+      if (this.config.parseLine) {
+        const events = this.config.parseLine(text, state)
+        if (events) {
+          for (const ev of events) {
+            queue.push(ev)
+            if (ev.type === 'done' || ev.type === 'error') {
+              terminalEmitted = true
+            }
+          }
+        }
+      } else {
+        stdoutLines.push(text)
+        queue.push({ type: 'message', text })
+      }
     }
 
     const feedStdout = (chunk: Buffer | string): void => {
@@ -191,10 +208,31 @@ export class HeadlessCliAgentAdapter implements AgentAdapter {
       })
     })
     child.on('close', (code, signal) => {
+      if (stdoutResidual.length > 0) {
+        flushStdoutLine(stdoutResidual)
+        stdoutResidual = ''
+      }
+      if (terminalEmitted) return
+
       if (cancelRequested || signal !== null) {
-        finish({ type: 'error', kind: 'unknown', message: 'cancelled', retryable: false })
+        terminalEmitted = true
+        queue.push({ type: 'error', kind: 'unknown', message: 'cancelled', retryable: false })
+        queue.end()
         return
       }
+
+      if (this.config.onClose) {
+        terminalEmitted = true
+        const events = this.config.onClose(state, code, signal, stderrText)
+        if (events) {
+          for (const ev of events) {
+            queue.push(ev)
+          }
+        }
+        queue.end()
+        return
+      }
+
       if (code === 0) {
         finish({ type: 'done', summary: stdoutLines.join('\n') })
         return

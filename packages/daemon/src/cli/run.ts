@@ -46,6 +46,7 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
       'usage: cnk run --agent <name> [--model <id>] [--effort <tier>] [--cwd <dir>] [--timeout <ms>]\n' +
       '       [--format json|summary|text|transcript] [--permission-mode <m>] [--sandbox-mode <m>]\n' +
       '       [--skills-json <json-array>] [--parent-agent <name>] [--route-preference auto|relay|native]\n' +
+      '       [--max-retries <number>] [--worktree-base <commit-ish>]\n' +
       '       [--parent-context-json <json>] <intent>\n' +
       '\n' +
       'Sync wrapper around dispatch — blocks until terminal, prints CE envelope on stdout.\n' +
@@ -97,6 +98,18 @@ export async function runRunCli(argv: string[], opts: RunCliOptions = {}): Promi
   if (flags['sandbox-mode']) payload.sandboxMode = flags['sandbox-mode']
   if (flags['parent-agent']) payload.parentAgent = flags['parent-agent']
   if (flags['route-preference']) payload.routePreference = flags['route-preference']
+  if (flags['max-retries']) {
+    const maxRetries = parseInt(flags['max-retries'], 10)
+    if (isNaN(maxRetries) || maxRetries < 0) {
+      cleanup()
+      writeErr('--max-retries must be a non-negative integer\n')
+      return 2
+    }
+    payload.retryPolicy = { maxRetries }
+  }
+  if (flags['worktree-base']) {
+    payload.worktreeBase = flags['worktree-base']
+  }
   if (flags['skills-json']) {
     try {
       payload.skillManifest = parseSkillManifestJson(flags['skills-json'])

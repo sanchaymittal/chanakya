@@ -132,6 +132,7 @@ export class OpencodeAgentAdapter implements AgentAdapter {
     // → completed); we emit `tool_call` once on first running/completed sighting,
     // and `tool_result` on completed.
     const seenCallIds = new Set<string>()
+    const emittedTextByPartId = new Map<string, string>()
 
     // D3/D5: Session-level state for usage + done.summary harvest.
     // lastAssistant: cached final assistant info from message.updated events.
@@ -279,7 +280,7 @@ export class OpencodeAgentAdapter implements AgentAdapter {
           }
         }
 
-        const outEvents = translateEvent(cur.value, sid, seenCallIds)
+        const outEvents = translateEvent(cur.value, sid, seenCallIds, emittedTextByPartId)
         for (const out of outEvents) {
           // fix-list opencode.ts:348: a session.idle (translated to `done`)
           // arriving after cancel must surface as `error: cancelled`, not a
@@ -643,6 +644,7 @@ export function translateEvent(
   evt: any,
   sessionId: string,
   seenCallIds: Set<string>,
+  emittedTextByPartId?: Map<string, string>,
 ): AgentEvent[] {
   // D1: Strict per-session filter (fix-list opencode.ts:291). Events without a
   // sessionID could otherwise leak across sessions or pollute the JSONL of
@@ -656,8 +658,36 @@ export function translateEvent(
     case 'message.part.updated': {
       const part = evt.properties?.part
       if (!part) return []
-      if (part.type === 'reasoning') return [{ type: 'thought', text: String(part.text ?? '') }]
-      if (part.type === 'text') return [{ type: 'message', text: String(part.text ?? '') }]
+      if (part.type === 'reasoning') {
+        const fullText = String(part.text ?? '')
+        if (emittedTextByPartId) {
+          const emitted = emittedTextByPartId.get(part.id) ?? ''
+          if (fullText.startsWith(emitted)) {
+            const delta = fullText.slice(emitted.length)
+            if (delta.length > 0) {
+              emittedTextByPartId.set(part.id, fullText)
+              return [{ type: 'thought', text: delta }]
+            }
+            return []
+          }
+        }
+        return [{ type: 'thought', text: fullText }]
+      }
+      if (part.type === 'text') {
+        const fullText = String(part.text ?? '')
+        if (emittedTextByPartId) {
+          const emitted = emittedTextByPartId.get(part.id) ?? ''
+          if (fullText.startsWith(emitted)) {
+            const delta = fullText.slice(emitted.length)
+            if (delta.length > 0) {
+              emittedTextByPartId.set(part.id, fullText)
+              return [{ type: 'message', text: delta }]
+            }
+            return []
+          }
+        }
+        return [{ type: 'message', text: fullText }]
+      }
       if (part.type === 'tool') {
         const callId = String(part.callID ?? part.id ?? '')
         const name = String(part.tool ?? '')
