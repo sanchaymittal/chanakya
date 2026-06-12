@@ -12,7 +12,7 @@ export class AppendLog {
   private fh: FileHandle | null = null
   private dirty = 0
   private maxDirty: number
-  private waiters: Array<() => void> = []
+  private waiters: Array<{ resolve: () => void; reject: (err: Error) => void }> = []
   /** Total bytes written since last reset — used by Compactor threshold check (no stat syscall). */
   private _bytesWritten = 0
   /** Total lines appended since last reset — used by Compactor line-count threshold. */
@@ -39,7 +39,7 @@ export class AppendLog {
 
   async appendNoSync(record: object): Promise<void> {
     while (this.dirty >= this.maxDirty) {
-      await new Promise<void>((r) => this.waiters.push(r))
+      await new Promise<void>((resolve, reject) => this.waiters.push({ resolve, reject }))
     }
     const fh = await this.ensureOpen()
     const line = JSON.stringify(record) + '\n'
@@ -71,12 +71,20 @@ export class AppendLog {
 
   async syncIfDirty(): Promise<void> {
     if (this.dirty === 0) return
-    const fh = await this.ensureOpen()
-    await fh.datasync()
-    this.dirty = 0
-    const ws = this.waiters
-    this.waiters = []
-    for (const w of ws) w()
+    try {
+      const fh = await this.ensureOpen()
+      await fh.datasync()
+      this.dirty = 0
+      const ws = this.waiters
+      this.waiters = []
+      for (const w of ws) w.resolve()
+    } catch (err) {
+      const ws = this.waiters
+      this.waiters = []
+      const errorObj = err instanceof Error ? err : new Error(String(err))
+      for (const w of ws) w.reject(errorObj)
+      throw err
+    }
   }
 
   /**
@@ -121,7 +129,7 @@ export class AppendLog {
     // NOW wake waiters — `this.path` is empty, ensureOpen() will create fresh.
     const ws = this.waiters
     this.waiters = []
-    for (const w of ws) w()
+    for (const w of ws) w.resolve()
     return oldPath
   }
 
