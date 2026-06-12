@@ -192,8 +192,8 @@ export class OpencodeAgentAdapter implements AgentAdapter {
       // L161: capture rejection so it surfaces at await site below, not silently.
       // The .catch() only suppresses the unhandled-rejection warning; original
       // promise still rejects and throws at await firstEvtPromise (L~195).
-      let _firstEvtError: unknown
-      firstEvtPromise.catch((err) => { _firstEvtError = err })
+      // Captured to suppress unhandled-rejection warning; actual error surfaces at the await site.
+      firstEvtPromise.catch(() => {})
 
       // Parse model string — expected format: "<provider>/<model>".
       const modelStr = args.model ?? DEFAULT_MODEL

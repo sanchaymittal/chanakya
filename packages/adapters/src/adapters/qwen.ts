@@ -123,7 +123,10 @@ function translateAssistantEvent(
   const text = extractMessageText(event.message)
   if (text === null || text.length === 0) return []
   state.lastAssistantText = text
-  if (state.sawPartial && text === state.partialText) return []
+  // Use startsWith for dedup: if Qwen reformats the final message with minor
+  // whitespace differences, exact equality would re-emit. startsWith covers
+  // the common case where the final message begins with the accumulated partials.
+  if (state.sawPartial && text.startsWith(state.partialText)) return []
   return [{ type: 'message', text }]
 }
 
@@ -191,7 +194,10 @@ function extractPartialText(event: Record<string, unknown>): string | null {
   if (!isRecord(event.event)) return null
   if (event.event.type !== 'content_block_delta') return null
   const delta = isRecord(event.event.delta) ? event.event.delta : {}
-  const text = delta.text ?? delta.partial_json
+  // Skip tool-input streaming deltas (type === 'input_json_delta' / partial_json)
+  // — emitting raw JSON fragments as message text produces garbled output.
+  if (delta.type === 'input_json_delta') return null
+  const text = delta.text
   return typeof text === 'string' ? text : null
 }
 

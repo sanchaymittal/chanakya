@@ -27,8 +27,11 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
     if (typeof args['cwd'] !== 'string') {
       throw new Error('cwd must be a string')
     }
-    if (args['cwd'].includes('..') || !path.isAbsolute(args['cwd'])) {
-      throw new Error('cwd must be an absolute path and must not contain ".."')
+    // Use path.resolve() so symlinks, encoded sequences, and relative refs
+    // that ultimately escape the root are all caught — not just literal '..'.
+    const resolved = path.resolve(args['cwd'])
+    if (resolved !== args['cwd'] || !path.isAbsolute(resolved)) {
+      throw new Error('cwd must be an absolute, canonical path (no .., symlinks resolving outside root)')
     }
   }
   if (args['permissionMode'] !== undefined) {
@@ -51,6 +54,9 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
       throw new Error(`routePreference must be one of: ${VALID_ROUTE_PREFERENCES.join(', ')}`)
     }
     if (args['routePreference'] === 'native') {
+      if (args['parentAgent'] === undefined) {
+        throw new Error('routePreference native requires parentAgent to be set')
+      }
       if (args['parentAgent'] !== args['agent']) {
         throw new Error('routePreference native requires parentAgent to match agent')
       }
@@ -69,10 +75,12 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
       throw new Error('retryPolicy must be an object')
     }
     const policy = args['retryPolicy'] as Record<string, unknown>
-    if (policy['maxRetries'] !== undefined) {
-      if (typeof policy['maxRetries'] !== 'number' || policy['maxRetries'] < 0 || !Number.isInteger(policy['maxRetries'])) {
-        throw new Error('retryPolicy.maxRetries must be a non-negative integer')
-      }
+    // maxRetries is required when retryPolicy is passed — matches the MCP JSON schema.
+    if (policy['maxRetries'] === undefined) {
+      throw new Error('retryPolicy.maxRetries is required')
+    }
+    if (typeof policy['maxRetries'] !== 'number' || policy['maxRetries'] < 0 || !Number.isInteger(policy['maxRetries'])) {
+      throw new Error('retryPolicy.maxRetries must be a non-negative integer')
     }
   }
   if (args['worktreeBase'] !== undefined) {

@@ -236,7 +236,7 @@ function classifyCursorError(message: string): Omit<Extract<AgentEvent, { type: 
   if (lower.includes('context') && (lower.includes('overflow') || lower.includes('window'))) {
     return { kind: 'context_overflow', message, retryable: false }
   }
-  if (lower.includes('model') && lower.includes('not')) {
+  if (lower.includes('model') && lower.includes('not found')) {
     return { kind: 'model_not_found', message, retryable: false }
   }
   return { kind: errorKindForMessage(lower), message, retryable: false }

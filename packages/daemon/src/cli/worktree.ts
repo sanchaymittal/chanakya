@@ -11,6 +11,8 @@ const execFileAsync = promisify(execFile)
 export interface WorktreeCliOptions {
   /** Override stdout writer; defaults to process.stdout.write. */
   writeOut?: (s: string) => void
+  /** Override stderr writer; defaults to process.stderr.write. Useful for test assertions. */
+  writeErr?: (s: string) => void
   /** Override execFile implementation; injectable for tests. */
   execFileFn?: typeof execFileAsync
 }
@@ -70,6 +72,7 @@ export async function runWorktreeCli(
   opts: WorktreeCliOptions = {},
 ): Promise<number> {
   const writeOut = opts.writeOut ?? ((s: string) => process.stdout.write(s))
+  const writeErr = opts.writeErr ?? ((s: string) => process.stderr.write(s))
   const execFn = opts.execFileFn ?? execFileAsync
 
   const [action, ...rest] = argv
@@ -79,9 +82,12 @@ export async function runWorktreeCli(
       case 'create': {
         const [wtPath, commitIsh] = rest
         if (!wtPath || !commitIsh) {
-          process.stderr.write(
-            'usage: cnk worktree create <path> <commit-ish>\n',
-          )
+          writeErr('usage: cnk worktree create <path> <commit-ish>\n')
+          return 1
+        }
+        // Guard against git flag injection (e.g. --detach, --lock).
+        if (commitIsh.startsWith('-')) {
+          writeErr(`cnk worktree create: invalid commit-ish "${commitIsh}" (must not start with '-')\n`)
           return 1
         }
         await createWorktree(wtPath, commitIsh, execFn)
@@ -92,7 +98,7 @@ export async function runWorktreeCli(
       case 'rm': {
         const [wtPath] = rest
         if (!wtPath) {
-          process.stderr.write('usage: cnk worktree rm <path>\n')
+          writeErr('usage: cnk worktree rm <path>\n')
           return 1
         }
         await removeWorktree(wtPath, execFn)
@@ -101,13 +107,13 @@ export async function runWorktreeCli(
       }
 
       default: {
-        process.stderr.write('usage: cnk worktree (create|rm) [args...]\n')
+        writeErr('usage: cnk worktree (create|rm) [args...]\n')
         return 1
       }
     }
   } catch (err) {
-    process.stderr.write(
-      `cnk worktree ${action ?? ''} failed: ${err instanceof Error ? err.message : String(err)}\n`,
+    writeErr(
+      `cnk worktree ${action || '<no-action>'} failed: ${err instanceof Error ? err.message : String(err)}\n`,
     )
     return 1
   }

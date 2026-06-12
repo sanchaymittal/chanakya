@@ -227,8 +227,8 @@ export class MimoAgentAdapter implements AgentAdapter {
       const { stream: eventStream } = await client.event.subscribe()
       const it: AsyncIterator<any> = (eventStream as AsyncIterable<any>)[Symbol.asyncIterator]()
       const firstEvtPromise = it.next()
-      let _firstEvtError: unknown
-      firstEvtPromise.catch((err) => { _firstEvtError = err })
+      // Captured to suppress unhandled-rejection warning; actual error surfaces at the await site.
+      firstEvtPromise.catch(() => {})
 
       const modelStr = args.model ?? 'mimo/mimo-auto'
       const slashIdx = modelStr.indexOf('/')

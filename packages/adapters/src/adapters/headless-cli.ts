@@ -76,6 +76,11 @@ class AsyncQueue<T> implements AsyncIterable<T>, AsyncIterator<T> {
 export class HeadlessCliAgentAdapter implements AgentAdapter {
   readonly name: string
 
+  /**
+   * Injectable spawn wrapper used primarily for unit testing.
+   * Prefixed with an underscore to denote that it is an internal test-hook
+   * and should not be used as part of the public API.
+   */
   _spawn: (cmd: string, args: string[], opts: SpawnOptions) => HeadlessCliChild =
     (cmd, args, opts) => spawn(cmd, args, opts) as unknown as HeadlessCliChild
 
@@ -140,6 +145,7 @@ export class HeadlessCliAgentAdapter implements AgentAdapter {
     }
 
     const finish = (terminal: AgentEvent): void => {
+      // H-guard: parseLine may set terminalEmitted before close fires; this prevents duplicate terminal emit.
       if (terminalEmitted) return
       terminalEmitted = true
       if (stdoutResidual.length > 0) {
