@@ -15,8 +15,18 @@ export class UdsClient {
     this.sock = net.connect(socketPath)
     this.write = ndjsonWriter((b) => this.sock.write(b))
     this.connected = new Promise((resolve, reject) => {
-      this.sock.once('connect', () => resolve())
-      this.sock.once('error', reject)
+      const timeout = setTimeout(() => {
+        this.sock.destroy()
+        reject(new Error('connection timeout'))
+      }, 5000)
+      this.sock.once('connect', () => {
+        clearTimeout(timeout)
+        resolve()
+      })
+      this.sock.once('error', (err) => {
+        clearTimeout(timeout)
+        reject(err)
+      })
     })
     // C4 — drain pending on disconnect. Without these listeners every
     // in-flight call() Promise hangs forever when the daemon dies or the
