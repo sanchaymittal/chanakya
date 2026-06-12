@@ -27,10 +27,11 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
     if (typeof args['cwd'] !== 'string') {
       throw new Error('cwd must be a string')
     }
-    // Use path.resolve() so symlinks, encoded sequences, and relative refs
-    // that ultimately escape the root are all caught — not just literal '..'.
-    const resolved = path.resolve(args['cwd'])
-    if (resolved !== args['cwd'] || !path.isAbsolute(resolved)) {
+    if (!path.isAbsolute(args['cwd'])) {
+      throw new Error('cwd must be an absolute, canonical path (no .., symlinks resolving outside root)')
+    }
+    const segments = args['cwd'].split(/[/\\]/)
+    if (segments.includes('..') || segments.includes('.')) {
       throw new Error('cwd must be an absolute, canonical path (no .., symlinks resolving outside root)')
     }
   }
@@ -86,6 +87,9 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
   if (args['worktreeBase'] !== undefined) {
     if (typeof args['worktreeBase'] !== 'string' || args['worktreeBase'].length === 0) {
       throw new Error('worktreeBase must be a non-empty string')
+    }
+    if (args['worktreeBase'].startsWith('-')) {
+      throw new Error('worktreeBase must not start with "-"')
     }
   }
   const skillManifestInput = args['skillManifest'] ?? args['skills']

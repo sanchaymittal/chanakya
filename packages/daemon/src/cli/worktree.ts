@@ -85,6 +85,10 @@ export async function runWorktreeCli(
           writeErr('usage: cnk worktree create <path> <commit-ish>\n')
           return 1
         }
+        if (wtPath.startsWith('-')) {
+          writeErr(`cnk worktree create: invalid path "${wtPath}" (must not start with '-')\n`)
+          return 1
+        }
         // Guard against git flag injection (e.g. --detach, --lock).
         if (commitIsh.startsWith('-')) {
           writeErr(`cnk worktree create: invalid commit-ish "${commitIsh}" (must not start with '-')\n`)
@@ -99,6 +103,10 @@ export async function runWorktreeCli(
         const [wtPath] = rest
         if (!wtPath) {
           writeErr('usage: cnk worktree rm <path>\n')
+          return 1
+        }
+        if (wtPath.startsWith('-')) {
+          writeErr(`cnk worktree rm: invalid path "${wtPath}" (must not start with '-')\n`)
           return 1
         }
         await removeWorktree(wtPath, execFn)

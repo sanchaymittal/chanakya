@@ -128,6 +128,7 @@ export class HeadlessCliAgentAdapter implements AgentAdapter {
             queue.push(ev)
             if (ev.type === 'done' || ev.type === 'error') {
               terminalEmitted = true
+              queue.end()
             }
           }
         }
@@ -218,7 +219,10 @@ export class HeadlessCliAgentAdapter implements AgentAdapter {
         flushStdoutLine(stdoutResidual)
         stdoutResidual = ''
       }
-      if (terminalEmitted) return
+      if (terminalEmitted) {
+        queue.end()
+        return
+      }
 
       if (cancelRequested || signal !== null) {
         terminalEmitted = true

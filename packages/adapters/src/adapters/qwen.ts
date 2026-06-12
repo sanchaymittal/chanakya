@@ -126,7 +126,10 @@ function translateAssistantEvent(
   // Use startsWith for dedup: if Qwen reformats the final message with minor
   // whitespace differences, exact equality would re-emit. startsWith covers
   // the common case where the final message begins with the accumulated partials.
-  if (state.sawPartial && text.startsWith(state.partialText)) return []
+  if (state.sawPartial && text.startsWith(state.partialText)) {
+    const extra = text.slice(state.partialText.length)
+    return extra.length > 0 ? [{ type: 'message', text: extra }] : []
+  }
   return [{ type: 'message', text }]
 }
 

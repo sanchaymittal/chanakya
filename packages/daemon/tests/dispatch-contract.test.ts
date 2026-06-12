@@ -132,5 +132,22 @@ describe('dispatch contract', () => {
         worktreeBase: '',
       }),
     ).toThrow(/worktreeBase/)
+
+    expect(() =>
+      validateDispatchInput({
+        intent: 'task',
+        agent: 'mock',
+        notify: [{ kind: 'file', path: '/tmp/x.json' }],
+        worktreeBase: '--detach',
+      }),
+    ).toThrow(/worktreeBase/)
+
+    const validCwd = validateDispatchInput({
+      intent: 'task',
+      agent: 'mock',
+      notify: [{ kind: 'file', path: '/tmp/x.json' }],
+      cwd: '/tmp/x//y/',
+    })
+    expect(validCwd.cwd).toBe('/tmp/x//y/')
   })
 })
