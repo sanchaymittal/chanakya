@@ -439,10 +439,17 @@ export function dispatch(
                 retryDelayMs = evt.retryAfterMs ?? 1000
                 
                 try {
-                  appendEvent(subagentId, {
+                  const stored = appendEvent(subagentId, {
                     type: 'message',
                     text: `[cnk] Attempt ${attempt} failed with retryable error: ${evt.message}. Retrying in ${retryDelayMs}ms...`,
                   })
+                  if (onProgress) {
+                    try {
+                      onProgress(stored)
+                    } catch {
+                      // never throw out of the pump
+                    }
+                  }
                 } catch (appendErr) {
                   console.error('Failed to log retry message event', appendErr)
                 }

@@ -670,6 +670,7 @@ export function translateEvent(
             }
             return []
           }
+          emittedTextByPartId.set(part.id, fullText)
         }
         return [{ type: 'thought', text: fullText }]
       }
@@ -685,6 +686,7 @@ export function translateEvent(
             }
             return []
           }
+          emittedTextByPartId.set(part.id, fullText)
         }
         return [{ type: 'message', text: fullText }]
       }

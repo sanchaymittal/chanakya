@@ -16,7 +16,6 @@ import {
   classifyOpencodeError,
   classifyOpencodeTypedError,
 } from './opencode.js'
-import * as opencodeSdk from '@opencode-ai/sdk'
 import launch from 'cross-spawn'
 import * as path from 'node:path'
 import * as os from 'node:os'
@@ -193,6 +192,17 @@ export class MimoAgentAdapter implements AgentAdapter {
 
     yield { type: 'agent_init_started' }
 
+    let sdk: typeof import('@opencode-ai/sdk')
+    try {
+      sdk = await import('@opencode-ai/sdk')
+    } catch (err: any) {
+      yield {
+        type: 'agent_init_failed',
+        reason: `Failed to load @opencode-ai/sdk: ${err instanceof Error ? err.message : String(err)}`,
+      }
+      return
+    }
+
     let yieldedTerminal = false
     const seenCallIds = new Set<string>()
     const emittedTextByPartId = new Map<string, string>()
@@ -210,7 +220,7 @@ export class MimoAgentAdapter implements AgentAdapter {
         },
       })
 
-      const client: any = opencodeSdk.createOpencodeClient({
+      const client: any = sdk.createOpencodeClient({
         baseUrl: server.url,
         directory: args.cwd,
         headers: {
