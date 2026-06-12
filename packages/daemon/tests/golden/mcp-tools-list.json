@@ -21,6 +21,7 @@
             "cursor",
             "gemini",
             "goose",
+            "mimo",
             "mock",
             "opencode",
             "openhands",
@@ -55,7 +56,7 @@
             "acceptEdits",
             "bypassPermissions"
           ],
-          "description": "Permission mode for claude-code and opencode adapters. Default: bypassPermissions."
+          "description": "Permission mode for claude-code, opencode, and mimo adapters. Default: bypassPermissions."
         },
         "sandboxMode": {
           "type": "string",

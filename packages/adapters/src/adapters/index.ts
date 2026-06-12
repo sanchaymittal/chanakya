@@ -9,12 +9,13 @@ import { CursorAgentAdapter } from './cursor.js'
 import { GeminiAgentAdapter } from './gemini.js'
 import { GooseAgentAdapter } from './goose.js'
 import { MockAdapter, type MockAdapterOptions } from './mock.js'
+import { MimoAgentAdapter, type MimoAdapterOptions } from './mimo.js'
 import { OpencodeAgentAdapter, type OpencodeAdapterOptions } from './opencode.js'
 import { OpenHandsAgentAdapter } from './openhands.js'
 import { QwenAgentAdapter } from './qwen.js'
 export { ADAPTER_STREAM_CONTRACTS, streamContractFor } from './stream-contracts.js'
 
-export type AdapterName = 'aider' | 'amp' | 'antigravity' | 'auggie' | 'claude-code' | 'codex' | 'cursor' | 'gemini' | 'goose' | 'mock' | 'opencode' | 'openhands' | 'qwen'
+export type AdapterName = 'aider' | 'amp' | 'antigravity' | 'auggie' | 'claude-code' | 'codex' | 'cursor' | 'gemini' | 'goose' | 'mimo' | 'mock' | 'opencode' | 'openhands' | 'qwen'
 
 export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
   'aider',
@@ -26,6 +27,7 @@ export const SUPPORTED_ADAPTERS: readonly AdapterName[] = [
   'cursor',
   'gemini',
   'goose',
+  'mimo',
   'mock',
   'opencode',
   'openhands',
@@ -78,6 +80,10 @@ export function getAdapter(
       return new GeminiAgentAdapter()
     case 'goose':
       return new GooseAgentAdapter()
+    case 'mimo':
+      return new MimoAgentAdapter(
+        options.permissionMode !== undefined ? { permissionMode: options.permissionMode } : {},
+      )
     case 'mock':
       return new MockAdapter(options.mock)
     case 'opencode':

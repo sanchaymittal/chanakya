@@ -43,7 +43,7 @@ export interface DispatchInput {
   effort?: ModelEffort
   cwd?: string
   /**
-   * Permission mode forwarded to claude-code and opencode adapters.
+   * Permission mode forwarded to claude-code, opencode, and mimo adapters.
    * Default: 'bypassPermissions' (current hardcoded posture — no regression).
    */
   permissionMode?: 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions'

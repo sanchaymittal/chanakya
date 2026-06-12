@@ -62,7 +62,7 @@ export const TOOL_DEFS = [
         permissionMode: {
           type: 'string',
           enum: ['default', 'plan', 'acceptEdits', 'bypassPermissions'],
-          description: 'Permission mode for claude-code and opencode adapters. Default: bypassPermissions.',
+          description: 'Permission mode for claude-code, opencode, and mimo adapters. Default: bypassPermissions.',
         },
         sandboxMode: {
           type: 'string',

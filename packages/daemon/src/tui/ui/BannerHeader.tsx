@@ -30,6 +30,26 @@ export function BannerHeader({ version, adapters, cwd }: BannerHeaderProps): Rea
       </box>
     )
   }
+  let adaptersStr = adapters.join(' ')
+  const maxListWidth = width - 22
+  if (adaptersStr.length > maxListWidth) {
+    // Truncate the list of adapters so that it fits neatly on a single line
+    // without wrapping and pushing down the rest of the TUI layout.
+    const words: string[] = []
+    let currentLen = 0
+    for (const adapter of adapters) {
+      // Calculate length of the next adapter string including space separator
+      const nextLen = currentLen + (currentLen > 0 ? 1 : 0) + adapter.length
+      // Keep space for the trailing ellipsis ' ...'
+      if (nextLen + 4 > maxListWidth) {
+        break
+      }
+      words.push(adapter)
+      currentLen = nextLen
+    }
+    adaptersStr = words.join(' ') + ' ...'
+  }
+
   return (
     <box flexDirection="row">
       <box flexDirection="column">
@@ -39,7 +59,7 @@ export function BannerHeader({ version, adapters, cwd }: BannerHeaderProps): Rea
       </box>
       <box flexDirection="column" paddingLeft={2}>
         <text fg={theme.fg}>{`cnkcli  v${version}`}</text>
-        <text fg={theme.dim}>{`adapters: ${adapters.join(' ')}`}</text>
+        <text fg={theme.dim}>{`adapters: ${adaptersStr}`}</text>
         <text fg={theme.accent}>{collapseHome(cwd)}</text>
       </box>
     </box>

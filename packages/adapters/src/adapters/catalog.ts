@@ -126,6 +126,17 @@ export const ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry
   mock: {
     models: [],
   },
+  mimo: {
+    defaultModel: 'mimo/mimo-auto',
+    models: [
+      { id: 'mimo/mimo-auto', effort: 'low' },
+      { id: 'mimo/mimo-auto', effort: 'medium' },
+      { id: 'mimo/mimo-v2.5-pro', effort: 'high' },
+      { id: 'mimo/mimo-v2.5-pro', effort: 'xhigh' },
+      { id: 'mimo/mimo-v2.5-pro', effort: 'max' },
+      { id: 'xiaomimimo/mimo-v2-flash', effort: 'low', autoSelect: false },
+    ],
+  },
   opencode: {
     defaultModel: 'opencode/nemotron-3-super-free',
     models: [

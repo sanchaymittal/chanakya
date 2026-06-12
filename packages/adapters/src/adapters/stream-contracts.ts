@@ -275,6 +275,27 @@ export const ADAPTER_STREAM_CONTRACTS: Record<AdapterName, AdapterStreamContract
       'Synthetic test adapter; does not represent provider runtime behavior.',
     ],
   },
+  mimo: {
+    version: 1,
+    transport: 'sdk',
+    eventFidelity: {
+      message: 'native',
+      thought: 'native',
+      toolCall: 'native',
+      toolResult: 'native',
+      usage: 'native',
+      terminal: 'native',
+    },
+    usage: {
+      scope: 'session',
+      source: 'MiMo-Code SDK session/message usage aggregated by cnk',
+      terminalOrder: 'before-terminal',
+    },
+    knownLimitations: [
+      'message.updated is intentionally dropped; text currently comes from message.part.updated events.',
+      'A local mimo server is started per run and must close on every terminal path.',
+    ],
+  },
 }
 
 export function streamContractFor(adapter: AdapterName): AdapterStreamContract {
