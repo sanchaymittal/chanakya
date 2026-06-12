@@ -2,6 +2,7 @@
 .claude/
 .claude/worktrees/
 .chanakya/
+.agent/
 Resume-Matcher/
 node_modules/
 dist/
