@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { fileURLToPath } from 'node:url'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import {
   getAdapter,
   type AdapterName,
@@ -32,7 +33,14 @@ import {
   type TokenUsage,
 } from '@sanchaymittal/cnk-event'
 import type { SkillManifestEntry } from '../harness/skills.js'
-import { homeCnk, writePrivateFileSync } from '@sanchaymittal/cnk-runtime'
+import { homeCnk, writePrivateFileSync, ensurePrivateDirSync } from '@sanchaymittal/cnk-runtime'
+
+/**
+ * Fallback model string used in terminal envelopes when `resolvedModel` is
+ * unavailable (e.g. worktree-setup failure before model resolution). Update
+ * this constant if the default model changes; don't scatter the literal.
+ */
+const FALLBACK_MODEL_STRING = 'claude-sonnet-4-6'
 
 export interface DispatchInput {
   intent: string
@@ -52,6 +60,10 @@ export interface DispatchInput {
    * Default: 'workspace-write' (current hardcoded posture — no regression).
    */
   sandboxMode?: 'read-only' | 'workspace-write' | 'danger-full-access'
+  retryPolicy?: {
+    maxRetries: number
+  }
+  worktreeBase?: string
   /** Test-only — forwarded to adapter factory for the mock backend. */
   _adapterOptions?: GetAdapterOptions
   /** Per-dispatch transient subscriptions; spec §4.3. */
@@ -324,93 +336,212 @@ export function dispatch(
     // Block on transient-sub creation BEFORE pumping events so the first
     // terminal emit fan-out sees the row in the projection.
     await subsReady
+
+    let worktreePath: string | undefined
+    const originalCwd = input.cwd ?? process.cwd()
+    let gitRoot: string | null = null
+
+    // Helper to sleep with abort support
+    const sleep = (ms: number, signal?: AbortSignal): Promise<void> => {
+      return new Promise((resolve, reject) => {
+        if (signal?.aborted) return reject(new Error('cancelled'))
+        const onAbort = () => {
+          clearTimeout(timer)
+          reject(new Error('cancelled'))
+        }
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort)
+          resolve()
+        }, ms)
+        signal?.addEventListener('abort', onAbort)
+      })
+    }
+
     try {
-      for await (const evt of adapter.start({
-        intent: input.intent,
-        model: resolvedModel,
-        cwd: input.cwd ?? process.cwd(),
-        signal: ac.signal,
-        skillManifest: input.skillManifest,
-      })) {
-        // fix-list dispatch.ts:128 (CRIT) + :113 (HIGH, seen 3×): once a
-        // terminal has been written (by cancel.ts or an earlier iteration),
-        // the adapter may still yield in-flight events — DO NOT append
-        // anything more or the JSONL will have non-terminal events past the
-        // terminal, breaking the "terminal is last" invariant.
-        if (_terminalEmitted.has(subagentId)) break
-        if (evt.type === 'usage') {
-          tokenUsage.inputTokens += evt.inputTokens ?? 0
-          tokenUsage.outputTokens += evt.outputTokens ?? 0
-          tokenUsage.cacheReadTokens += evt.cachedTokens ?? 0
-          tokenUsage.cacheCreate5m += evt.ephemeral5mInputTokens ?? 0
-          tokenUsage.cacheCreate1h += evt.ephemeral1hInputTokens ?? 0
-        }
-        if (evt.type === 'done' || evt.type === 'error' || evt.type === 'agent_init_failed') {
-          // H7: exactly one terminal per subagent — cancel() may have already written one.
-          // race-28 L154-155: mark AFTER appendEvent succeeds; rollback on throw so
-          // tail is not stranded (mark=true but no terminal in JSONL).
-          _markTerminalEmitted(subagentId)
-          let stored: ReturnType<typeof appendEvent>
-          try {
-            stored = appendEvent(subagentId, evt)
-          } catch (appendErr: unknown) {
-            // Rollback: terminal never reached JSONL — allow pump error-path to retry.
-            _unmarkTerminalEmittedForCancelRollback(subagentId)
-            throw appendErr
-          }
-          if (onProgress) {
-            try {
-              onProgress(stored)
-            } catch {
-              // never throw out of the pump
-            }
-          }
-          await emitTerminalEnvelope(subagentId, input.agent, resolvedModel ?? input.model ?? 'claude-sonnet-4-6', input.effort, routeType, evt, tokenUsage, startedAt, input.parentContext, input.skillManifest)
-          break
-        }
-        let stored: ReturnType<typeof appendEvent>
+      if (input.worktreeBase) {
         try {
-          stored = appendEvent(subagentId, evt)
-        } catch (appendErr: unknown) {
-          // race-28 L165: log dropped non-terminal event so operator can diagnose.
-          console.error(
-            'dispatch pump: non-terminal appendEvent failed, event dropped',
-            { subagentId, eventType: evt.type },
-            appendErr,
-          )
-          // Continue pumping — do not kill the pump for a non-terminal drop.
-          continue
-        }
-        if (onProgress) {
-          try {
-            onProgress(stored)
-          } catch {
-            // never throw out of the pump
+          // execFileSync with array args avoids shell-injection via JSON.stringify in template literals.
+          gitRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: originalCwd, encoding: 'utf8' }).trim()
+          worktreePath = join(homeCnk(), 'worktrees', subagentId)
+          ensurePrivateDirSync(join(homeCnk(), 'worktrees'))
+          execFileSync('git', ['worktree', 'add', worktreePath, input.worktreeBase], { cwd: gitRoot, stdio: 'pipe' })
+        } catch (err: any) {
+          const msg = `Git worktree setup failed: ${err.message || String(err)}`
+          console.error(msg)
+          if (!_terminalEmitted.has(subagentId)) {
+            _markTerminalEmitted(subagentId)
+            appendEvent(subagentId, {
+              type: 'error',
+              kind: 'unknown',
+              message: msg,
+              retryable: false,
+            })
+            await emitTerminalEnvelope(
+              subagentId,
+              input.agent,
+              resolvedModel ?? input.model ?? FALLBACK_MODEL_STRING,
+              input.effort,
+              routeType,
+              { type: 'error', kind: 'unknown', message: msg, retryable: false },
+              tokenUsage,
+              startedAt,
+              input.parentContext,
+              input.skillManifest,
+            )
           }
+          return
         }
       }
-    } catch (err: unknown) {
-      try {
-        // H7: skip if cancel() already wrote the terminal event.
-        if (!_terminalEmitted.has(subagentId)) {
-          _markTerminalEmitted(subagentId)
-          appendEvent(subagentId, {
-            type: 'error',
-            kind: 'unknown',
-            message: err instanceof Error ? err.message : String(err),
-            retryable: false,
-          })
-          await emitTerminalEnvelope(subagentId, input.agent, resolvedModel ?? input.model ?? 'claude-sonnet-4-6', input.effort, routeType, { type: 'error', kind: 'unknown', message: err instanceof Error ? err.message : String(err), retryable: false }, tokenUsage, startedAt, input.parentContext, input.skillManifest)
+
+      const runCwd = worktreePath ?? originalCwd
+      const maxRetries = input.retryPolicy?.maxRetries ?? 0
+      let attempt = 0
+
+      while (true) {
+        if (_terminalEmitted.has(subagentId) || ac.signal.aborted) {
+          break
         }
-      } catch (appendErr: unknown) {
-        console.error(
-          'dispatch detached pump failed to append terminal error event',
-          err,
-          appendErr,
-        )
+
+        // H-retry: reset token accumulator each attempt so the terminal
+        // envelope reports only the tokens from the terminating attempt,
+        // not a cumulative sum across all failed retries.
+        tokenUsage.inputTokens = 0
+        tokenUsage.outputTokens = 0
+        tokenUsage.cacheReadTokens = 0
+        tokenUsage.cacheCreate5m = 0
+        tokenUsage.cacheCreate1h = 0
+
+        let retryDelayMs = 0
+        let shouldRetry = false
+
+        try {
+          for await (const evt of adapter.start({
+            intent: input.intent,
+            model: resolvedModel,
+            cwd: runCwd,
+            signal: ac.signal,
+            skillManifest: input.skillManifest,
+          })) {
+            if (_terminalEmitted.has(subagentId) || ac.signal.aborted) {
+              break
+            }
+            if (evt.type === 'usage') {
+              tokenUsage.inputTokens += evt.inputTokens ?? 0
+              tokenUsage.outputTokens += evt.outputTokens ?? 0
+              tokenUsage.cacheReadTokens += evt.cachedTokens ?? 0
+              tokenUsage.cacheCreate5m += evt.ephemeral5mInputTokens ?? 0
+              tokenUsage.cacheCreate1h += evt.ephemeral1hInputTokens ?? 0
+            }
+            if (evt.type === 'done' || evt.type === 'error' || evt.type === 'agent_init_failed') {
+              if (evt.type === 'error' && evt.retryable && attempt < maxRetries) {
+                attempt++
+                shouldRetry = true
+                retryDelayMs = evt.retryAfterMs ?? 1000
+                
+                try {
+                  const stored = appendEvent(subagentId, {
+                    type: 'message',
+                    text: `[cnk] Attempt ${attempt} failed with retryable error: ${evt.message}. Retrying in ${retryDelayMs}ms...`,
+                  })
+                  if (onProgress) {
+                    try {
+                      onProgress(stored)
+                    } catch {
+                      // never throw out of the pump
+                    }
+                  }
+                } catch (appendErr) {
+                  console.error('Failed to log retry message event', appendErr)
+                }
+                break // Break out of generator loop to trigger retry
+              }
+
+              // H7: exactly one terminal per subagent — cancel() may have already written one.
+              // race-28 L154-155: mark AFTER appendEvent succeeds; rollback on throw so
+              // tail is not stranded (mark=true but no terminal in JSONL).
+              _markTerminalEmitted(subagentId)
+              let stored: ReturnType<typeof appendEvent>
+              try {
+                stored = appendEvent(subagentId, evt)
+              } catch (appendErr: unknown) {
+                // Rollback: terminal never reached JSONL — allow pump error-path to retry.
+                _unmarkTerminalEmittedForCancelRollback(subagentId)
+                throw appendErr
+              }
+              if (onProgress) {
+                try {
+                  onProgress(stored)
+                } catch {
+                  // never throw out of the pump
+                }
+              }
+              await emitTerminalEnvelope(subagentId, input.agent, resolvedModel ?? input.model ?? 'claude-sonnet-4-6', input.effort, routeType, evt, tokenUsage, startedAt, input.parentContext, input.skillManifest)
+              break
+            }
+            let stored: ReturnType<typeof appendEvent>
+            try {
+              stored = appendEvent(subagentId, evt)
+            } catch (appendErr: unknown) {
+              // race-28 L165: log dropped non-terminal event so operator can diagnose.
+              console.error(
+                'dispatch pump: non-terminal appendEvent failed, event dropped',
+                { subagentId, eventType: evt.type },
+                appendErr,
+              )
+              // Continue pumping — do not kill the pump for a non-terminal drop.
+              continue
+            }
+            if (onProgress) {
+              try {
+                onProgress(stored)
+              } catch {
+                // never throw out of the pump
+              }
+            }
+          }
+        } catch (err: unknown) {
+          try {
+            // H7: skip if cancel() already wrote the terminal event.
+            if (!_terminalEmitted.has(subagentId)) {
+              _markTerminalEmitted(subagentId)
+              appendEvent(subagentId, {
+                type: 'error',
+                kind: 'unknown',
+                message: err instanceof Error ? err.message : String(err),
+                retryable: false,
+              })
+              await emitTerminalEnvelope(subagentId, input.agent, resolvedModel ?? input.model ?? 'claude-sonnet-4-6', input.effort, routeType, { type: 'error', kind: 'unknown', message: err instanceof Error ? err.message : String(err), retryable: false }, tokenUsage, startedAt, input.parentContext, input.skillManifest)
+            }
+          } catch (appendErr: unknown) {
+            console.error(
+              'dispatch detached pump failed to append terminal error event',
+              err,
+              appendErr,
+            )
+          }
+          break // Stop retry loop on uncaught generator exception
+        }
+
+        if (shouldRetry) {
+          try {
+            await sleep(retryDelayMs, ac.signal)
+          } catch {
+            break // Signal aborted during sleep
+          }
+        } else {
+          break
+        }
       }
     } finally {
       deregisterAborter(subagentId)
+      if (worktreePath && gitRoot) {
+        try {
+          // execFileSync with array args avoids shell-injection via JSON.stringify.
+          execFileSync('git', ['worktree', 'remove', '--force', worktreePath], { cwd: gitRoot, stdio: 'pipe' })
+        } catch (err: any) {
+          console.error(`Failed to clean up git worktree at ${worktreePath}:`, err)
+        }
+      }
     }
   })()
   // Suppress unhandled-rejection — pump's inner try/catch already writes a

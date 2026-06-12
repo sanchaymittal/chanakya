@@ -21,6 +21,7 @@ const defaultRouteLoaders: Record<string, CliRouteLoader> = {
   status: async () => (await import('./cli/status.js')).runStatusCli,
   usage: async () => (await import('./cli/usage.js')).runUsageCli,
   transcript: async () => (await import('./cli/transcript.js')).runTranscriptCli,
+  worktree: async () => (await import('./cli/worktree.js')).runWorktreeCli,
   daemon: async () => (await import('./cli/daemon-cmd.js')).runDaemonCli,
   // C1 — `cnk run-subagent --json '{...}'` is the out-of-process pump child
   // spawned by the daemon. Not user-facing; spec §6.2.
@@ -70,7 +71,7 @@ export async function runCli(argv: string[], opts: RunCliOptions = {}): Promise<
 
   const fn = routeOverrides[cmd] ?? (await routeLoaders[cmd]?.())
   if (!fn) {
-    writeErr('usage: cnk [tui] | <run|dispatch|cancel|sub|rotate|tail|status|usage|transcript|daemon|serve> ...\n')
+    writeErr('usage: cnk [tui] | <run|dispatch|cancel|sub|rotate|tail|status|usage|transcript|worktree|daemon|serve> ...\n')
     return 1
   }
   return await fn(rest)

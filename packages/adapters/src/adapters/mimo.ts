@@ -16,7 +16,6 @@ import {
   classifyOpencodeError,
   classifyOpencodeTypedError,
 } from './opencode.js'
-import * as opencodeSdk from '@opencode-ai/sdk'
 import launch from 'cross-spawn'
 import * as path from 'node:path'
 import * as os from 'node:os'
@@ -81,7 +80,10 @@ async function createMimoServer(options?: MimoServerOptions) {
   const opts = Object.assign(
     {
       hostname: '127.0.0.1',
-      port: 4096,
+      // Port 0 lets the OS pick a free ephemeral port on each boot, preventing
+      // bind failures when multiple mimo dispatches run concurrently. The actual
+      // bound URL is parsed from stdout (regex on "listening on <url>").
+      port: 0,
       timeout: 5000,
     },
     options ?? {},
@@ -190,8 +192,20 @@ export class MimoAgentAdapter implements AgentAdapter {
 
     yield { type: 'agent_init_started' }
 
+    let sdk: typeof import('@opencode-ai/sdk')
+    try {
+      sdk = await import('@opencode-ai/sdk')
+    } catch (err: any) {
+      yield {
+        type: 'agent_init_failed',
+        reason: `Failed to load @opencode-ai/sdk: ${err instanceof Error ? err.message : String(err)}`,
+      }
+      return
+    }
+
     let yieldedTerminal = false
     const seenCallIds = new Set<string>()
+    const emittedTextByPartId = new Map<string, string>()
     let lastAssistant: any | null = null
     const textByPartId = new Map<string, string>()
     const partOrderByMessageId = new Map<string, string[]>()
@@ -206,7 +220,7 @@ export class MimoAgentAdapter implements AgentAdapter {
         },
       })
 
-      const client: any = opencodeSdk.createOpencodeClient({
+      const client: any = sdk.createOpencodeClient({
         baseUrl: server.url,
         directory: args.cwd,
         headers: {
@@ -223,8 +237,8 @@ export class MimoAgentAdapter implements AgentAdapter {
       const { stream: eventStream } = await client.event.subscribe()
       const it: AsyncIterator<any> = (eventStream as AsyncIterable<any>)[Symbol.asyncIterator]()
       const firstEvtPromise = it.next()
-      let _firstEvtError: unknown
-      firstEvtPromise.catch((err) => { _firstEvtError = err })
+      // Captured to suppress unhandled-rejection warning; actual error surfaces at the await site.
+      firstEvtPromise.catch(() => {})
 
       const modelStr = args.model ?? 'mimo/mimo-auto'
       const slashIdx = modelStr.indexOf('/')
@@ -295,7 +309,7 @@ export class MimoAgentAdapter implements AgentAdapter {
           }
         }
 
-        const outEvents = translateEvent(cur.value, sid, seenCallIds)
+        const outEvents = translateEvent(cur.value, sid, seenCallIds, emittedTextByPartId)
         for (const out of outEvents) {
           if (out.type === 'done' && ac.signal.aborted) {
             yieldedTerminal = true

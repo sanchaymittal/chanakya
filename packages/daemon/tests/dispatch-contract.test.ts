@@ -103,4 +103,51 @@ describe('dispatch contract', () => {
       }),
     ).toThrow(/absolute local path/)
   })
+
+  it('validates retryPolicy and worktreeBase', () => {
+    const valid = validateDispatchInput({
+      intent: 'task',
+      agent: 'mock',
+      notify: [{ kind: 'file', path: '/tmp/x.json' }],
+      retryPolicy: { maxRetries: 3 },
+      worktreeBase: 'main',
+    })
+    expect(valid.retryPolicy).toEqual({ maxRetries: 3 })
+    expect(valid.worktreeBase).toBe('main')
+
+    expect(() =>
+      validateDispatchInput({
+        intent: 'task',
+        agent: 'mock',
+        notify: [{ kind: 'file', path: '/tmp/x.json' }],
+        retryPolicy: { maxRetries: -1 },
+      }),
+    ).toThrow(/non-negative integer/)
+
+    expect(() =>
+      validateDispatchInput({
+        intent: 'task',
+        agent: 'mock',
+        notify: [{ kind: 'file', path: '/tmp/x.json' }],
+        worktreeBase: '',
+      }),
+    ).toThrow(/worktreeBase/)
+
+    expect(() =>
+      validateDispatchInput({
+        intent: 'task',
+        agent: 'mock',
+        notify: [{ kind: 'file', path: '/tmp/x.json' }],
+        worktreeBase: '--detach',
+      }),
+    ).toThrow(/worktreeBase/)
+
+    const validCwd = validateDispatchInput({
+      intent: 'task',
+      agent: 'mock',
+      notify: [{ kind: 'file', path: '/tmp/x.json' }],
+      cwd: '/tmp/x//y/',
+    })
+    expect(validCwd.cwd).toBe('/tmp/x//y/')
+  })
 })

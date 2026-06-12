@@ -27,8 +27,12 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
     if (typeof args['cwd'] !== 'string') {
       throw new Error('cwd must be a string')
     }
-    if (args['cwd'].includes('..') || !path.isAbsolute(args['cwd'])) {
-      throw new Error('cwd must be an absolute path and must not contain ".."')
+    if (!path.isAbsolute(args['cwd'])) {
+      throw new Error('cwd must be an absolute, canonical path (no .., symlinks resolving outside root)')
+    }
+    const segments = args['cwd'].split(/[/\\]/)
+    if (segments.includes('..') || segments.includes('.')) {
+      throw new Error('cwd must be an absolute, canonical path (no .., symlinks resolving outside root)')
     }
   }
   if (args['permissionMode'] !== undefined) {
@@ -51,6 +55,9 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
       throw new Error(`routePreference must be one of: ${VALID_ROUTE_PREFERENCES.join(', ')}`)
     }
     if (args['routePreference'] === 'native') {
+      if (args['parentAgent'] === undefined) {
+        throw new Error('routePreference native requires parentAgent to be set')
+      }
       if (args['parentAgent'] !== args['agent']) {
         throw new Error('routePreference native requires parentAgent to match agent')
       }
@@ -62,6 +69,27 @@ export function validateDispatchInput(args: Record<string, unknown>): DispatchIn
   if (args['effort'] !== undefined) {
     if (!(EFFORT_ORDER as readonly string[]).includes(args['effort'] as string)) {
       throw new Error(`effort must be one of: ${EFFORT_ORDER.join(', ')}`)
+    }
+  }
+  if (args['retryPolicy'] !== undefined) {
+    if (typeof args['retryPolicy'] !== 'object' || args['retryPolicy'] === null) {
+      throw new Error('retryPolicy must be an object')
+    }
+    const policy = args['retryPolicy'] as Record<string, unknown>
+    // maxRetries is required when retryPolicy is passed — matches the MCP JSON schema.
+    if (policy['maxRetries'] === undefined) {
+      throw new Error('retryPolicy.maxRetries is required')
+    }
+    if (typeof policy['maxRetries'] !== 'number' || policy['maxRetries'] < 0 || !Number.isInteger(policy['maxRetries'])) {
+      throw new Error('retryPolicy.maxRetries must be a non-negative integer')
+    }
+  }
+  if (args['worktreeBase'] !== undefined) {
+    if (typeof args['worktreeBase'] !== 'string' || args['worktreeBase'].length === 0) {
+      throw new Error('worktreeBase must be a non-empty string')
+    }
+    if (args['worktreeBase'].startsWith('-')) {
+      throw new Error('worktreeBase must not start with "-"')
     }
   }
   const skillManifestInput = args['skillManifest'] ?? args['skills']
