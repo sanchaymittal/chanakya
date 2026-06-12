@@ -4,9 +4,10 @@
   "description": "Shared daemon client SDK for cnk frontends",
   "license": "ISC",
   "repository": "github:sanchaymittal/chanakya",
-  "publishConfig": {
-    "access": "public"
-  },
+  "private": true,
+  "files": [
+    "dist"
+  ],
   "engines": {
     "node": ">=20"
   },

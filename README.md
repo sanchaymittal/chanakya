@@ -30,12 +30,23 @@ agent instead of forcing every task through one subscription or model family.
 
 ## Quickstart
 
-Install:
+cnk ships as a single self-contained npm package. One global install pulls in
+the daemon, CLI, MCP shim, TUI, and every bundled adapter — there are no
+separate `@sanchaymittal/cnk-*` packages to install.
 
 ```bash
 npm install -g @sanchaymittal/cnk
 cnk --help
 ```
+
+> Status: not yet published to npm. Until the first release, install from
+> source. The dev workspace links the same `cnk` binary:
+>
+> ```bash
+> git clone https://github.com/sanchaymittal/chanakya && cd chanakya
+> npm install && npm run build
+> npm link --workspace @sanchaymittal/cnk
+> ```
 
 Runtime requirements:
 
@@ -85,8 +96,16 @@ capability.
 ## Adapters And Models
 
 Adapters today: `aider`, `amp`, `antigravity`, `auggie`, `claude-code`,
-`codex`, `cursor`, `gemini`, `goose`, `opencode`, `openhands`, `qwen`, plus
-`mock` for tests.
+`codex`, `cursor`, `gemini`, `goose`, `mimo`, `opencode`, `openhands`,
+`qwen`, plus `mock` for tests.
+
+Event fidelity varies by adapter. SDK-backed adapters (`claude-code`,
+`codex`, `opencode`, `mimo`) and `gemini` stream structured tool-call and
+tool-result events. Headless CLI adapters (`aider`, `amp`, `auggie`,
+`goose`, `openhands`, `qwen`) stream text output only — tool activity
+inside those agents is not visible to cnk. The per-adapter contract lives
+in
+[`packages/adapters/src/adapters/stream-contracts.ts`](./packages/adapters/src/adapters/stream-contracts.ts).
 
 The model catalog lives in
 [`packages/adapters/src/adapters/catalog.ts`](./packages/adapters/src/adapters/catalog.ts).
@@ -165,7 +184,7 @@ packages/
   runtime/         runtime paths, daemon lifecycle, UDS RPC, singleton lock
 docs/
   model-catalog.md generated adapter/model table
-  superpowers/     design specs and implementation plans
+  launch.md        public launch checklist
 ```
 
 ## Contributing

@@ -4,9 +4,10 @@
   "description": "JSONL storage and projections for cnk",
   "license": "ISC",
   "repository": "github:sanchaymittal/chanakya",
-  "publishConfig": {
-    "access": "public"
-  },
+  "private": true,
+  "files": [
+    "dist"
+  ],
   "engines": {
     "node": ">=20"
   },

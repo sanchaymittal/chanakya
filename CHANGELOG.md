@@ -3,7 +3,21 @@
 All notable changes to this project will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — 2026-05-14
+## [0.1.0] — 2026-06-13
+
+### Added
+- Single-package release configuration: Materialize internal workspace dependencies (`cnk-adapters`, `cnk-client`, `cnk-event`, `cnk-runtime`, `cnk-storage`) into `node_modules` during packing using `prepack`/`postpack` scripts (`stage-bundle.mjs`/`clean-bundle.mjs`).
+- Retry Policy on Dispatch Pump: Support optional `retryPolicy: { maxRetries: number }` in the dispatch contract, with automatic retry pump and backoff on transient errors.
+- Git Worktree Lifecycle: Support optional `worktreeBase: string` in the dispatch contract, automatically spawning and cleaning up ephemeral git worktrees for subagents.
+- Worktree CLI: Added new `cnk worktree (create|rm) [args...]` command to manage git worktrees manually.
+- Delta Streaming: Compute and stream text and reasoning deltas for `opencode` and `mimo` adapters.
+
+### Fixed
+- Qwen adapter startsWith deduplication: Ensure trailing content in the final assistant message is not dropped.
+- HeadlessCliAgentAdapter memory leak: Ensure the async event queue is properly closed (`queue.end()`) when terminal events are parsed or the process closes.
+- Mimo adapter crash prevention: Switched `@opencode-ai/sdk` import to dynamic import to prevent loading crashes when the SDK is not present.
+- Contract validation robustness: Refined `cwd` validation to catch all `..` traversal attempts while supporting trailing/consecutive slashes. Re-exported `validateTarget` from `@sanchaymittal/cnk-event` to eliminate duplicate code.
+- Flag injection prevention: Hardened `worktreeBase` and `wtPath` validations against git flag injections.
 
 ### Added (cnkcli — Claude Code-style visual clone)
 - BannerHeader: top-of-app banner with mascot + name + version + bun + adapters + cwd

@@ -55,7 +55,8 @@ minimal fix plan.
 
 - [ ] Record and embed the hero GIF in `README.md`.
 - [ ] Record the 60-75 second terminal walkthrough.
-- [x] Decide packaging path: scoped npm global package.
+- [x] Decide packaging path: single self-contained npm package
+      (`@sanchaymittal/cnk`) that bundles its internal workspace libraries.
 - [x] Replace local-preview install with the public install command.
 - [ ] Add GitHub topics: `ai-agent`, `ai-coding-assistant`, `mcp`,
       `developer-tools`, `cli`, `typescript`, `multi-agent`,
@@ -72,10 +73,13 @@ minimal fix plan.
 
 ## Launch Sequence
 
-1. Publish npm packages in dependency order: `@sanchaymittal/cnk-adapters`,
-   `@sanchaymittal/cnk-runtime`, `@sanchaymittal/cnk-storage`,
-   `@sanchaymittal/cnk-event`, `@sanchaymittal/cnk-client`,
-   `@sanchaymittal/cnk-notify`, then `@sanchaymittal/cnk`.
+1. Publish the single package `@sanchaymittal/cnk`. It bundles the internal
+   `cnk-adapters`, `cnk-runtime`, `cnk-storage`, `cnk-event`, and `cnk-client`
+   workspace libraries via `bundledDependencies`, so no other
+   `@sanchaymittal/cnk-*` package is published. Build first, then publish:
+   `npm install && npm run build && npm publish --workspace @sanchaymittal/cnk`.
+   The `prepack`/`postpack` hooks stage and clean the bundled libraries
+   automatically.
 2. Make the repo public.
 3. Post the demo clip on X/LinkedIn.
 4. Submit Show HN.
