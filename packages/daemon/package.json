@@ -1,7 +1,7 @@
 {
   "name": "@sanchaymittal/cnk",
   "version": "0.1.0",
-  "description": "Cross-provider subagent relay CLI, daemon, MCP shim, and TUI",
+  "description": "Cross-provider subagent relay CLI, daemon, and TUI",
   "license": "ISC",
   "repository": "github:sanchaymittal/chanakya",
   "publishConfig": {
@@ -39,7 +39,6 @@
   ],
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.2.126",
-    "@modelcontextprotocol/sdk": "^1.0.0",
     "@openai/codex-sdk": "^0.128.0",
     "@opencode-ai/sdk": "^1.14.31",
     "@sanchaymittal/cnk-adapters": "0.1.0",

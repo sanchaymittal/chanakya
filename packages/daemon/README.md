@@ -21,10 +21,7 @@ the generated table is in [`docs/model-catalog.md`](../../docs/model-catalog.md)
   speaks JSON-RPC. Auto-spawns the daemon on first call.
 - **TUI** — `cnk`, `cnk tui`, and compatibility alias `cnkcli` open the
   integrated OpenTUI interface. It uses the same daemon RPC surface as the
-  CLI and MCP shim.
-- **MCP shim** — `cnk serve` exposes the same surface over stdio MCP for
-  parent agents that prefer that transport (Claude Code, etc.). Thin proxy;
-  every call hits the same daemon.
+  CLI.
 
 Sockets and state live under `~/.cnk/` (`cnkd.sock`, `cnkd.json`,
 `cnkd.lock.d/`, `subs.jsonl`, `pids.jsonl`, `sub-seqs.jsonl`,
@@ -195,7 +192,7 @@ cnk daemon stop
 `--input-json '<full payload>'` on `cnk dispatch` is an escape hatch that
 bypasses individual flags — useful from scripts that already serialize.
 
-`--skills-json` / MCP `skills` carries a compact skill manifest for
+`--skills-json` carries a compact skill manifest for
 adapter-native access and terminal metadata. The daemon does not prefeed skill
 content or manifest text into the child prompt; each adapter must deliberately
 support provider-native skill access.
@@ -252,31 +249,25 @@ normalized daemon contract, transcript storage under `~/.cnk/subagents/`, and
 session-level usage harvesting. It does not remove Gemini CLI's own startup
 prompt/autoload overhead.
 
-## Quickstart — MCP shim
+## Quickstart — from a parent agent
 
-For parent agents speaking MCP (Claude Code), wire `cnk serve` as a stdio
-MCP server. The shim proxies into the running daemon (auto-spawning if
-absent).
+cnk is invoked as a plain CLI. A parent coding agent (Claude Code, Codex,
+etc.) shells out to `cnk` the same way a human does — there is no MCP server
+to wire. Use `cnk run` for blocking calls and `cnk dispatch` for async
+fan-out with push notify:
 
-```jsonc
-// ~/.claude.json
-{
-  "mcpServers": {
-    "cnk": {
-      "command": "cnk",
-      "args": ["serve"],
-      "env": {}
-    }
-  }
-}
+```bash
+# blocking: exit code carries the terminal kind
+cnk run --agent gemini --effort medium --format summary 'Review this diff. Findings first.'
+
+# async: returns {subagentId}; daemon pushes the terminal envelope to --notify-*
+cnk dispatch --agent codex --effort high \
+  --intent 'Investigate X. Do not edit files.' \
+  --notify-file /abs/inbox/done.jsonl
 ```
 
-Tools surfaced over MCP: `mcp__cnk__dispatch`, `mcp__cnk__tail`,
-`mcp__cnk__cancel`, `mcp__cnk__subscribe`, `mcp__cnk__unsubscribe`,
-`mcp__cnk__list_subscriptions`, `mcp__cnk__sub_ping`,
-`mcp__cnk__rotate_signing_key`. `dispatch` accepts an inline `notify[]`
-array (`{kind: 'file'|'exec', path|cmd, args?}`) so MCP callers get the
-same push-notify pattern without a separate subscribe call.
+The `cnk-subagents` skill (`.agents/skills/cnk-subagents/SKILL.md`) is the
+canonical guidance for when and how a host agent should delegate through cnk.
 
 ## Adapters
 

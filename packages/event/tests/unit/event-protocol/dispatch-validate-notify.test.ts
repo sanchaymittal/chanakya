@@ -9,7 +9,7 @@ import { bootStores, closeStores, getSubStore } from '@sanchaymittal/cnk-event'
 import { dispatch, _resetTerminalEmittedForTests } from '../../../../daemon/src/execution/dispatch.js'
 import { _resetForTests as resetSubagentStore } from '@sanchaymittal/cnk-storage'
 import { validateDispatchInput } from '../../../../daemon/src/execution/dispatch-contract.js'
-import { validateTarget } from '../../../../daemon/src/mcp-tools/subscribe.js'
+import { validateTarget } from '../../../../daemon/src/rpc-tools/subscribe.js'
 import { makeCnkHome } from '../../../../daemon/tests/helpers/jsonl-fixture.js'
 
 let fix: Awaited<ReturnType<typeof makeCnkHome>>

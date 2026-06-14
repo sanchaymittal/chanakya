@@ -93,7 +93,7 @@ export async function runDispatchCli(argv: string[], opts: DispatchCliOptions = 
         return 1
       }
     }
-    // validateTarget (mcp-tools/subscribe.ts) requires flat
+    // validateTarget (rpc-tools/subscribe.ts) requires flat
     // {kind:'file', path} / {kind:'exec', cmd, args?} — not nested under `target`.
     const notify: Array<{ kind: 'file'; path: string } | { kind: 'exec'; cmd: string; args?: string[] }> = []
     if (args['notify-exec']) {

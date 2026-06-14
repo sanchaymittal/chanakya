@@ -26,11 +26,6 @@ const defaultRouteLoaders: Record<string, CliRouteLoader> = {
   // C1 — `cnk run-subagent --json '{...}'` is the out-of-process pump child
   // spawned by the daemon. Not user-facing; spec §6.2.
   'run-subagent': async () => (await import('./execution/worker-entrypoint.js')).runWorkerEntrypointCli,
-  serve: async () => async () => {
-    const { startMcpShim } = await import('./mcp/shim.js')
-    await startMcpShim()
-    return 0
-  },
 }
 
 export interface RunCliOptions {
@@ -71,7 +66,7 @@ export async function runCli(argv: string[], opts: RunCliOptions = {}): Promise<
 
   const fn = routeOverrides[cmd] ?? (await routeLoaders[cmd]?.())
   if (!fn) {
-    writeErr('usage: cnk [tui] | <run|dispatch|cancel|sub|rotate|tail|status|usage|transcript|worktree|daemon|serve> ...\n')
+    writeErr('usage: cnk [tui] | <run|dispatch|cancel|sub|rotate|tail|status|usage|transcript|worktree|daemon> ...\n')
     return 1
   }
   return await fn(rest)

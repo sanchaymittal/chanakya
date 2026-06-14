@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { bootStores, closeStores, getSubStore, matchSubs } from '@sanchaymittal/cnk-event'
-import { subscribe } from '../../../../daemon/src/mcp-tools/subscribe.js'
+import { subscribe } from '../../../../daemon/src/rpc-tools/subscribe.js'
 import { makeCnkHome } from '../../../../daemon/tests/helpers/jsonl-fixture.js'
 import type { CEEnvelope } from '@sanchaymittal/cnk-event'
 

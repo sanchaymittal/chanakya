@@ -11,7 +11,7 @@ per provider. Any parent harness can spawn another coding agent as an
 ephemeral subagent using that provider's native auth and subscription. The
 repo is an npm workspace:
 
-- `packages/daemon/` — daemon + thin CLI + MCP shim + integrated OpenTUI TUI.
+- `packages/daemon/` — daemon + thin CLI + integrated OpenTUI TUI.
   `cnk` with no args opens the TUI; `cnk tui` does the same; `cnkcli` is
   only an alias to the same binary. The TUI is k9s-for-cnk: bottom-anchored
   composer, bounded inline LiveTail of the selected subagent's events,
@@ -34,7 +34,7 @@ package is `@sanchaymittal/cnk` and exposes `cnk` plus compatibility alias
 
 - New cnk feature → `packages/daemon/src/...`
 - New adapter → `packages/adapters/src/adapters/<name>.ts` + register in
-  `packages/adapters/src/adapters/index.ts`. CLI/MCP/TUI adapter enums are
+  `packages/adapters/src/adapters/index.ts`. CLI/TUI adapter enums are
   derived from `SUPPORTED_ADAPTERS`; search for adapter names anyway to catch
   docs, tests, golden output, and provider-specific notes. Adapter default
   models, effort routing, and manual-only pins live only in
@@ -44,7 +44,7 @@ package is `@sanchaymittal/cnk` and exposes `cnk` plus compatibility alias
   `packages/daemon/src/cli.ts`
 - New cnkcli slash command → `packages/daemon/src/tui/slash/handlers.ts`
   switch arm. Should compose existing daemon RPCs; cnkcli adds no new
-  daemon capability (parity with the CLI/MCP shim).
+  daemon capability (parity with the CLI).
 - New cnkcli UI component → `packages/daemon/src/tui/ui/<Component>.tsx`
   (OpenTUI + React; lowercase JSX `<box>` / `<text>`). If the component
   registers `useKeyboard`, gate it via a `disabled` prop early-return OR
@@ -55,13 +55,13 @@ package is `@sanchaymittal/cnk` and exposes `cnk` plus compatibility alias
   history cycle; sidebar subagent nav uses Ctrl-N / Ctrl-P (no overlap).
   See PR #411 (Ink-era) + PR #420 review for the bug class and fix.
 - New transport for `cnk sub create --kind <kind>` → extend
-  `packages/daemon/src/mcp-tools/subscribe.ts` validator + add a delivery path
+  `packages/daemon/src/rpc-tools/subscribe.ts` validator + add a delivery path
 - Cross-cutting helper used by multiple packages → propose a new package
   under `packages/<name>/` rather than reaching across paths
 
 ## Daemon discipline
 
-cnk is daemon-first. The CLI and MCP shim are thin proxies over the same
+cnk is daemon-first. The CLI and TUI are thin clients over the same
 UDS-RPC daemon. Don't add features to one surface without the other —
 behavior parity is enforced.
 
@@ -200,14 +200,8 @@ This one skill is the repo's canonical CNK subagent path, including when
 another skill wants to spawn agents or when fan-out should go through CNK
 instead of provider-native subagent APIs.
 
-From an MCP-speaking parent (Claude Code etc.):
-```ts
-mcp__cnk__dispatch({
-  agent: 'gemini',
-  intent: '...',
-  notify: [{ kind: 'file', path: '/abs/inbox/done.json' }],
-})
-```
+From a parent harness (Claude Code, Codex, etc.), invoke cnk as a shell
+command — the host agent shells out to the `cnk` CLI; there is no MCP server.
 
 From a shell (sync, gh-style):
 ```bash
@@ -219,7 +213,7 @@ cnk run --agent gemini --effort medium '...' --format summary
 For async / fan-out, `cnk dispatch` returns `{subagentId}` immediately
 and takes `--notify-exec` or `--notify-file` for push delivery.
 
-See `packages/daemon/README.md` for the full CLI/MCP surface.
+See `packages/daemon/README.md` for the full CLI surface.
 
 ## Adding a new adapter
 
@@ -250,11 +244,11 @@ See `packages/daemon/README.md` for the full CLI/MCP surface.
 - Don't recreate `CLAUDE.md` or `GEMINI.md`. This file is the contract.
 - Don't `npm publish` without an explicit decision recorded in a spec.
 - Don't add `_underscore`-prefixed fields to RPC inputs without stripping
-  them at the trust boundary (see `packages/daemon/src/mcp-tools/dispatch.ts`
-  for the pattern).
+  them at the trust boundary (see
+  `packages/daemon/src/execution/dispatch-contract.ts` for the pattern).
 - Don't claim work complete on the strength of a build pass alone — verify
-  against the documented baseline (`npm test`: adapters 270 pass + 10 skip;
-  client 2 pass; cnk 439 pass + 1 skip; event 158 pass; notify 4 pass;
+  against the documented baseline (`npm test`: adapters 284 pass + 10 skip;
+  client 2 pass; cnk 441 pass + 1 skip; event 153 pass; notify 4 pass;
   runtime 71 pass; storage 62 pass).
 - Don't use `CNK_NODE_PATH` — that workaround is retired. The daemon spawns
   under Bun directly; `process.execPath` inside a Bun process correctly
