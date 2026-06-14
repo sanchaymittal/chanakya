@@ -3,8 +3,7 @@
 Run any coding agent as a subagent from any other coding agent.
 
 cnk lets Claude Code, Codex, Gemini CLI, OpenCode, Aider, Cursor Agent, and
-other coding-agent CLIs call each other through one daemon, one CLI, one MCP
-server, and one event stream. Use the harness you like; spend the model
+other coding-agent CLIs call each other through one daemon, one CLI, and one event stream. Use the harness you like; spend the model
 subscription that fits the task.
 
 ## Why cnk
@@ -31,7 +30,7 @@ agent instead of forcing every task through one subscription or model family.
 ## Quickstart
 
 cnk ships as a single self-contained npm package. One global install pulls in
-the daemon, CLI, MCP shim, TUI, and every bundled adapter — there are no
+the daemon, CLI, TUI, and every bundled adapter — there are no
 separate `@sanchaymittal/cnk-*` packages to install.
 
 ```bash
@@ -52,8 +51,14 @@ Runtime requirements:
 
 - Bun >= 1.3 for the daemon and OpenTUI interface. The npm binary checks this
   and prints a setup error if Bun is missing.
-- Node >= 20 for the CLI wrapper and MCP shim.
+- Node >= 20 for the CLI wrapper.
 - Provider CLIs/auth for whichever adapters you dispatch.
+
+Verify the install with zero credentials — the `mock` adapter needs no API keys:
+
+```bash
+cnk run --agent mock 'hello'
+```
 
 Run one subagent and return a compact result:
 
@@ -87,11 +92,14 @@ cnk dispatch \
 | `cnk run` | Blocking, scriptable subagent calls with useful exit codes |
 | `cnk dispatch` | Async fan-out with push terminal delivery |
 | `cnk` / `cnk tui` | Interactive OpenTUI interface with AgentPicker and LiveTail |
-| `cnk serve` | MCP stdio shim for parent agents such as Claude Code |
 | `cnk tail`, `cnk transcript`, `cnk usage` | Debugging, audit trails, and burn summaries |
 
 All surfaces proxy into the same daemon. Pick by caller ergonomics, not by
 capability.
+
+### Use cnk inside a coding agent
+
+cnk's primary use is embedded inside another coding agent. A host agent (Claude Code, Codex, etc.) shells out to `cnk run` / `cnk dispatch` to delegate a bounded task to a subagent running on a different model or provider — a second opinion, a cross-provider review, or a parallel implementation slice — then reconciles the result. There is no MCP server to wire; cnk is just a CLI. The `cnk-subagents` skill (`.agents/skills/cnk-subagents/SKILL.md`) is the canonical guidance for when and how to delegate.
 
 ## Adapters And Models
 
@@ -126,12 +134,12 @@ cnk is daemon-first.
 - The daemon owns process lifecycle, adapter event streams, CloudEvents
   terminal logs, append-only JSONL control-plane stores, and notification
   delivery.
-- The CLI, MCP shim, and TUI are thin clients over the same UDS-RPC daemon.
+- The CLI and TUI are thin clients over the same UDS-RPC daemon.
 - Adapter auth stays provider-native: `~/.claude/`, `~/.codex/`,
   `~/.gemini/`, and equivalent provider homes. cnk does not hold API keys.
 - Persistent state is JSONL under `~/.cnk/`; no SQLite control plane.
 
-For full daemon, MCP, adapter, and storage details, read
+For full daemon, adapter, and storage details, read
 [`packages/daemon/README.md`](./packages/daemon/README.md).
 
 ## Security And Privacy
@@ -167,7 +175,7 @@ Before public launch, record these assets:
   a clean summary.
 - 60-75 second terminal video: fan out review/investigation tasks, show TUI
   LiveTail, terminal notification, transcript, and usage.
-- 2-5 minute narrated walkthrough: install, first run, MCP wiring, and how the
+- 2-5 minute narrated walkthrough: install, first run, and how the
   model catalog chooses routes.
 
 The public launch checklist is in [`docs/launch.md`](./docs/launch.md).
@@ -178,7 +186,7 @@ The public launch checklist is in [`docs/launch.md`](./docs/launch.md).
 packages/
   adapters/        provider adapters and canonical model catalog
   client/          daemon client helpers
-  daemon/          cnk daemon, CLI, MCP shim, and OpenTUI TUI
+  daemon/          cnk daemon, CLI, and OpenTUI TUI
   event/           CloudEvents-shaped event protocol and JSONL stores
   notify/          cnk-notify exec subscriber transport
   runtime/         runtime paths, daemon lifecycle, UDS RPC, singleton lock
