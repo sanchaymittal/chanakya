@@ -41,9 +41,9 @@ export interface AdapterModelCatalogSummary {
  * drift without forking the source. Resolver functions read the *merged*
  * catalog via {@link getAdapterModelCatalog}, never this constant directly.
  *
- * Gemini + Antigravity are the preferred subagent backends right now, so
- * their defaults intentionally bias toward those providers instead of Claude.
- * Other adapters keep deterministic defaults for callers that still pin them.
+ * Antigravity CLI is the preferred Google-backed subagent path now that Gemini
+ * CLI is transitioning out of consumer support. Other adapters keep
+ * deterministic defaults for callers that still pin them.
  */
 export const BUILTIN_ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCatalogEntry> = {
   aider: {
@@ -63,18 +63,13 @@ export const BUILTIN_ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCata
     ],
   },
   antigravity: {
-    defaultModel: 'antigravity-gemini-3.5-flash-medium',
+    defaultModel: 'auto',
     models: [
-      { id: 'antigravity-gemini-3.5-flash-low', effort: 'low' },
-      { id: 'antigravity-gemini-3.5-flash-medium', effort: 'medium' },
-      { id: 'antigravity-gemini-3.5-flash-high', effort: 'high' },
-      { id: 'antigravity-gemini-3.5-flash-high', effort: 'xhigh' },
-      { id: 'antigravity-gemini-3-flash', effort: 'low', autoSelect: false },
-      { id: 'antigravity-gemini-3.1-pro-low', effort: 'medium', autoSelect: false },
-      { id: 'antigravity-gemini-3.1-pro-high', effort: 'xhigh', autoSelect: false },
-      { id: 'antigravity-gpt-oss-120b', effort: 'high', autoSelect: false },
-      { id: 'antigravity-claude-sonnet-4-6', effort: 'high', autoSelect: false },
-      { id: 'antigravity-claude-opus-4-6-thinking', effort: 'max', autoSelect: false },
+      { id: 'auto', effort: 'low' },
+      { id: 'auto', effort: 'medium' },
+      { id: 'auto', effort: 'high' },
+      { id: 'auto', effort: 'xhigh' },
+      { id: 'auto', effort: 'max' },
     ],
   },
   auggie: {
@@ -182,7 +177,7 @@ export const BUILTIN_ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCata
   },
 }
 
-export const PREFERRED_SUBAGENT_ADAPTERS: readonly AdapterName[] = ['gemini', 'antigravity'] as const
+export const PREFERRED_SUBAGENT_ADAPTERS: readonly AdapterName[] = ['antigravity', 'codex'] as const
 
 /**
  * Native child route capability. Start with Codex only; other adapters still

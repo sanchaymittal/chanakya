@@ -16,8 +16,8 @@ import {
 } from '../src/adapters/index.js'
 
 describe('adapter model catalog', () => {
-  it('prefers gemini and antigravity for subagent routing', () => {
-    expect(PREFERRED_SUBAGENT_ADAPTERS).toEqual(['gemini', 'antigravity'])
+  it('prefers antigravity and codex for subagent routing', () => {
+    expect(PREFERRED_SUBAGENT_ADAPTERS).toEqual(['antigravity', 'codex'])
   })
 
   it('keeps gemini effort mapping explicit', () => {
@@ -29,13 +29,13 @@ describe('adapter model catalog', () => {
     expect(resolveModelForEffort('gemini', 'max')).toBe('gemini-2.5-pro')
   })
 
-  it('keeps antigravity auto-routing on the Gemini 3.5 Flash sidecar models', () => {
-    expect(defaultModelForAdapter('antigravity')).toBe('antigravity-gemini-3.5-flash-medium')
-    expect(resolveModelForEffort('antigravity', 'low')).toBe('antigravity-gemini-3.5-flash-low')
-    expect(resolveModelForEffort('antigravity', 'medium')).toBe('antigravity-gemini-3.5-flash-medium')
-    expect(resolveModelForEffort('antigravity', 'high')).toBe('antigravity-gemini-3.5-flash-high')
-    expect(resolveModelForEffort('antigravity', 'xhigh')).toBe('antigravity-gemini-3.5-flash-high')
-    expect(resolveModelForEffort('antigravity', 'max')).toBe('antigravity-gemini-3.5-flash-high')
+  it('keeps antigravity auto-routing on the official agy default model', () => {
+    expect(defaultModelForAdapter('antigravity')).toBe('auto')
+    expect(resolveModelForEffort('antigravity', 'low')).toBe('auto')
+    expect(resolveModelForEffort('antigravity', 'medium')).toBe('auto')
+    expect(resolveModelForEffort('antigravity', 'high')).toBe('auto')
+    expect(resolveModelForEffort('antigravity', 'xhigh')).toBe('auto')
+    expect(resolveModelForEffort('antigravity', 'max')).toBe('auto')
   })
 
   it('routes codex to the locally available gpt-5.5 model', () => {
@@ -54,8 +54,8 @@ describe('adapter model catalog', () => {
     expect(resolveDispatchModel({
       agent: 'antigravity',
       effort: 'low',
-      model: 'antigravity-claude-opus-4-6-thinking',
-    })).toBe('antigravity-claude-opus-4-6-thinking')
+      model: 'claude-opus-4-6-thinking',
+    })).toBe('claude-opus-4-6-thinking')
   })
 
   it('returns undefined for adapters without a default catalog model', () => {

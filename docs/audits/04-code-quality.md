@@ -37,7 +37,7 @@
 
 **P3 — `cnk run --agent opencode` has two open streaming TODOs.** [opencode.ts:749 and :763](packages/adapters/src/adapters/opencode.ts:749): "surface delta as `message` events for streaming UX (see spec §7 D8)." OpenCode shows no live streaming output. Track as a feature gap.
 
-**P3 — Two adapters exceed 800 LOC.** `gemini.ts` (1031) and `antigravity.ts` (854) — justified by external-integration/event-translation complexity, but candidates for splitting (parser vs lifecycle vs usage).
+**P3 — One adapter exceeds 800 LOC.** `gemini.ts` (1031) is justified by external-integration/event-translation complexity, but remains a candidate for splitting (parser vs lifecycle vs usage). The Antigravity adapter was later reduced to a thin official-`agy` wrapper.
 
 **P3 — Complex files only indirectly tested.** `usage.ts` (624 LOC, token/cost aggregation) and `cli.ts` (route table) have no dedicated unit test, only integration coverage. Usage/cost math is exactly the kind of logic that benefits from focused unit tests.
 
@@ -45,7 +45,7 @@
 
 ## 3. What this PR fixes
 
-- **Removes the dead root `ink` devDependency.** It was declared ([was package.json:17]) but never imported anywhere in `src`/tests/config (the TUI uses `@opentui/react`). Removed + lockfiles reconciled. (The remaining `ink@3` in the tree is a legitimate transitive of `@sanchaymittal/antigravity-cli`.) `npm audit` stays **0 critical / 0 high**; build + full suite green.
+- **Removes the dead root `ink` devDependency.** It was declared ([was package.json:17]) but never imported anywhere in `src`/tests/config (the TUI uses `@opentui/react`). Removed + lockfiles reconciled. `npm audit` stays **0 critical / 0 high**; build + full suite green. The later official-`agy` Antigravity adapter removed the remaining private-wrapper `ink@3` transitive.
 - `docs/audits/04-code-quality.md` (this file).
 
 ## 4. Deferred to follow-up issues

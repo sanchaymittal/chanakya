@@ -8,10 +8,10 @@ import process from 'node:process'
 
 const COMPLEXITIES = ['low', 'high', 'xhigh']
 const ROUTES = {
-  low: ['gemini'],
-  medium: ['gemini'],
-  high: ['antigravity', 'codex', 'gemini'],
-  xhigh: ['antigravity', 'codex', 'gemini'],
+  low: ['antigravity', 'codex'],
+  medium: ['antigravity', 'codex'],
+  high: ['antigravity', 'codex'],
+  xhigh: ['antigravity', 'codex'],
   max: ['antigravity', 'codex'],
 }
 
@@ -68,8 +68,8 @@ function adapterPrereq(adapter) {
       }
     case 'antigravity':
       return {
-        ok: existsSync(path.join(home, '.antigravity')),
-        note: 'requires ~/.antigravity and a discoverable Antigravity sidecar',
+        ok: hasCommand('agy'),
+        note: 'requires the official `agy` CLI on PATH and an authenticated Antigravity session',
       }
     default:
       return { ok: false, note: 'unknown adapter' }

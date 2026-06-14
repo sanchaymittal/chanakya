@@ -45,7 +45,7 @@ Async subagent for a parallel investigation:
 
 ```bash
 OUT="$(mktemp -t cnk-subagent.XXXXXX.jsonl)"
-cnk dispatch --agent gemini --effort high \
+cnk dispatch --agent antigravity --effort high \
   --intent 'Investigate X. Do not edit files. Return files, symbols, risks.' \
   --notify-file "$OUT"
 ```

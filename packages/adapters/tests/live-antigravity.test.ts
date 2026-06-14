@@ -1,6 +1,6 @@
 /**
- * Tier-2 live smoke. Real Antigravity sidecar call. Requires a running
- * Antigravity sidecar (~/.gemini/antigravity or legacy ~/.antigravity present).
+ * Tier-2 live smoke. Real Antigravity CLI call. Requires the official `agy`
+ * binary on PATH and an authenticated Antigravity session.
  * Skip in CI.
  *
  * Run with:
@@ -8,8 +8,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir, homedir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { dispatch } from '../../daemon/src/execution/dispatch.js'
 import { tail } from '../../daemon/src/execution/tail.js'
@@ -17,11 +18,9 @@ import { _resetForTests } from '../../storage/src/subagent-store.js'
 import { makeNotifyForTest } from './helpers/notify.js'
 
 const LIVE = process.env.CNK_LIVE_SMOKE === '1'
-const HAS_AUTH =
-  existsSync(join(homedir(), '.gemini', 'antigravity')) ||
-  existsSync(join(homedir(), '.antigravity'))
+const HAS_AGY = spawnSync('sh', ['-lc', 'command -v agy'], { stdio: 'ignore' }).status === 0
 
-const describeIfLive = LIVE && HAS_AUTH ? describe : describe.skip
+const describeIfLive = LIVE && HAS_AGY ? describe : describe.skip
 
 let tmpHome: string
 let tmpCwd: string

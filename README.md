@@ -2,7 +2,7 @@
 
 Run any coding agent as a subagent from any other coding agent.
 
-cnk lets Claude Code, Codex, Gemini CLI, OpenCode, Aider, Cursor Agent, and
+cnk lets Claude Code, Codex, Antigravity CLI, OpenCode, Aider, Cursor Agent, and
 other coding-agent CLIs call each other through one daemon, one CLI, and one event stream. Use the harness you like; spend the model
 subscription that fits the task.
 
@@ -79,7 +79,7 @@ Fan out asynchronously and get pushed terminal events:
 ```bash
 OUT="$(mktemp -t cnk-out.XXXXXX.jsonl)"
 cnk dispatch \
-  --agent gemini \
+  --agent antigravity \
   --effort high \
   --intent 'Map the adapter code paths. Do not edit files.' \
   --notify-file "$OUT"
@@ -109,10 +109,10 @@ Adapters today: `aider`, `amp`, `antigravity`, `auggie`, `claude-code`,
 
 Event fidelity varies by adapter. SDK-backed adapters (`claude-code`,
 `codex`, `opencode`, `mimo`) and `gemini` stream structured tool-call and
-tool-result events. Headless CLI adapters (`aider`, `amp`, `auggie`,
-`goose`, `openhands`, `qwen`) stream text output only — tool activity
-inside those agents is not visible to cnk. The per-adapter contract lives
-in
+tool-result events. Headless CLI adapters (`aider`, `amp`, `antigravity`,
+`auggie`, `goose`, `openhands`, `qwen`) stream text output only — tool
+activity inside those agents is not visible to cnk. The per-adapter contract
+lives in
 [`packages/adapters/src/adapters/stream-contracts.ts`](./packages/adapters/src/adapters/stream-contracts.ts).
 
 The model catalog lives in
@@ -136,7 +136,8 @@ cnk is daemon-first.
   delivery.
 - The CLI and TUI are thin clients over the same UDS-RPC daemon.
 - Adapter auth stays provider-native: `~/.claude/`, `~/.codex/`,
-  `~/.gemini/`, and equivalent provider homes. cnk does not hold API keys.
+  Antigravity/Gemini homes, and equivalent provider state. cnk does not hold
+  API keys.
 - Persistent state is JSONL under `~/.cnk/`; no SQLite control plane.
 
 For full daemon, adapter, and storage details, read
