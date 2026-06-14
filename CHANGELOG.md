@@ -3,6 +3,14 @@
 All notable changes to this project will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Removed
+- MCP stdio shim (`cnk serve`) and the `@modelcontextprotocol/sdk` dependency. The product surface is now daemon + CLI + TUI; a parent coding agent embeds cnk by shelling out to the `cnk` CLI. The subscription/signing RPC handlers are unchanged (real daemon RPC, not MCP); the `mcp-tools/` directory is renamed to `rpc-tools/`.
+
+### Added
+- Runtime-overridable model catalog: the built-in TypeScript catalog is deep-merged with an optional JSON override at `$CNK_CATALOG` (default `~/.cnk/catalog.json`). Per adapter the override may change `defaultModel` and/or fully replace the `models` list; invalid entries are dropped and a malformed file falls back to the built-in with a warning. JSON only — no code is executed in the daemon.
+
 ## [0.1.0] — 2026-06-13
 
 ### Added

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { bootStores, closeStores } from '@sanchaymittal/cnk-event'
-import { subscribe, validateTarget } from '../../../../daemon/src/mcp-tools/subscribe.js'
+import { subscribe, validateTarget } from '../../../../daemon/src/rpc-tools/subscribe.js'
 import { makeCnkHome } from '../../../../daemon/tests/helpers/jsonl-fixture.js'
 
 let fix: Awaited<ReturnType<typeof makeCnkHome>>

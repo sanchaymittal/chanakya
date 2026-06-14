@@ -1,11 +1,11 @@
 import { type DispatchOutput, dispatchOutOfProcess } from '../execution/dispatch.js'
 import { tail, type TailInput } from '../execution/tail.js'
 import { cancel, type CancelInput } from '../execution/cancel.js'
-import { subscribe, type SubscribeInput } from '../mcp-tools/subscribe.js'
-import { unsubscribe, type UnsubscribeInput } from '../mcp-tools/unsubscribe.js'
-import { listSubscriptions, type ListSubscriptionsInput } from '../mcp-tools/list-subscriptions.js'
-import { subPing, type SubPingInput } from '../mcp-tools/sub-ping.js'
-import { rotateSigningKey, type RotateSigningKeyInput } from '../mcp-tools/rotate-signing-key.js'
+import { subscribe, type SubscribeInput } from '../rpc-tools/subscribe.js'
+import { unsubscribe, type UnsubscribeInput } from '../rpc-tools/unsubscribe.js'
+import { listSubscriptions, type ListSubscriptionsInput } from '../rpc-tools/list-subscriptions.js'
+import { subPing, type SubPingInput } from '../rpc-tools/sub-ping.js'
+import { rotateSigningKey, type RotateSigningKeyInput } from '../rpc-tools/rotate-signing-key.js'
 import { validateDispatchInput } from '../execution/dispatch-contract.js'
 
 // C2 + C1: daemon-side trust boundary AND out-of-process subagent spawn.

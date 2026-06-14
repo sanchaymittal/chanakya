@@ -11,15 +11,14 @@ npm run build
 npm test
 ```
 
-Use Bun >= 1.3 for daemon/TUI work and Node >= 20 for the CLI wrapper and MCP
-shim.
+Use Bun >= 1.3 for daemon/TUI work and Node >= 20 for the CLI wrapper.
 
 ## Where Changes Go
 
 - New adapter: `packages/adapters/src/adapters/<name>.ts`, registered in
   `packages/adapters/src/adapters/index.ts`.
 - Model routing: `packages/adapters/src/adapters/catalog.ts`.
-- Daemon, CLI, MCP, and TUI changes: `packages/daemon/src/`.
+- Daemon, CLI, and TUI changes: `packages/daemon/src/`.
 - Event protocol and stores: `packages/event/src/event-protocol/`.
 - Runtime paths, daemon lifecycle, and locks: `packages/runtime/src/`.
 

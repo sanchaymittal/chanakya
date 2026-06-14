@@ -8,8 +8,8 @@ vi.mock('../src/cli/daemon-cmd.js', () => ({
   runDaemonCli: mocks.daemonRoute,
 }))
 
-vi.mock('../src/mcp/shim.js', () => {
-  throw new Error('serve route imported eagerly')
+vi.mock('../src/cli/run.js', () => {
+  throw new Error('run route imported eagerly')
 })
 
 describe('CLI route loading', () => {

@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { bootStores, closeStores, getSubStore } from '@sanchaymittal/cnk-event'
-import { subscribe } from '../../../../daemon/src/mcp-tools/subscribe.js'
-import { unsubscribe } from '../../../../daemon/src/mcp-tools/unsubscribe.js'
-import { listSubscriptions } from '../../../../daemon/src/mcp-tools/list-subscriptions.js'
-import { subPing } from '../../../../daemon/src/mcp-tools/sub-ping.js'
-import { rotateSigningKey } from '../../../../daemon/src/mcp-tools/rotate-signing-key.js'
+import { subscribe } from '../../../../daemon/src/rpc-tools/subscribe.js'
+import { unsubscribe } from '../../../../daemon/src/rpc-tools/unsubscribe.js'
+import { listSubscriptions } from '../../../../daemon/src/rpc-tools/list-subscriptions.js'
+import { subPing } from '../../../../daemon/src/rpc-tools/sub-ping.js'
+import { rotateSigningKey } from '../../../../daemon/src/rpc-tools/rotate-signing-key.js'
 import { makeCnkHome } from '../../../../daemon/tests/helpers/jsonl-fixture.js'
 
 let fix: Awaited<ReturnType<typeof makeCnkHome>>

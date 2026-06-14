@@ -15,7 +15,7 @@ aggregator for coding-agent adapters with model selection per provider.
 - **CNK daemon**: the local supervisor that owns process lifecycle, adapter
   event streams, CloudEvents terminal logs, append-only JSONL control-plane
   stores, and notification delivery.
-- **CNK CLI/MCP/TUI**: three surfaces over the same daemon behavior. Pick the
+- **CNK CLI/TUI**: two surfaces over the same daemon behavior. Pick the
   surface by caller ergonomics, not capability.
 
 ## Product Positioning
