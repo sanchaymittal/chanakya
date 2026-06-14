@@ -13,9 +13,6 @@
     "test": "npm run --workspaces --if-present test",
     "lint": "npm run --workspaces --if-present lint"
   },
-  "devDependencies": {
-    "ink": "^5.0.1"
-  },
   "overrides": {
     "shell-quote": "1.8.4",
     "fast-uri": "3.1.2"
