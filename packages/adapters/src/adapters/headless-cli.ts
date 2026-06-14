@@ -19,6 +19,10 @@ export interface HeadlessCliAdapterConfig {
   buildCommand(args: AgentAdapterStartArgs): HeadlessCliCommand
   createInitialState?(args: AgentAdapterStartArgs): any
   parseLine?(line: string, state: any): AgentEvent[] | null
+  classifyZeroExitOutput?(
+    stdoutText: string,
+    state: any,
+  ): Omit<Extract<AgentEvent, { type: 'error' }>, 'type'> | null
   onClose?(state: any, code: number | null, signal: NodeJS.Signals | null, stderrText: string): AgentEvent[] | null
 }
 
@@ -225,9 +229,7 @@ export class HeadlessCliAgentAdapter implements AgentAdapter {
       }
 
       if (cancelRequested || signal !== null) {
-        terminalEmitted = true
-        queue.push({ type: 'error', kind: 'unknown', message: 'cancelled', retryable: false })
-        queue.end()
+        finish({ type: 'error', kind: 'unknown', message: 'cancelled', retryable: false })
         return
       }
 
@@ -244,6 +246,12 @@ export class HeadlessCliAgentAdapter implements AgentAdapter {
       }
 
       if (code === 0) {
+        const stdoutText = stdoutLines.join('\n')
+        const zeroExitError = this.config.classifyZeroExitOutput?.(stdoutText, state)
+        if (zeroExitError) {
+          finish({ type: 'error', ...zeroExitError })
+          return
+        }
         finish({ type: 'done', summary: stdoutLines.join('\n') })
         return
       }
@@ -300,6 +308,7 @@ function classifyHeadlessCliError(message: string): Omit<Extract<AgentEvent, { t
   if (
     lower.includes('auth') ||
     lower.includes('login') ||
+    lower.includes('sign in') ||
     lower.includes('unauthorized') ||
     lower.includes('forbidden')
   ) {

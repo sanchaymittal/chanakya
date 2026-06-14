@@ -46,7 +46,6 @@
     "@sanchaymittal/cnk-event": "0.1.0",
     "@sanchaymittal/cnk-runtime": "0.1.0",
     "@sanchaymittal/cnk-storage": "0.1.0",
-    "@sanchaymittal/antigravity-cli": "^0.1.1",
     "@opentui/core": "^0.2.6",
     "@opentui/react": "^0.2.6",
     "chokidar": "^4.0.3",

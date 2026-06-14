@@ -205,7 +205,7 @@ command — the host agent shells out to the `cnk` CLI; there is no MCP server.
 
 From a shell (sync, gh-style):
 ```bash
-cnk run --agent gemini --effort medium '...' --format summary
+cnk run --agent antigravity --effort medium '...' --format summary
 # blocks until terminal; exit code carries terminal kind
 # --format summary keeps orchestrator output small
 ```

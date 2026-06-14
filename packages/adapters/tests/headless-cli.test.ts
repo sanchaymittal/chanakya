@@ -145,7 +145,7 @@ describe('HeadlessCliAgentAdapter', () => {
     })
   })
 
-  it('cancel kills the child and emits cancelled', async () => {
+  it('cancel kills the child and emits usage before cancelled terminal error', async () => {
     const child = fakeChild()
     const adapter = makeAdapter(child)
     const events: AgentEvent[] = []
@@ -159,6 +159,10 @@ describe('HeadlessCliAgentAdapter', () => {
 
     await run
     expect(child._killSignals).toEqual(['SIGTERM'])
+    const usageIdx = events.findIndex((event) => event.type === 'usage')
+    const errorIdx = events.findIndex((event) => event.type === 'error')
+    expect(usageIdx).toBeGreaterThanOrEqual(0)
+    expect(errorIdx).toBeGreaterThan(usageIdx)
     expect(events.at(-1)).toMatchObject({
       type: 'error',
       message: 'cancelled',

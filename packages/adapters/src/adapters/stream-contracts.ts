@@ -215,23 +215,23 @@ export const ADAPTER_STREAM_CONTRACTS: Record<AdapterName, AdapterStreamContract
   },
   antigravity: {
     version: 1,
-    transport: 'library',
+    transport: 'cli-text',
     eventFidelity: {
-      message: 'native',
-      thought: 'synthetic',
-      toolCall: 'native',
-      toolResult: 'native',
-      usage: 'estimated',
+      message: 'synthetic',
+      thought: 'unsupported',
+      toolCall: 'unsupported',
+      toolResult: 'unsupported',
+      usage: 'synthetic',
       terminal: 'synthetic',
     },
     usage: {
       scope: 'session',
-      source: 'cnk estimate from observed turns and model ratios',
+      source: 'cnk synthetic timing; Antigravity CLI print mode writes the final assistant response to stdout',
       terminalOrder: 'before-terminal',
     },
     knownLimitations: [
-      'Usage is estimated; the public antigravity wrapper does not expose provider token metadata.',
-      'Terminal done is inferred from task_complete/max-turn outcomes.',
+      'The official agy CLI currently exposes print-mode text output, not structured JSONL events.',
+      'Tool calls, tool results, and provider token usage are not visible to cnk in print mode.',
     ],
   },
   auggie: {

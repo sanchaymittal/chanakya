@@ -12,13 +12,13 @@ Primary line:
 
 GitHub description:
 
-> Dispatch Codex, Claude Code, Gemini CLI, OpenCode, Aider, Cursor Agent, and
+> Dispatch Codex, Claude Code, Antigravity CLI, OpenCode, Aider, Cursor Agent, and
 > more as ephemeral subagents via CLI, with normalized events,
 > transcripts, usage, and push completion.
 
 Launch title:
 
-> Show HN: cnk lets Claude Code, Codex, Gemini, and OpenCode call each other as subagents
+> Show HN: cnk lets Claude Code, Codex, Antigravity, and OpenCode call each other as subagents
 
 Avoid leading with "agentic OS" in launch copy. It is fine as an internal
 architecture phrase, but the public hook should be the visible behavior.

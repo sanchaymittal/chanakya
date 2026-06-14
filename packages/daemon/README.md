@@ -225,10 +225,10 @@ What it does:
 
 Default routing policy in the script:
 
-- `low` → `gemini`
-- `medium` → `gemini`
-- `high` → `antigravity`, fallback `codex`, fallback `gemini`
-- `xhigh` → `antigravity`, fallback `codex`, fallback `gemini`
+- `low` → `antigravity`, fallback `codex`
+- `medium` → `antigravity`, fallback `codex`
+- `high` → `antigravity`, fallback `codex`
+- `xhigh` → `antigravity`, fallback `codex`
 - `max` → `antigravity`, fallback `codex`
 
 The script prints JSON so an orchestrator can consume it directly. A non-zero
@@ -242,12 +242,12 @@ adapters. A direct provider CLI can be better for a one-off interactive session
 where that provider already has the exact UX you want and no parent harness
 needs to track the run.
 
-For Gemini specifically, the adapter intentionally wraps the public
-`gemini --output-format stream-json` headless surface. That means direct CLI
-and cnk use the same provider-side agent behavior; cnk's advantage is the
-normalized daemon contract, transcript storage under `~/.cnk/subagents/`, and
-session-level usage harvesting. It does not remove Gemini CLI's own startup
-prompt/autoload overhead.
+For Antigravity specifically, the adapter intentionally wraps Google's
+official `agy --print` single-prompt surface. That means direct CLI and cnk use
+the same provider-side agent behavior; cnk's advantage is the normalized daemon
+contract, transcript storage under `~/.cnk/subagents/`, and push completion
+delivery. The current `agy` print surface is text-only, so cnk cannot observe
+tool-call or provider token metadata from Antigravity runs.
 
 ## Quickstart — from a parent agent
 
@@ -258,7 +258,7 @@ fan-out with push notify:
 
 ```bash
 # blocking: exit code carries the terminal kind
-cnk run --agent gemini --effort medium --format summary 'Review this diff. Findings first.'
+cnk run --agent antigravity --effort medium --format summary 'Review this diff. Findings first.'
 
 # async: returns {subagentId}; daemon pushes the terminal envelope to --notify-*
 cnk dispatch --agent codex --effort high \
@@ -295,13 +295,15 @@ Auth: each adapter reads its provider's home dir.
   `OPENAI_API_KEY` env
 - `cursor` → Cursor Agent login or `CURSOR_API_KEY`; cnk uses print mode with
   `--output-format stream-json`
-- `gemini` → free-OAuth via `~/.gemini/oauth_creds.json` OR `GEMINI_API_KEY`
+- `antigravity` → official `agy` CLI login/session; cnk uses print mode
+- `gemini` → legacy Gemini CLI OAuth via `~/.gemini/oauth_creds.json` OR
+  `GEMINI_API_KEY`
 - `goose` → Goose provider/model settings; cnk uses `goose run --no-session`
 - `qwen` → Qwen Code `qwen auth` / API-key configuration; cnk uses headless
   `stream-json` with partial messages enabled
 - `openhands` → OpenHands settings or `LLM_*` environment; cnk uses headless
   mode
-- `opencode` / `antigravity` → respective provider home dirs
+- `opencode` → provider home dir
 
 cnk itself never holds an API key.
 
@@ -318,7 +320,7 @@ the adapter started far enough to report provider authentication failure.
 |---|---|---:|---|
 | `aider` | `configured` | env blocked | `aider` executable not found in `$PATH` |
 | `amp` | `configured` | env blocked | `amp` executable not found in `$PATH` |
-| `antigravity` | `antigravity-gemini-3.5-flash-medium` | Working | returned `CNK_ADAPTER_SMOKE_OK` |
+| `antigravity` | `auto` | not reprobed | switched to official `agy --print` after this snapshot |
 | `auggie` | `configured` | env blocked | `auggie` executable not found in `$PATH` |
 | `claude-code` | `claude-sonnet-4-6` | auth blocked | `authentication_failed` |
 | `codex` | `gpt-5.5` | Working | returned `CNK_ADAPTER_SMOKE_OK` |
@@ -339,11 +341,34 @@ PRs themselves.
 
 ## Adapter notes
 
-### Gemini adapter — known limitation
+### Antigravity adapter — official CLI surface
+
+The Antigravity adapter wraps the official `agy` binary:
+
+```bash
+agy --dangerously-skip-permissions --print-timeout 30m0s --add-dir <cwd> --print '<intent>'
+```
+
+When cnk's model catalog resolves `auto`, cnk omits `--model` and lets
+Antigravity choose the configured/default model. Manual model pins are passed
+through with `--model`; the built-in catalog intentionally exposes only
+`auto` because `agy models` is account/auth dependent. Operators can publish
+site-specific model IDs through `$CNK_CATALOG`.
+
+The current public `agy --print` surface returns plain text, not structured
+JSONL. cnk therefore emits stdout lines as `message` events and synthetic
+session usage; it cannot currently surface Antigravity tool calls, tool
+results, or provider token counts.
+
+### Gemini adapter — legacy limitation
 
 The gemini adapter wraps the `gemini` CLI binary (`--output-format
 stream-json`), which is Google's documented programmatic interface. The
-CLI applies a default system prompt and autoloads `~/.gemini/gemini.md` on
+consumer Gemini CLI path stops serving requests on June 18, 2026; prefer
+`antigravity` for Google-backed consumer runs. Enterprise/API-key Gemini users
+can still pin `--agent gemini`.
+
+The CLI applies a default system prompt and autoloads `~/.gemini/gemini.md` on
 every run, costing ~20K input tokens before the user prompt. The adapter
 cannot suppress this overhead without leaving the documented public
 surface.

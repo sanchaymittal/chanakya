@@ -2,7 +2,7 @@
 |---|---|---|---|---|---|---|---|
 | `aider` | `configured` | `configured` | `configured` | `configured` | `configured` | `configured` | `gpt-5` |
 | `amp` | `configured` | `configured` | `configured` | `configured` | `configured` | `configured` | - |
-| `antigravity` | `antigravity-gemini-3.5-flash-medium` | `antigravity-gemini-3.5-flash-low` | `antigravity-gemini-3.5-flash-medium` | `antigravity-gemini-3.5-flash-high` | `antigravity-gemini-3.5-flash-high` | `antigravity-gemini-3.5-flash-high` | `antigravity-gemini-3-flash`, `antigravity-gemini-3.1-pro-low`, `antigravity-gemini-3.1-pro-high`, `antigravity-gpt-oss-120b`, `antigravity-claude-sonnet-4-6`, `antigravity-claude-opus-4-6-thinking` |
+| `antigravity` | `auto` | `auto` | `auto` | `auto` | `auto` | `auto` | - |
 | `auggie` | `configured` | `configured` | `configured` | `configured` | `configured` | `configured` | `sonnet` |
 | `claude-code` | `claude-sonnet-4-6` | `claude-haiku-4-5-20251001` | `claude-sonnet-4-6` | `claude-opus-4-6` | `claude-opus-4-6` | `claude-opus-4-6` | - |
 | `codex` | `gpt-5.5` | `gpt-4o` | `gpt-4.1` | `gpt-5` | `gpt-5.4` | `gpt-5.5` | `o3` |

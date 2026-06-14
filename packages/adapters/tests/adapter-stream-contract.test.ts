@@ -23,7 +23,8 @@ describe('adapter stream contracts', () => {
   it('makes adapter fidelity differences explicit', () => {
     expect(streamContractFor('gemini').transport).toBe('cli-jsonl')
     expect(streamContractFor('gemini').eventFidelity.thought).toBe('estimated')
-    expect(streamContractFor('antigravity').eventFidelity.usage).toBe('estimated')
+    expect(streamContractFor('antigravity').transport).toBe('cli-text')
+    expect(streamContractFor('antigravity').eventFidelity.usage).toBe('synthetic')
     expect(streamContractFor('claude-code').eventFidelity.thought).toBe('unsupported')
     expect(streamContractFor('codex').eventFidelity.toolCall).toBe('synthetic')
   })
