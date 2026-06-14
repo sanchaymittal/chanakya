@@ -13,7 +13,7 @@ Primary line:
 GitHub description:
 
 > Dispatch Codex, Claude Code, Gemini CLI, OpenCode, Aider, Cursor Agent, and
-> more as ephemeral subagents via CLI or MCP, with normalized events,
+> more as ephemeral subagents via CLI, with normalized events,
 > transcripts, usage, and push completion.
 
 Launch title:
@@ -41,7 +41,7 @@ Record before public launch:
 3. Narrated walkthrough, 2-5 minutes:
    - local preview install
    - first subagent run
-   - MCP wiring with `cnk serve`
+   - embedding cnk in a coding agent via the CLI
    - how `--effort` maps through `docs/model-catalog.md`
 
 Use a real task, not Hello World. Good demo prompt:
@@ -58,10 +58,10 @@ minimal fix plan.
 - [x] Decide packaging path: single self-contained npm package
       (`@sanchaymittal/cnk`) that bundles its internal workspace libraries.
 - [x] Replace local-preview install with the public install command.
-- [ ] Add GitHub topics: `ai-agent`, `ai-coding-assistant`, `mcp`,
+- [x] Add GitHub topics: `ai-agent`, `ai-coding-assistant`, `mcp`,
       `developer-tools`, `cli`, `typescript`, `multi-agent`,
       `agent-orchestration`, `coding-agents`, `subagents`.
-- [ ] Set GitHub description to the launch description above.
+- [x] Set GitHub description to the launch description above.
 - [ ] Add a social preview image.
 - [ ] Enable GitHub private vulnerability reporting.
 - [ ] Tag `v0.1.0`.
