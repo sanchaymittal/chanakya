@@ -60,9 +60,11 @@ describe('buildClaudeQueryOptions — spec honored', () => {
     expect((o as Record<string, unknown>).settingSources).toEqual([])
   })
 
-  it('projectContext.contractText → appendSystemPrompt carries it', () => {
+  it('projectContext.contractText → injected into the AGENT prompt (reaches subagent; appendSystemPrompt does not)', () => {
     const o = buildClaudeQueryOptions({}, { cwd: '/tmp', spec: { projectContext: { contractText: '# AGENTS.md contract' } } })
-    expect((o as Record<string, unknown>).appendSystemPrompt).toContain('# AGENTS.md contract')
+    // Must be on the agent's own prompt — top-level appendSystemPrompt is ignored in subagent shape.
+    expect(o.agents[o.agent].prompt).toContain('# AGENTS.md contract')
+    expect((o as Record<string, unknown>).appendSystemPrompt).toBeUndefined()
   })
 
   it('costBudget.effort + maxTurns → on the agent def', () => {

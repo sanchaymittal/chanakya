@@ -137,7 +137,6 @@ export function buildClaudeQueryOptions(
   thinking: { type: 'disabled' }
   env: Record<string, string>
   settingSources?: ('user' | 'project' | 'local')[]
-  appendSystemPrompt?: string
 } {
   const mode = opts.permissionMode ?? 'bypassPermissions'
   const spec = args.spec
@@ -145,7 +144,13 @@ export function buildClaudeQueryOptions(
   const preset = CLAUDE_PERSONA_PRESETS[persona]
 
   // Prompt: explicit personaPrompt > preset prompt (preset for 'worker' === CNK_AGENT_PROMPT).
-  const prompt = spec?.personaPrompt ?? preset.prompt
+  // The project contract MUST be appended to the AGENT's own prompt — NOT via
+  // top-level appendSystemPrompt, which is ignored in subagent (agent/agents) shape
+  // so the contract would never reach the worker (verified by live parity probe).
+  let prompt = spec?.personaPrompt ?? preset.prompt
+  if (spec?.projectContext?.contractText) {
+    prompt = `${prompt}\n\n# Project contract (AGENTS.md)\n${spec.projectContext.contractText}`
+  }
   // Model: explicit costBudget.model > caller model > persona default.
   const model = spec?.costBudget?.model || args.model || preset.defaultModel
   // Tools: preset's tool set (worker/custom keep Edit/Write/Skill; explorer/reviewer/planner are read-only).
@@ -212,12 +217,10 @@ export function buildClaudeQueryOptions(
   }
 
   // Suppress the operator's global ~/.claude/CLAUDE.md unless explicitly opted in.
-  const out: typeof base & { settingSources?: ('user' | 'project' | 'local')[]; appendSystemPrompt?: string } = { ...base }
+  // (contractText is injected into the agent prompt above, not here — see note.)
+  const out: typeof base & { settingSources?: ('user' | 'project' | 'local')[] } = { ...base }
   if (spec?.projectContext?.loadGlobalUserMemory === false) {
     out.settingSources = []
-  }
-  if (spec?.projectContext?.contractText) {
-    out.appendSystemPrompt = spec.projectContext.contractText
   }
   return out
 }
