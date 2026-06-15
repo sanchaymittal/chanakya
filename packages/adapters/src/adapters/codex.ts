@@ -356,6 +356,7 @@ export class CodexAgentAdapter implements AgentAdapter {
       startMs: Date.now(),
       sessionUsageEmitted: false,
     }
+    let usageModel = args.model ?? DEFAULT_MODELS[0]
 
     // Helper: emit session-level usage event if not already emitted and a
     // thread was started (§7 empty-session edge: suppress if thread.started never arrived).
@@ -368,10 +369,11 @@ export class CodexAgentAdapter implements AgentAdapter {
       // SessionConfiguredEvent has model+model_provider_id+service_tier
       // (codex-rs/protocol/src/protocol.rs:3406-3450+) but the JSONL exec
       // layer strips all but thread_id (event_processor_with_jsonl_output.rs
-      // :393-398). Until that's fixed upstream, echo args.model with a fallback
-      // to the first DEFAULT_MODELS entry so usage.model is never null.
+      // :393-398). Until that's fixed upstream, echo the effective requested
+      // model with a fallback to the first DEFAULT_MODELS entry so usage.model
+      // is never null.
       // Mirror of claude.ts:61 `args.model || 'claude-sonnet-4-6'` pattern.
-      yield buildCodexSessionUsage(session, args.model ?? DEFAULT_MODELS[0])
+      yield buildCodexSessionUsage(session, usageModel)
     }
 
     let codexThread: { runStreamed: (input: string, opts: { signal: AbortSignal }) => Promise<{ events: AsyncGenerator<unknown> }> }
@@ -384,14 +386,18 @@ export class CodexAgentAdapter implements AgentAdapter {
         baseUrl: this._options.baseUrl,
         codexPathOverride: this._options.codexPathOverride,
       })
-      // TODO: Task 3 wires args.spec into this call
-      const startOpts = buildCodexStartOptions(this._options)
+      const startOpts = buildCodexStartOptions(this._options, args.spec)
+      const threadModel = startOpts.model ?? args.model
+      usageModel = threadModel ?? DEFAULT_MODELS[0]
       codexThread = codex.startThread({
-        model: args.model,
+        model: threadModel,
         workingDirectory: args.cwd,
         skipGitRepoCheck: startOpts.skipGitRepoCheck,
         sandboxMode: startOpts.sandboxMode,
         approvalPolicy: startOpts.approvalPolicy,
+        ...(startOpts.modelReasoningEffort ? { modelReasoningEffort: startOpts.modelReasoningEffort } : {}),
+        ...(startOpts.additionalDirectories ? { additionalDirectories: startOpts.additionalDirectories } : {}),
+        ...(startOpts.networkAccessEnabled !== undefined ? { networkAccessEnabled: startOpts.networkAccessEnabled } : {}),
       }) as unknown as typeof codexThread
       yield { type: 'agent_init_ok' }
     } catch (err: unknown) {
@@ -402,9 +408,12 @@ export class CodexAgentAdapter implements AgentAdapter {
       return
     }
 
+    const personaPrefix = buildCodexPersonaPrefix(args.spec)
+    const effectiveIntent = personaPrefix ? `${personaPrefix}\n\n${args.intent}` : args.intent
+
     let stream: { events: AsyncGenerator<unknown> }
     try {
-      stream = await codexThread.runStreamed(args.intent, { signal: ac.signal })
+      stream = await codexThread.runStreamed(effectiveIntent, { signal: ac.signal })
     } catch (err: unknown) {
       // Finding L109-117: classify instead of always emitting kind:'unknown'
       yield classifyCodexError(err)
@@ -497,6 +506,10 @@ export class CodexAgentAdapter implements AgentAdapter {
 
   async cancel(): Promise<void> {
     this._abort?.abort()
+  }
+
+  planSpec(spec: SubagentSpec | undefined, _args: AgentAdapterStartArgs): AppliedSpec {
+    return buildCodexAppliedSpec(spec)
   }
 }
 
