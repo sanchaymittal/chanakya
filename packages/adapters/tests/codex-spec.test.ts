@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildCodexAppliedSpec, buildCodexPersonaPrefix } from '../src/adapters/codex.js'
+import { buildCodexAppliedSpec, buildCodexPersonaPrefix, buildCodexStartOptions } from '../src/adapters/codex.js'
 
 describe('buildCodexAppliedSpec', () => {
   it('reproduced persona + os-sandbox + config-enable skills; ceiling 0.85 when fully honored', () => {
@@ -82,5 +82,50 @@ describe('buildCodexAppliedSpec undefined baseline', () => {
     expect(a.costBudget.ephemeral).toBe(false)
     expect(a.ceiling).toBeCloseTo(0.85)
     expect(a.unsupported).toEqual([])
+  })
+})
+
+describe('buildCodexStartOptions — spec → ThreadOptions', () => {
+  it('no spec → unchanged baseline (workspace-write, never, no extras)', () => {
+    const o = buildCodexStartOptions({})
+    expect(o.sandboxMode).toBe('workspace-write')
+    expect(o.approvalPolicy).toBe('never')
+    expect(o.skipGitRepoCheck).toBe(false)
+    expect(o.model).toBeUndefined()
+    expect(o.modelReasoningEffort).toBeUndefined()
+    expect(o.additionalDirectories).toBeUndefined()
+    expect(o.networkAccessEnabled).toBeUndefined()
+  })
+
+  it('confinement.mode read-only → sandbox read-only; unconfined → danger-full-access; workspace-write preserves', () => {
+    expect(buildCodexStartOptions({}, { confinement: { mode: 'read-only' } }).sandboxMode).toBe('read-only')
+    expect(buildCodexStartOptions({}, { confinement: { mode: 'unconfined' } }).sandboxMode).toBe('danger-full-access')
+    expect(buildCodexStartOptions({}, { confinement: { mode: 'workspace-write' } }).sandboxMode).toBe('workspace-write')
+  })
+
+  it('spec confinement overrides non-default opts.sandboxMode', () => {
+    const o = buildCodexStartOptions(
+      { sandboxMode: 'danger-full-access' },
+      { confinement: { mode: 'read-only' } }
+    )
+    expect(o.sandboxMode).toBe('read-only')
+  })
+
+  it('costBudget.effort max → xhigh; writableRoots/network/model threaded', () => {
+    const o = buildCodexStartOptions({}, {
+      costBudget: { effort: 'max', model: 'gpt-5' },
+      confinement: { mode: 'workspace-write', writableRoots: ['/tmp/x'], network: true },
+    })
+    expect(o.modelReasoningEffort).toBe('xhigh')
+    expect(o.additionalDirectories).toEqual(['/tmp/x'])
+    expect(o.networkAccessEnabled).toBe(true)
+    expect(o.model).toBe('gpt-5')
+  })
+
+  it('effort passthrough: high → high, medium → medium, low → low', () => {
+    expect(buildCodexStartOptions({}, { costBudget: { effort: 'high' } }).modelReasoningEffort).toBe('high')
+    expect(buildCodexStartOptions({}, { costBudget: { effort: 'medium' } }).modelReasoningEffort).toBe('medium')
+    expect(buildCodexStartOptions({}, { costBudget: { effort: 'low' } }).modelReasoningEffort).toBe('low')
+    expect(buildCodexStartOptions({}, { costBudget: { effort: 'xhigh' } }).modelReasoningEffort).toBe('xhigh')
   })
 })

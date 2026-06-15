@@ -230,18 +230,69 @@ export interface CodexAdapterOptions {
 }
 
 /**
+ * Map SubagentSpec confinement.mode → Codex sandboxMode.
+ * undefined → undefined (caller falls back to opts/default).
+ */
+function mapConfinementMode(
+  mode: 'read-only' | 'workspace-write' | 'unconfined' | undefined,
+): 'read-only' | 'workspace-write' | 'danger-full-access' | undefined {
+  if (mode === undefined) return undefined
+  if (mode === 'read-only') return 'read-only'
+  if (mode === 'unconfined') return 'danger-full-access'
+  return 'workspace-write'
+}
+
+/**
+ * Map SubagentSpec costBudget.effort → Codex modelReasoningEffort.
+ * 'max' maps to 'xhigh'; all other values pass through unchanged.
+ * undefined → undefined.
+ */
+function mapEffort(
+  effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | undefined,
+): 'low' | 'medium' | 'high' | 'xhigh' | undefined {
+  if (effort === undefined) return undefined
+  if (effort === 'max') return 'xhigh'
+  return effort
+}
+
+/**
  * Build the options passed to codex.startThread(). Extracted for unit tests.
  * Default values mirror the previous hardcoded posture (no regression).
+ * When spec is provided, confinement/cost settings override opts defaults.
  */
-export function buildCodexStartOptions(opts: CodexAdapterOptions = {}): {
+export function buildCodexStartOptions(
+  opts: CodexAdapterOptions = {},
+  spec?: SubagentSpec,
+): {
   sandboxMode: 'read-only' | 'workspace-write' | 'danger-full-access'
   approvalPolicy: 'never' | 'on-request' | 'on-failure' | 'untrusted'
   skipGitRepoCheck: boolean
+  model?: string
+  modelReasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh'
+  additionalDirectories?: string[]
+  networkAccessEnabled?: boolean
 } {
+  const sandboxMode =
+    mapConfinementMode(spec?.confinement?.mode) ??
+    opts.sandboxMode ??
+    'workspace-write'
+
+  const mappedEffort = mapEffort(spec?.costBudget?.effort)
+
   return {
-    sandboxMode: opts.sandboxMode ?? 'workspace-write',
+    sandboxMode,
     approvalPolicy: opts.approvalPolicy ?? 'never',
     skipGitRepoCheck: opts.skipGitRepoCheck ?? false,
+    ...(spec?.costBudget?.model !== undefined && { model: spec.costBudget.model }),
+    ...(mappedEffort !== undefined && {
+      modelReasoningEffort: mappedEffort,
+    }),
+    ...(spec?.confinement?.writableRoots !== undefined && {
+      additionalDirectories: spec.confinement.writableRoots,
+    }),
+    ...(spec?.confinement?.network !== undefined && {
+      networkAccessEnabled: spec.confinement.network,
+    }),
   }
 }
 
@@ -333,6 +384,7 @@ export class CodexAgentAdapter implements AgentAdapter {
         baseUrl: this._options.baseUrl,
         codexPathOverride: this._options.codexPathOverride,
       })
+      // TODO: Task 3 wires args.spec into this call
       const startOpts = buildCodexStartOptions(this._options)
       codexThread = codex.startThread({
         model: args.model,
