@@ -24,6 +24,7 @@ import type {
   AgentAdapterStartArgs,
   AgentEvent,
 } from '../adapter.js'
+import type { AppliedSpec, SubagentSpec, SubagentPersona } from '../spec.js'
 
 // ---------------------------------------------------------------------------
 // Session state — accumulated across all turns within one start() call.
@@ -124,6 +125,97 @@ const DEFAULT_MODELS = [
   'gpt-4o',
   'o3',
 ] as const
+
+// Persona instruction prefixes for codex headless execution.
+// Codex cannot select persona in headless mode, so persona/context/skills
+// are prepended to intent as a prefix block.
+const CODEX_PERSONA_PREFIX: Record<SubagentPersona, string> = {
+  explorer: 'You are a cnk explorer subagent: read-heavy codebase mapping. Investigate with Read/Glob/Grep/Bash. Do not edit files. Return a concise summary.',
+  reviewer: 'You are a cnk reviewer subagent: read-only critique. Do not edit files. Return findings with file:line references, then residual risks.',
+  planner: 'You are a cnk planner subagent: produce a step-by-step plan. Do not edit files.',
+  worker: 'You are a cnk worker dispatched to complete one specific task. Investigate with Read/Glob/Grep/Bash. Modify with Edit/Write. Output exactly what is asked for — no extra prose, no summaries.',
+  custom: '', // custom uses personaPrompt instead
+}
+
+/**
+ * Build instruction prefix for codex headless execution.
+ * Codex cannot select persona via SDK options, so persona/context/skills
+ * are prepended to intent. Returns '' when no spec (back-compat: intent unchanged).
+ */
+export function buildCodexPersonaPrefix(spec: SubagentSpec | undefined): string {
+  if (!spec) return ''
+
+  const lines: string[] = []
+
+  // 1. Persona instruction
+  // When persona='custom' without personaPrompt, intentionally add no persona text (silent no-op).
+  // Test covers this case in codex-spec.test.ts.
+  if (spec.persona === 'custom' && spec.personaPrompt) {
+    lines.push(spec.personaPrompt)
+  } else if (spec.persona && spec.persona !== 'custom' && spec.persona in CODEX_PERSONA_PREFIX) {
+    lines.push(CODEX_PERSONA_PREFIX[spec.persona])
+  } else if (spec.personaPrompt) {
+    lines.push(spec.personaPrompt)
+  }
+
+  // 2. Project context (AGENTS.md or CLAUDE.md excerpt)
+  if (spec.projectContext?.contractText) {
+    lines.push('')
+    lines.push('## Project Context')
+    lines.push(spec.projectContext.contractText)
+  }
+
+  // 3. Preloaded skills
+  if (spec.skills?.preload && spec.skills.preload.length > 0) {
+    lines.push('')
+    lines.push(`Preloaded skills: ${spec.skills.preload.join(', ')}`)
+  }
+
+  return lines.join('\n')
+}
+
+/**
+ * Pure fidelity report for the codex adapter. Codex runs in headless mode
+ * (persona/context/skills prepended to intent), so persona fidelity is
+ * 'reproduced' not 'native'. Cost knobs ephemeral/maxConcurrency/maxDepth
+ * are SDK-0.128-unsupported and always false/undefined.
+ */
+export function buildCodexAppliedSpec(spec: SubagentSpec | undefined): AppliedSpec {
+  const persona = spec?.persona ?? 'worker'
+  const preload = spec?.skills?.preload ?? []
+  const hasContext = Boolean(spec?.projectContext?.contractText)
+  const confMode = spec?.confinement?.mode ?? 'workspace-write'
+  const unsupported: string[] = []
+
+  // Cost knobs are codex SDK-unsupported in version 0.128.
+  if (spec?.costBudget?.ephemeral) unsupported.push('costBudget.ephemeral')
+  if (spec?.costBudget?.maxConcurrency !== undefined) unsupported.push('costBudget.maxConcurrency')
+  if (spec?.costBudget?.maxDepth !== undefined) unsupported.push('costBudget.maxDepth')
+  if (spec?.costBudget?.maxTurns !== undefined) unsupported.push('costBudget.maxTurns')
+
+  // ceiling: start at 0.85 (reproduced fidelity), subtract 0.1 per unsupported dimension.
+  const ceiling = Math.max(0, 0.85 - unsupported.length * 0.1)
+
+  return {
+    persona: { requested: spec?.persona, appliedAs: persona, fidelity: 'reproduced' },
+    projectContext: {
+      method: hasContext ? 'prompt-prepend' : 'none',
+      globalMemorySuppressed: spec?.projectContext?.loadGlobalUserMemory === false,
+    },
+    skills: { preloaded: preload, method: 'config-enable' },
+    confinement: {
+      mode: confMode,
+      enforcedBy: confMode === 'unconfined' ? 'none' : 'os-sandbox',
+    },
+    costBudget: {
+      model: spec?.costBudget?.model,
+      effort: spec?.costBudget?.effort,
+      ephemeral: false,
+    },
+    ceiling,
+    unsupported,
+  }
+}
 
 export interface CodexAdapterOptions {
   apiKey?: string
