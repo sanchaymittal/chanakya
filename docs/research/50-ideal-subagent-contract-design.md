@@ -175,12 +175,17 @@ Applied only after fidelity is satisfied. Defaults: codex effort `medium` + ephe
 | codex | ~0.85 | exec can't *select* a persona; reproduce config; SDK 0.128 lags CLI 0.139 |
 | antigravity | ~0.3 | no config surface; prompt-only; un-confinable from CLI |
 
-## 12. Open questions to resolve during build (Sonnet session)
+## 12. Open questions
 
-1. **codex developer_instructions injection** — exact channel for `codex exec` to carry custom persona instructions (config key vs prompt-prefix vs writing a `.codex/agents/*.toml` + a selection mechanism). Verify empirically.
-2. **codex SDK vs CLI** — upgrade `@openai/codex-sdk` 0.128→current (exposes subagents?) or shell `codex exec` directly for the 0.139 surface. Decide by what exposes persona/effort cleanly.
-3. **codex alternative transport** — driving codex via `app-server`/`mcp-server` would expose *native* subagent spawning (true `fidelity: native`), at the cost of a new transport. Evaluate vs reproduce-config-in-exec (simpler). Default: reproduce-config-in-exec.
-4. **claude context delivery** — confirm via live parity probe that `appendSystemPrompt` + `settingSources:[]` both suppresses the global CLAUDE.md and delivers `contractText`.
+**RESOLVED (2026-06-15 codex spike):**
+
+1. **codex developer_instructions injection** → **prompt-prefix** the persona's developer_instructions onto the intent. Confirmed: `codex exec` has no flag/config to select an agent persona (native subagents are interactive-parent-only); codex's system prompt is the `base_instructions` config key (embedded tuned "You are Codex…" persona). Overriding `base_instructions` would clobber codex's tool scaffolding/permissions block → *lower* quality. Prompt-prefix is additive on top of the tuned base — simpler **and** higher quality. Persona fidelity = `reproduced` (not `native`).
+2. **codex SDK vs CLI** → **stay on SDK 0.128.** `ThreadOptions` already exposes `model, sandboxMode, modelReasoningEffort, additionalDirectories, networkAccessEnabled, approvalPolicy` — enough for confinement + cost fidelity. The current adapter only sets 3 of them; the plan threads the rest from `spec`.
+3. **codex alternative transport (app-server/mcp-server)** → **not needed**; reproduce-config-in-exec via the SDK is sufficient. (`ephemeral` is not a `ThreadOptions` field → reported `unsupported` under SDK 0.128.)
+
+**Still open:**
+
+4. **claude context delivery** — confirm via live parity probe that `appendSystemPrompt` + `settingSources:[]` both suppresses the global CLAUDE.md and delivers `contractText`. (Implemented in PR #456; probe is verification.)
 5. **antigravity OS-jail** — separate sub-design for the Seatbelt/Landlock wrapper; until then default `read-only`.
 
 ## 13. Implementation sequencing (for the build session, not this one)
