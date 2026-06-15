@@ -5,6 +5,7 @@
  */
 
 import type { AgentAdapterStartArgs } from '../adapter.js'
+import type { AppliedSpec, SubagentSpec, SubagentPersona } from '../spec.js'
 import {
   HeadlessCliAgentAdapter,
   type HeadlessCliCommand,
@@ -13,6 +14,58 @@ import {
 const DEFAULT_MODELS = [
   'auto',
 ] as const
+
+const ANTIGRAVITY_PERSONA_PREFIX: Record<SubagentPersona, string> = {
+  explorer: 'Operate as an explorer subagent: read-heavy exploration. Investigate and report; avoid edits unless asked.',
+  reviewer: 'Operate as a reviewer subagent: read-only critique. Do not edit files; return findings with file:line references.',
+  planner: 'Operate as a planner subagent: produce a step-by-step plan; do not edit files.',
+  worker: 'Operate as a worker subagent: execute the task end-to-end and verify your work before finishing.',
+  custom: '',
+}
+
+/**
+ * agy has no persona/skill config surface, so persona + project contract are
+ * prepended to the --print intent (fidelity 'prompt-only'). Returns '' when no
+ * spec → intent unchanged. Skills are omitted (agy has no skill mechanism).
+ */
+export function buildAntigravityPersonaPrefix(spec: SubagentSpec | undefined): string {
+  if (!spec) return ''
+  const parts: string[] = []
+  if (spec.persona === 'custom' && spec.personaPrompt) parts.push(spec.personaPrompt)
+  else if (spec.persona && spec.persona !== 'custom') parts.push(ANTIGRAVITY_PERSONA_PREFIX[spec.persona])
+  else if (spec.personaPrompt) parts.push(spec.personaPrompt)
+  if (spec.projectContext?.contractText) parts.push(`Project contract:\n${spec.projectContext.contractText}`)
+  return parts.join('\n\n')
+}
+
+/**
+ * Honest fidelity report for antigravity (ceiling ~0.3). Persona/context are
+ * prompt-only; skills have no agy mechanism; confinement is unenforceable from
+ * the CLI (external OS-jail is the deferred real fix). Only costBudget.model maps.
+ */
+export function buildAntigravityAppliedSpec(spec: SubagentSpec | undefined): AppliedSpec {
+  const persona = spec?.persona ?? 'worker'
+  const confMode = spec?.confinement?.mode ?? 'unconfined'
+  const hasContext = Boolean(spec?.projectContext?.contractText)
+  const unsupported: string[] = []
+  if (spec?.skills?.preload && spec.skills.preload.length > 0) unsupported.push('skills')
+  if (spec?.confinement?.mode && spec.confinement.mode !== 'unconfined') unsupported.push('confinement')
+  if (spec?.costBudget?.effort) unsupported.push('costBudget.effort')
+  if (spec?.costBudget?.maxTurns !== undefined) unsupported.push('costBudget.maxTurns')
+  if (spec?.costBudget?.ephemeral) unsupported.push('costBudget.ephemeral')
+  if (spec?.costBudget?.maxConcurrency !== undefined) unsupported.push('costBudget.maxConcurrency')
+  if (spec?.costBudget?.maxDepth !== undefined) unsupported.push('costBudget.maxDepth')
+  const ceiling = Math.max(0, 0.4 - unsupported.length * 0.1)
+  return {
+    persona: { requested: spec?.persona, appliedAs: persona, fidelity: 'prompt-only' },
+    projectContext: { method: hasContext ? 'prompt-prepend' : 'none', globalMemorySuppressed: false },
+    skills: { preloaded: [], method: 'unsupported' },
+    confinement: { mode: confMode, enforcedBy: 'none' },
+    costBudget: { model: spec?.costBudget?.model, effort: spec?.costBudget?.effort, ephemeral: false },
+    ceiling,
+    unsupported,
+  }
+}
 
 export interface AntigravityAdapterOptions {
   /**
