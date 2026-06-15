@@ -91,13 +91,16 @@ export function buildAntigravityCommand(
     '--add-dir', args.cwd,
   ]
 
-  if (args.model && args.model !== 'auto') {
-    cliArgs.push('--model', args.model)
+  const model = args.spec?.costBudget?.model ?? args.model
+  if (model && model !== 'auto') {
+    cliArgs.push('--model', model)
   }
 
-  // Keep the user prompt in the flag value so prompts beginning with '-' do
-  // not become argv flags.
-  cliArgs.push(`--print=${args.intent}`)
+  // Prepend persona + project contract to the prompt (agy has no config surface);
+  // keep it in the flag value so prompts beginning with '-' do not become argv flags.
+  const prefix = buildAntigravityPersonaPrefix(args.spec)
+  const promptText = prefix ? `${prefix}\n\n${args.intent}` : args.intent
+  cliArgs.push(`--print=${promptText}`)
   return { command, args: cliArgs }
 }
 
@@ -135,5 +138,9 @@ export class AntigravityAgentAdapter extends HeadlessCliAgentAdapter {
       buildCommand: (args) => buildAntigravityCommand(args, options),
       classifyZeroExitOutput: classifyAntigravityZeroExitOutput,
     })
+  }
+
+  planSpec(spec: SubagentSpec | undefined, _args: AgentAdapterStartArgs): AppliedSpec {
+    return buildAntigravityAppliedSpec(spec)
   }
 }
