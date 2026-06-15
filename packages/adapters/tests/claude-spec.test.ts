@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildClaudeAppliedSpec, buildClaudeQueryOptions } from '../src/adapters/claude.js'
+import { buildClaudeAppliedSpec, buildClaudeQueryOptions, ClaudeAgentAdapter } from '../src/adapters/claude.js'
 
 describe('buildClaudeAppliedSpec', () => {
   it('native persona + native-preload skills + permission-rules confinement → high ceiling', () => {
@@ -70,5 +70,14 @@ describe('buildClaudeQueryOptions — spec honored', () => {
     const def = o.agents[o.agent] as Record<string, unknown>
     expect(def.effort).toBe('low')
     expect(def.maxTurns).toBe(8)
+  })
+})
+
+describe('ClaudeAgentAdapter.planSpec', () => {
+  it('delegates to buildClaudeAppliedSpec', () => {
+    const ad = new ClaudeAgentAdapter()
+    const applied = ad.planSpec!({ persona: 'explorer', confinement: { mode: 'read-only' } }, { intent: 'x', cwd: '/tmp' })
+    expect(applied.persona.appliedAs).toBe('explorer')
+    expect(applied.confinement.enforcedBy).toBe('permission-rules')
   })
 })

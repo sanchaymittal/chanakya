@@ -136,7 +136,7 @@ export function buildClaudeQueryOptions(
   }>
   thinking: { type: 'disabled' }
   env: Record<string, string>
-  settingSources?: string[]
+  settingSources?: ('user' | 'project' | 'local')[]
   appendSystemPrompt?: string
 } {
   const mode = opts.permissionMode ?? 'bypassPermissions'
@@ -212,7 +212,7 @@ export function buildClaudeQueryOptions(
   }
 
   // Suppress the operator's global ~/.claude/CLAUDE.md unless explicitly opted in.
-  const out: typeof base & { settingSources?: string[]; appendSystemPrompt?: string } = { ...base }
+  const out: typeof base & { settingSources?: ('user' | 'project' | 'local')[]; appendSystemPrompt?: string } = { ...base }
   if (spec?.projectContext?.loadGlobalUserMemory === false) {
     out.settingSources = []
   }
@@ -335,6 +335,10 @@ export class ClaudeAgentAdapter implements AgentAdapter {
 
   async cancel(): Promise<void> {
     this._abort?.abort()
+  }
+
+  planSpec(spec: SubagentSpec | undefined, _args: AgentAdapterStartArgs): AppliedSpec {
+    return buildClaudeAppliedSpec(spec)
   }
 }
 
