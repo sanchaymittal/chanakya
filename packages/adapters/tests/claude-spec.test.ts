@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildClaudeAppliedSpec } from '../src/adapters/claude.js'
+import { buildClaudeAppliedSpec, buildClaudeQueryOptions } from '../src/adapters/claude.js'
 
 describe('buildClaudeAppliedSpec', () => {
   it('native persona + native-preload skills + permission-rules confinement → high ceiling', () => {
@@ -31,5 +31,44 @@ describe('buildClaudeAppliedSpec', () => {
     const a = buildClaudeAppliedSpec(undefined)
     expect(a.confinement.enforcedBy).toBe('none')
     expect(a.persona.appliedAs).toBe('worker')
+  })
+})
+
+describe('buildClaudeQueryOptions — spec honored', () => {
+  it('no spec → unchanged baseline (bypassPermissions, cnk-default agent, Skill in tools)', () => {
+    const o = buildClaudeQueryOptions({}, { cwd: '/tmp' })
+    expect(o.permissionMode).toBe('bypassPermissions')
+    expect(o.agents['cnk-default'].tools).toContain('Skill')
+    expect((o as Record<string, unknown>).settingSources).toBeUndefined()
+  })
+
+  it('explorer persona → haiku + read-only tools + preset prompt', () => {
+    const o = buildClaudeQueryOptions({}, { cwd: '/tmp', spec: { persona: 'explorer' } })
+    expect(o.model).toBe('claude-haiku-4-5-20251001')
+    const def = o.agents[o.agent]
+    expect(def.tools).not.toContain('Edit')
+    expect(def.prompt).toContain('explorer')
+  })
+
+  it('skills.preload → agent def carries skills (non-deprecated channel)', () => {
+    const o = buildClaudeQueryOptions({}, { cwd: '/tmp', spec: { skills: { preload: ['code-review'] } } })
+    expect((o.agents[o.agent] as Record<string, unknown>).skills).toEqual(['code-review'])
+  })
+
+  it('loadGlobalUserMemory:false → settingSources [] (suppress global CLAUDE.md leak)', () => {
+    const o = buildClaudeQueryOptions({}, { cwd: '/tmp', spec: { projectContext: { loadGlobalUserMemory: false } } })
+    expect((o as Record<string, unknown>).settingSources).toEqual([])
+  })
+
+  it('projectContext.contractText → appendSystemPrompt carries it', () => {
+    const o = buildClaudeQueryOptions({}, { cwd: '/tmp', spec: { projectContext: { contractText: '# AGENTS.md contract' } } })
+    expect((o as Record<string, unknown>).appendSystemPrompt).toContain('# AGENTS.md contract')
+  })
+
+  it('costBudget.effort + maxTurns → on the agent def', () => {
+    const o = buildClaudeQueryOptions({}, { cwd: '/tmp', spec: { costBudget: { effort: 'low', maxTurns: 8 } } })
+    const def = o.agents[o.agent] as Record<string, unknown>
+    expect(def.effort).toBe('low')
+    expect(def.maxTurns).toBe(8)
   })
 })

@@ -111,10 +111,14 @@ export function buildClaudeAppliedSpec(spec: SubagentSpec | undefined): AppliedS
  * Build the options bag passed to sdk.query() (excluding abortController which
  * is a live object). Extracted for unit tests — callers should spread the result
  * and add `abortController` themselves.
+ *
+ * When `args.spec` is provided, persona/tools/prompt/skills/cost-budget/
+ * project-context are derived from it. When absent, behavior is identical to
+ * the previous version (backward-compat invariant).
  */
 export function buildClaudeQueryOptions(
   opts: ClaudeAdapterOptions,
-  args: Pick<AgentAdapterStartArgs, 'cwd' | 'model'>,
+  args: Pick<AgentAdapterStartArgs, 'cwd' | 'model' | 'spec'>,
 ): {
   cwd: string
   model: string
@@ -126,14 +130,51 @@ export function buildClaudeQueryOptions(
     prompt: string
     tools: string[]
     permissionMode: NonNullable<ClaudeAdapterOptions['permissionMode']>
+    skills?: string[]
+    effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+    maxTurns?: number
   }>
   thinking: { type: 'disabled' }
   env: Record<string, string>
+  settingSources?: string[]
+  appendSystemPrompt?: string
 } {
   const mode = opts.permissionMode ?? 'bypassPermissions'
-  return {
+  const spec = args.spec
+  const persona = spec?.persona ?? 'worker'
+  const preset = CLAUDE_PERSONA_PRESETS[persona]
+
+  // Prompt: explicit personaPrompt > preset prompt (preset for 'worker' === CNK_AGENT_PROMPT).
+  const prompt = spec?.personaPrompt ?? preset.prompt
+  // Model: explicit costBudget.model > caller model > persona default.
+  const model = spec?.costBudget?.model || args.model || preset.defaultModel
+  // Tools: preset's tool set (worker/custom keep Edit/Write/Skill; explorer/reviewer/planner are read-only).
+  const tools = [...preset.tools]
+
+  const agentDef: {
+    description: string
+    prompt: string
+    tools: string[]
+    permissionMode: NonNullable<ClaudeAdapterOptions['permissionMode']>
+    skills?: string[]
+    effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+    maxTurns?: number
+  } = {
+    description: 'cnk worker — focused single-task subagent',
+    prompt,
+    tools,
+    permissionMode: mode,
+  }
+  // Non-deprecated skills channel: preload full skill content via `skills`.
+  if (spec?.skills?.preload && spec.skills.preload.length > 0) {
+    agentDef.skills = [...spec.skills.preload]
+  }
+  if (spec?.costBudget?.effort) agentDef.effort = spec.costBudget.effort
+  if (spec?.costBudget?.maxTurns !== undefined) agentDef.maxTurns = spec.costBudget.maxTurns
+
+  const base = {
     cwd: args.cwd,
-    model: args.model || 'claude-sonnet-4-6',
+    model,
     permissionMode: mode,
     // Only skip permission prompts when bypassing all permissions.
     // Other modes (plan, acceptEdits, default) must NOT set this or they get
@@ -146,23 +187,11 @@ export function buildClaudeQueryOptions(
     // worker can fetch any skill on demand (matches CC Agent-tool subagent
     // behavior).
     agent: CNK_AGENT_NAME,
-    agents: {
-      [CNK_AGENT_NAME]: {
-        description: 'cnk worker — focused single-task subagent',
-        prompt: CNK_AGENT_PROMPT,
-        tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'Skill'],
-        permissionMode: mode,
-      },
-    },
+    agents: { [CNK_AGENT_NAME]: agentDef },
     // Disable adaptive thinking to match CC Agent-tool subagent setup
     // (which runs thinking-OFF by default — see r25 empirical: SDK `agent`
     // query option does NOT inherit that default, so we set it explicitly).
-    // r25 cost regression root cause was thinking still ON despite subagent
-    // shape: output 46938 vs r24 5464 (8.6× at same numTurns 21) — the gap
-    // was silent thinking blocks billed but not emitted as JSONL events.
-    // Disabling here pins the cnk worker to text-only output, target cost
-    // <$0.30/run.
-    thinking: { type: 'disabled' },
+    thinking: { type: 'disabled' as const },
     // Force 5m prompt-cache tier on cnk worker. The bundled `claude` binary's
     // 1h-allowlist contains "sdk" — without this var, cnk worker gets the 1h
     // tier ($6/Mtok write) automatically. cnk runs are one-shot audits/impls
@@ -181,6 +210,16 @@ export function buildClaudeQueryOptions(
       FORCE_PROMPT_CACHING_5M: '1',
     },
   }
+
+  // Suppress the operator's global ~/.claude/CLAUDE.md unless explicitly opted in.
+  const out: typeof base & { settingSources?: string[]; appendSystemPrompt?: string } = { ...base }
+  if (spec?.projectContext?.loadGlobalUserMemory === false) {
+    out.settingSources = []
+  }
+  if (spec?.projectContext?.contractText) {
+    out.appendSystemPrompt = spec.projectContext.contractText
+  }
+  return out
 }
 
 const DEFAULT_MODELS = [
