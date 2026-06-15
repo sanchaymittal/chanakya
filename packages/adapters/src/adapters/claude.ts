@@ -11,6 +11,7 @@ import type {
   AgentAdapterStartArgs,
   AgentEvent,
 } from '../adapter.js'
+import type { AppliedSpec, SubagentSpec, SubagentPersona } from '../spec.js'
 
 export interface ClaudeAdapterOptions {
   permissionMode?: 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions'
@@ -31,6 +32,80 @@ Investigate with Read/Glob/Grep/Bash. Modify with Edit/Write. The Skill tool is 
 Output exactly what the task brief asks for — no extra prose, no summaries, no memory writes. Do not write to ~/.claude/ or ~/.cnk/ paths.
 
 When done, stop.`
+
+interface ClaudePersonaPreset {
+  tools: string[]
+  defaultModel: string
+  prompt: string
+}
+
+export const CLAUDE_PERSONA_PRESETS: Record<SubagentPersona, ClaudePersonaPreset> = {
+  explorer: {
+    tools: ['Read', 'Glob', 'Grep', 'Bash'],
+    defaultModel: 'claude-haiku-4-5-20251001',
+    prompt: 'You are a cnk explorer subagent: read-heavy codebase mapping. Investigate with Read/Glob/Grep/Bash. Do not edit files. Return a concise summary.',
+  },
+  reviewer: {
+    tools: ['Read', 'Glob', 'Grep', 'Bash'],
+    defaultModel: 'claude-sonnet-4-6',
+    prompt: 'You are a cnk reviewer subagent: read-only critique. Do not edit files. Return findings with file:line references, then residual risks.',
+  },
+  planner: {
+    tools: ['Read', 'Glob', 'Grep', 'Bash'],
+    defaultModel: 'claude-sonnet-4-6',
+    prompt: 'You are a cnk planner subagent: produce a step-by-step plan. Do not edit files.',
+  },
+  worker: {
+    tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'Skill'],
+    defaultModel: 'claude-sonnet-4-6',
+    prompt: CNK_AGENT_PROMPT,
+  },
+  custom: {
+    tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'Skill'],
+    defaultModel: 'claude-sonnet-4-6',
+    prompt: CNK_AGENT_PROMPT,
+  },
+}
+
+/**
+ * Pure fidelity report for the claude adapter. claude is on its own native
+ * subagent mechanism, so persona/skills/context map at high fidelity; codex-only
+ * cost knobs (ephemeral, maxConcurrency, maxDepth) are reported unsupported.
+ */
+export function buildClaudeAppliedSpec(spec: SubagentSpec | undefined): AppliedSpec {
+  const persona = spec?.persona ?? 'worker'
+  const preload = spec?.skills?.preload ?? []
+  const hasContext = Boolean(spec?.projectContext?.contractText)
+  const confMode = spec?.confinement?.mode ?? 'unconfined'
+  const unsupported: string[] = []
+
+  if (spec?.costBudget?.ephemeral) unsupported.push('costBudget.ephemeral')
+  if (spec?.costBudget?.maxConcurrency !== undefined) unsupported.push('costBudget.maxConcurrency')
+  if (spec?.costBudget?.maxDepth !== undefined) unsupported.push('costBudget.maxDepth')
+
+  // ceiling: start at 1.0, subtract 0.1 per requested-but-unsupported dimension.
+  const ceiling = Math.max(0, 1 - unsupported.length * 0.1)
+
+  return {
+    persona: { requested: spec?.persona, appliedAs: persona, fidelity: 'native' },
+    projectContext: {
+      method: hasContext ? 'prompt-prepend' : 'none',
+      globalMemorySuppressed: spec?.projectContext?.loadGlobalUserMemory === false,
+    },
+    skills: { preloaded: preload, method: 'native-preload' },
+    confinement: {
+      mode: confMode,
+      enforcedBy: confMode === 'unconfined' ? 'none' : 'permission-rules',
+    },
+    costBudget: {
+      model: spec?.costBudget?.model,
+      effort: spec?.costBudget?.effort,
+      ephemeral: false,
+    },
+    ceiling,
+    unsupported,
+  }
+}
 
 /**
  * Build the options bag passed to sdk.query() (excluding abortController which
