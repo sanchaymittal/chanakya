@@ -68,3 +68,14 @@ export function emptyAppliedSpec(): AppliedSpec {
     unsupported: ['persona', 'projectContext', 'skills', 'confinement', 'costBudget'],
   }
 }
+
+import type { AgentAdapter, AgentAdapterStartArgs } from './adapter.js'
+
+/** Call the adapter's planSpec if it implements one, else the honest default. */
+export function resolveAppliedSpec(
+  adapter: AgentAdapter,
+  spec: SubagentSpec | undefined,
+  args: AgentAdapterStartArgs,
+): AppliedSpec {
+  return adapter.planSpec ? adapter.planSpec(spec, args) : emptyAppliedSpec()
+}

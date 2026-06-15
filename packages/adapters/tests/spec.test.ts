@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { emptyAppliedSpec, type SubagentSpec } from '../src/spec.js'
+import { emptyAppliedSpec, resolveAppliedSpec, type SubagentSpec } from '../src/spec.js'
+import type { AgentAdapter } from '../src/adapter.js'
 
 describe('emptyAppliedSpec', () => {
   it('declares every dimension unsupported with ceiling 0', () => {
@@ -16,5 +17,22 @@ describe('emptyAppliedSpec', () => {
   it('SubagentSpec is fully optional (empty object compiles)', () => {
     const s: SubagentSpec = {}
     expect(s).toEqual({})
+  })
+})
+
+describe('resolveAppliedSpec', () => {
+  const baseArgs = { intent: 'x', cwd: '/tmp' }
+
+  it('returns emptyAppliedSpec when the adapter has no planSpec', () => {
+    const adapter = { name: 'mock' } as unknown as AgentAdapter
+    expect(resolveAppliedSpec(adapter, undefined, baseArgs).ceiling).toBe(0)
+  })
+
+  it('delegates to the adapter planSpec when present', () => {
+    const adapter = {
+      name: 'fake',
+      planSpec: () => ({ ...emptyAppliedSpec(), ceiling: 0.5 }),
+    } as unknown as AgentAdapter
+    expect(resolveAppliedSpec(adapter, {}, baseArgs).ceiling).toBe(0.5)
   })
 })

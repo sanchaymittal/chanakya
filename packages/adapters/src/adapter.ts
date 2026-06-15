@@ -5,6 +5,7 @@
  */
 
 import type { SkillManifestEntry } from './shared.js'
+import type { SubagentSpec, AppliedSpec } from './spec.js'
 
 export interface QuotaState {
   remaining: number | 'unknown'
@@ -94,6 +95,12 @@ export interface AgentAdapterStartArgs {
    * so hides integration gaps and burns child context.
    */
   skillManifest?: readonly SkillManifestEntry[]
+  /**
+   * Subagent configuration the adapter routes to its native mechanism.
+   * Optional: when omitted, the adapter behaves exactly as before.
+   * See docs/research/50-ideal-subagent-contract-design.md.
+   */
+  spec?: SubagentSpec
 }
 
 export interface AgentAdapter {
@@ -101,4 +108,9 @@ export interface AgentAdapter {
   supportedModels(): readonly string[]
   start(args: AgentAdapterStartArgs): AsyncIterable<AgentEvent>
   cancel(): Promise<void>
+  /**
+   * Pure preview of what this adapter would honor for `spec` — no side effects,
+   * no process launch. Adapters that omit it are treated as all-unsupported.
+   */
+  planSpec?(spec: SubagentSpec | undefined, args: AgentAdapterStartArgs): AppliedSpec
 }
