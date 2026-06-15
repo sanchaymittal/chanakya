@@ -41,6 +41,8 @@ describe('dispatch audit fixes', () => {
       SUPPORTED_ADAPTERS: ['mock'],
       resolveDispatchModel: vi.fn(() => 'mock-model'),
       selectRouteType: vi.fn(() => ({ routeType: 'relay' })),
+      // buildEffectiveSpec (daemon) calls this to fold legacy skillManifest into the spec.
+      mergeLegacySkillManifest: vi.fn((spec) => spec),
       getAdapter: vi.fn(() => ({
         start: async function*() {
           throw originalError
