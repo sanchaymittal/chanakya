@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyAppliedSpec, resolveAppliedSpec, type SubagentSpec } from '../src/spec.js'
+import { emptyAppliedSpec, resolveAppliedSpec, type SubagentSpec, mergeLegacySkillManifest } from '../src/spec.js'
 import type { AgentAdapter } from '../src/adapter.js'
 
 describe('emptyAppliedSpec', () => {
@@ -34,5 +34,22 @@ describe('resolveAppliedSpec', () => {
       planSpec: () => ({ ...emptyAppliedSpec(), ceiling: 0.5 }),
     } as unknown as AgentAdapter
     expect(resolveAppliedSpec(adapter, {}, baseArgs).ceiling).toBe(0.5)
+  })
+})
+
+describe('mergeLegacySkillManifest', () => {
+  it('folds skillManifest names into spec.skills.available when not already set', () => {
+    const out = mergeLegacySkillManifest({}, [{ name: 'tdd' }, { name: 'debugging' }])
+    expect(out.skills?.available).toEqual(['tdd', 'debugging'])
+  })
+
+  it('does not overwrite an explicit spec.skills.available', () => {
+    const out = mergeLegacySkillManifest({ skills: { available: ['keep'] } }, [{ name: 'tdd' }])
+    expect(out.skills?.available).toEqual(['keep'])
+  })
+
+  it('returns the spec unchanged when manifest is empty/undefined', () => {
+    const spec = { persona: 'worker' as const }
+    expect(mergeLegacySkillManifest(spec, undefined)).toEqual(spec)
   })
 })

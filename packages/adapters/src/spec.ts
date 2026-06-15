@@ -70,6 +70,7 @@ export function emptyAppliedSpec(): AppliedSpec {
 }
 
 import type { AgentAdapter, AgentAdapterStartArgs } from './adapter.js'
+import type { SkillManifestEntry } from './shared.js'
 
 /** Call the adapter's planSpec if it implements one, else the honest default. */
 export function resolveAppliedSpec(
@@ -78,4 +79,20 @@ export function resolveAppliedSpec(
   args: AgentAdapterStartArgs,
 ): AppliedSpec {
   return adapter.planSpec ? adapter.planSpec(spec, args) : emptyAppliedSpec()
+}
+
+/**
+ * Back-compat: fold the deprecated `skillManifest` into `spec.skills.available`
+ * unless the caller already set it. Pure; returns a new spec.
+ */
+export function mergeLegacySkillManifest(
+  spec: SubagentSpec,
+  skillManifest: readonly SkillManifestEntry[] | undefined,
+): SubagentSpec {
+  if (!skillManifest || skillManifest.length === 0) return spec
+  if (spec.skills?.available && spec.skills.available.length > 0) return spec
+  return {
+    ...spec,
+    skills: { ...spec.skills, available: skillManifest.map((s) => s.name) },
+  }
 }
