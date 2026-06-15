@@ -39,32 +39,57 @@ export function buildAntigravityPersonaPrefix(spec: SubagentSpec | undefined): s
 }
 
 /**
- * Honest fidelity report for antigravity (ceiling ~0.3). Persona/context are
- * prompt-only; skills have no agy mechanism; confinement is unenforceable from
- * the CLI (external OS-jail is the deferred real fix). Only costBudget.model maps.
+ * Honest fidelity report for antigravity. Persona/context are prompt-only;
+ * skills have no agy mechanism. For confined specs cnk passes agy's native
+ * --sandbox, which hardens terminal execution, but file-tool path confinement
+ * remains unsupported by the per-run CLI surface. Only costBudget.model maps.
  */
 export function buildAntigravityAppliedSpec(spec: SubagentSpec | undefined): AppliedSpec {
   const persona = spec?.persona ?? 'worker'
   const confMode = spec?.confinement?.mode ?? 'unconfined'
+  const terminalSandboxed = confMode !== 'unconfined'
   const hasContext = Boolean(spec?.projectContext?.contractText)
   const unsupported: string[] = []
   if (spec?.skills?.preload && spec.skills.preload.length > 0) unsupported.push('skills')
-  if (spec?.confinement?.mode && spec.confinement.mode !== 'unconfined') unsupported.push('confinement')
+  if (terminalSandboxed) unsupported.push('confinement.fileAccess')
   if (spec?.costBudget?.effort) unsupported.push('costBudget.effort')
   if (spec?.costBudget?.maxTurns !== undefined) unsupported.push('costBudget.maxTurns')
   if (spec?.costBudget?.ephemeral) unsupported.push('costBudget.ephemeral')
   if (spec?.costBudget?.maxConcurrency !== undefined) unsupported.push('costBudget.maxConcurrency')
   if (spec?.costBudget?.maxDepth !== undefined) unsupported.push('costBudget.maxDepth')
-  const ceiling = Math.max(0, 0.4 - unsupported.length * 0.1)
+  const ceiling = Math.max(0, (terminalSandboxed ? 0.45 : 0.4) - unsupported.length * 0.1)
   return {
     persona: { requested: spec?.persona, appliedAs: persona, fidelity: 'prompt-only' },
     projectContext: { method: hasContext ? 'prompt-prepend' : 'none', globalMemorySuppressed: false },
     skills: { preloaded: [], method: 'unsupported' },
-    confinement: { mode: confMode, enforcedBy: 'none' },
+    confinement: { mode: confMode, enforcedBy: terminalSandboxed ? 'os-sandbox' : 'none' },
     costBudget: { model: spec?.costBudget?.model, effort: spec?.costBudget?.effort, ephemeral: false },
     ceiling,
     unsupported,
   }
+}
+
+function buildAntigravityConfinementPrefix(args: AgentAdapterStartArgs): string {
+  const mode = args.spec?.confinement?.mode
+  if (mode === 'read-only') {
+    return [
+      'Confinement contract:',
+      `- Workspace root: ${args.cwd}`,
+      '- Read and inspect only. Do not create, edit, delete, move, or rename files.',
+      '- Do not read or write paths outside the workspace root.',
+      '- If the task requires edits or broader access, stop and explain the blocked action.',
+    ].join('\n')
+  }
+  if (mode === 'workspace-write') {
+    return [
+      'Confinement contract:',
+      `- Workspace root: ${args.cwd}`,
+      '- Treat this as the only writable workspace.',
+      '- Do not read or write paths outside the workspace root.',
+      '- Use relative paths from the workspace root when editing.',
+    ].join('\n')
+  }
+  return ''
 }
 
 export interface AntigravityAdapterOptions {
@@ -85,11 +110,23 @@ export function buildAntigravityCommand(
 ): HeadlessCliCommand {
   const command = options.command ?? process.env.CNK_ANTIGRAVITY_BIN ?? 'agy'
   const printTimeout = options.printTimeout ?? '30m0s'
-  const cliArgs = [
-    '--dangerously-skip-permissions',
+  const confMode = args.spec?.confinement?.mode
+  const cliArgs: string[] = []
+
+  if (confMode === 'read-only' || confMode === 'workspace-write') {
+    cliArgs.push('--sandbox')
+  }
+
+  // agy exposes no per-run permission preset for --print. Keep unattended
+  // auto-approval for write-capable runs, but omit it for read-only runs.
+  if (confMode !== 'read-only') {
+    cliArgs.push('--dangerously-skip-permissions')
+  }
+
+  cliArgs.push(
     '--print-timeout', printTimeout,
     '--add-dir', args.cwd,
-  ]
+  )
 
   const model = args.spec?.costBudget?.model ?? args.model
   if (model && model !== 'auto') {
@@ -98,7 +135,10 @@ export function buildAntigravityCommand(
 
   // Prepend persona + project contract to the prompt (agy has no config surface);
   // keep it in the flag value so prompts beginning with '-' do not become argv flags.
-  const prefix = buildAntigravityPersonaPrefix(args.spec)
+  const prefix = [
+    buildAntigravityPersonaPrefix(args.spec),
+    buildAntigravityConfinementPrefix(args),
+  ].filter(Boolean).join('\n\n')
   const promptText = prefix ? `${prefix}\n\n${args.intent}` : args.intent
   cliArgs.push(`--print=${promptText}`)
   return { command, args: cliArgs }

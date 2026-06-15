@@ -16,14 +16,14 @@ describe('buildAntigravityPersonaPrefix', () => {
 })
 
 describe('buildAntigravityAppliedSpec', () => {
-  it('persona prompt-only, skills unsupported, confinement unenforced; low ceiling', () => {
+  it('persona prompt-only, skills unsupported, terminal sandboxed; file confinement unsupported', () => {
     const a = buildAntigravityAppliedSpec({ persona: 'worker', skills: { preload: ['tdd'] }, confinement: { mode: 'workspace-write' } })
     expect(a.persona.fidelity).toBe('prompt-only')
     expect(a.skills.method).toBe('unsupported')
-    expect(a.confinement.enforcedBy).toBe('none')
+    expect(a.confinement.enforcedBy).toBe('os-sandbox')
     expect(a.unsupported).toContain('skills')
-    expect(a.unsupported).toContain('confinement')
-    expect(a.ceiling).toBeLessThanOrEqual(0.4)
+    expect(a.unsupported).toContain('confinement.fileAccess')
+    expect(a.ceiling).toBeLessThanOrEqual(0.45)
   })
   it('unconfined request is not flagged unsupported (matches reality)', () => {
     const a = buildAntigravityAppliedSpec({ confinement: { mode: 'unconfined' } })
@@ -55,6 +55,27 @@ describe('buildAntigravityCommand — spec honored', () => {
     expect(printArg).toContain('do x')
     const mi = c.args.indexOf('--model')
     expect(c.args[mi + 1]).toBe('antigravity-gemini-3-flash')
+  })
+  it('workspace-write confinement adds agy terminal sandbox and workspace prompt contract', () => {
+    const c = buildAntigravityCommand({
+      intent: 'do x', cwd: '/repo',
+      spec: { confinement: { mode: 'workspace-write' } },
+    })
+    expect(c.args).toContain('--sandbox')
+    expect(c.args).toContain('--dangerously-skip-permissions')
+    const printArg = c.args.find((a) => a.startsWith('--print='))!
+    expect(printArg).toContain('Workspace root: /repo')
+    expect(printArg).toContain('only writable workspace')
+  })
+  it('read-only confinement adds sandbox and avoids unattended permission bypass', () => {
+    const c = buildAntigravityCommand({
+      intent: 'inspect x', cwd: '/repo',
+      spec: { confinement: { mode: 'read-only' } },
+    })
+    expect(c.args).toContain('--sandbox')
+    expect(c.args).not.toContain('--dangerously-skip-permissions')
+    const printArg = c.args.find((a) => a.startsWith('--print='))!
+    expect(printArg).toContain('Read and inspect only')
   })
 })
 
