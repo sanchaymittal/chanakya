@@ -14,6 +14,7 @@ import {
   type BurnRouteType,
   type ModelEffort,
   type RoutePreference,
+  type SubagentSpec,
 } from '@sanchaymittal/cnk-adapters'
 import {
   appendEvent,
@@ -34,6 +35,7 @@ import {
 } from '@sanchaymittal/cnk-event'
 import type { SkillManifestEntry } from '../harness/skills.js'
 import { homeCnk, writePrivateFileSync, ensurePrivateDirSync } from '@sanchaymittal/cnk-runtime'
+import { buildEffectiveSpec } from './build-spec.js'
 
 /**
  * Fallback model string used in terminal envelopes when `resolvedModel` is
@@ -72,6 +74,8 @@ export interface DispatchInput {
   parentContext?: ParentContext
   /** Compact list of parent skills for adapter-native access + terminal metadata. */
   skillManifest?: SkillManifestEntry[]
+  /** Caller-supplied SubagentSpec; merged over daemon defaults by buildEffectiveSpec. */
+  spec?: SubagentSpec
   /**
    * Internal — pre-supplied subagentId. Used by `cnk run-subagent` (the
    * out-of-process pump child) so the daemon's dispatchHandler can return
@@ -394,6 +398,10 @@ export function dispatch(
       }
 
       const runCwd = worktreePath ?? originalCwd
+      // Construct the SubagentSpec the daemon passes to adapter.start() so
+      // adapter config-fidelity (persona/projectContext/confinement/cost)
+      // activates end-to-end. Built once; reused across retry attempts.
+      const effectiveSpec = buildEffectiveSpec(input, runCwd, worktreePath !== undefined, resolvedModel)
       const maxRetries = input.retryPolicy?.maxRetries ?? 0
       let attempt = 0
 
@@ -421,6 +429,7 @@ export function dispatch(
             cwd: runCwd,
             signal: ac.signal,
             skillManifest: input.skillManifest,
+            spec: effectiveSpec,
           })) {
             if (_terminalEmitted.has(subagentId) || ac.signal.aborted) {
               break

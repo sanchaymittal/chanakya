@@ -11,6 +11,7 @@ import type {
   AgentAdapterStartArgs,
   AgentEvent,
 } from '../adapter.js'
+import type { AppliedSpec, SubagentSpec, SubagentPersona } from '../spec.js'
 
 export interface ClaudeAdapterOptions {
   permissionMode?: 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions'
@@ -32,14 +33,92 @@ Output exactly what the task brief asks for — no extra prose, no summaries, no
 
 When done, stop.`
 
+interface ClaudePersonaPreset {
+  tools: string[]
+  defaultModel: string
+  prompt: string
+}
+
+export const CLAUDE_PERSONA_PRESETS: Record<SubagentPersona, ClaudePersonaPreset> = {
+  explorer: {
+    tools: ['Read', 'Glob', 'Grep', 'Bash'],
+    defaultModel: 'claude-haiku-4-5-20251001',
+    prompt: 'You are a cnk explorer subagent: read-heavy codebase mapping. Investigate with Read/Glob/Grep/Bash. Do not edit files. Return a concise summary.',
+  },
+  reviewer: {
+    tools: ['Read', 'Glob', 'Grep', 'Bash'],
+    defaultModel: 'claude-sonnet-4-6',
+    prompt: 'You are a cnk reviewer subagent: read-only critique. Do not edit files. Return findings with file:line references, then residual risks.',
+  },
+  planner: {
+    tools: ['Read', 'Glob', 'Grep', 'Bash'],
+    defaultModel: 'claude-sonnet-4-6',
+    prompt: 'You are a cnk planner subagent: produce a step-by-step plan. Do not edit files.',
+  },
+  worker: {
+    tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'Skill'],
+    defaultModel: 'claude-sonnet-4-6',
+    prompt: CNK_AGENT_PROMPT,
+  },
+  custom: {
+    tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'Skill'],
+    defaultModel: 'claude-sonnet-4-6',
+    prompt: CNK_AGENT_PROMPT,
+  },
+}
+
+/**
+ * Pure fidelity report for the claude adapter. claude is on its own native
+ * subagent mechanism, so persona/skills/context map at high fidelity; codex-only
+ * cost knobs (ephemeral, maxConcurrency, maxDepth) are reported unsupported.
+ */
+export function buildClaudeAppliedSpec(spec: SubagentSpec | undefined): AppliedSpec {
+  const persona = spec?.persona ?? 'worker'
+  const preload = spec?.skills?.preload ?? []
+  const hasContext = Boolean(spec?.projectContext?.contractText)
+  const confMode = spec?.confinement?.mode ?? 'unconfined'
+  const unsupported: string[] = []
+
+  if (spec?.costBudget?.ephemeral) unsupported.push('costBudget.ephemeral')
+  if (spec?.costBudget?.maxConcurrency !== undefined) unsupported.push('costBudget.maxConcurrency')
+  if (spec?.costBudget?.maxDepth !== undefined) unsupported.push('costBudget.maxDepth')
+
+  // ceiling: start at 1.0, subtract 0.1 per requested-but-unsupported dimension.
+  const ceiling = Math.max(0, 1 - unsupported.length * 0.1)
+
+  return {
+    persona: { requested: spec?.persona, appliedAs: persona, fidelity: 'native' },
+    projectContext: {
+      method: hasContext ? 'prompt-prepend' : 'none',
+      globalMemorySuppressed: spec?.projectContext?.loadGlobalUserMemory === false,
+    },
+    skills: { preloaded: preload, method: 'native-preload' },
+    confinement: {
+      mode: confMode,
+      enforcedBy: confMode === 'unconfined' ? 'none' : 'permission-rules',
+    },
+    costBudget: {
+      model: spec?.costBudget?.model,
+      effort: spec?.costBudget?.effort,
+      ephemeral: false,
+    },
+    ceiling,
+    unsupported,
+  }
+}
+
 /**
  * Build the options bag passed to sdk.query() (excluding abortController which
  * is a live object). Extracted for unit tests — callers should spread the result
  * and add `abortController` themselves.
+ *
+ * When `args.spec` is provided, persona/tools/prompt/skills/cost-budget/
+ * project-context are derived from it. When absent, behavior is identical to
+ * the previous version (backward-compat invariant).
  */
 export function buildClaudeQueryOptions(
   opts: ClaudeAdapterOptions,
-  args: Pick<AgentAdapterStartArgs, 'cwd' | 'model'>,
+  args: Pick<AgentAdapterStartArgs, 'cwd' | 'model' | 'spec'>,
 ): {
   cwd: string
   model: string
@@ -51,14 +130,56 @@ export function buildClaudeQueryOptions(
     prompt: string
     tools: string[]
     permissionMode: NonNullable<ClaudeAdapterOptions['permissionMode']>
+    skills?: string[]
+    effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+    maxTurns?: number
   }>
   thinking: { type: 'disabled' }
   env: Record<string, string>
+  settingSources?: ('user' | 'project' | 'local')[]
 } {
   const mode = opts.permissionMode ?? 'bypassPermissions'
-  return {
+  const spec = args.spec
+  const persona = spec?.persona ?? 'worker'
+  const preset = CLAUDE_PERSONA_PRESETS[persona]
+
+  // Prompt: explicit personaPrompt > preset prompt (preset for 'worker' === CNK_AGENT_PROMPT).
+  // The project contract MUST be appended to the AGENT's own prompt — NOT via
+  // top-level appendSystemPrompt, which is ignored in subagent (agent/agents) shape
+  // so the contract would never reach the worker (verified by live parity probe).
+  let prompt = spec?.personaPrompt ?? preset.prompt
+  if (spec?.projectContext?.contractText) {
+    prompt = `${prompt}\n\n# Project contract (AGENTS.md)\n${spec.projectContext.contractText}`
+  }
+  // Model: explicit costBudget.model > caller model > persona default.
+  const model = spec?.costBudget?.model || args.model || preset.defaultModel
+  // Tools: preset's tool set (worker/custom keep Edit/Write/Skill; explorer/reviewer/planner are read-only).
+  const tools = [...preset.tools]
+
+  const agentDef: {
+    description: string
+    prompt: string
+    tools: string[]
+    permissionMode: NonNullable<ClaudeAdapterOptions['permissionMode']>
+    skills?: string[]
+    effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+    maxTurns?: number
+  } = {
+    description: 'cnk worker — focused single-task subagent',
+    prompt,
+    tools,
+    permissionMode: mode,
+  }
+  // Non-deprecated skills channel: preload full skill content via `skills`.
+  if (spec?.skills?.preload && spec.skills.preload.length > 0) {
+    agentDef.skills = [...spec.skills.preload]
+  }
+  if (spec?.costBudget?.effort) agentDef.effort = spec.costBudget.effort
+  if (spec?.costBudget?.maxTurns !== undefined) agentDef.maxTurns = spec.costBudget.maxTurns
+
+  const base = {
     cwd: args.cwd,
-    model: args.model || 'claude-sonnet-4-6',
+    model,
     permissionMode: mode,
     // Only skip permission prompts when bypassing all permissions.
     // Other modes (plan, acceptEdits, default) must NOT set this or they get
@@ -71,23 +192,11 @@ export function buildClaudeQueryOptions(
     // worker can fetch any skill on demand (matches CC Agent-tool subagent
     // behavior).
     agent: CNK_AGENT_NAME,
-    agents: {
-      [CNK_AGENT_NAME]: {
-        description: 'cnk worker — focused single-task subagent',
-        prompt: CNK_AGENT_PROMPT,
-        tools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'Skill'],
-        permissionMode: mode,
-      },
-    },
+    agents: { [CNK_AGENT_NAME]: agentDef },
     // Disable adaptive thinking to match CC Agent-tool subagent setup
     // (which runs thinking-OFF by default — see r25 empirical: SDK `agent`
     // query option does NOT inherit that default, so we set it explicitly).
-    // r25 cost regression root cause was thinking still ON despite subagent
-    // shape: output 46938 vs r24 5464 (8.6× at same numTurns 21) — the gap
-    // was silent thinking blocks billed but not emitted as JSONL events.
-    // Disabling here pins the cnk worker to text-only output, target cost
-    // <$0.30/run.
-    thinking: { type: 'disabled' },
+    thinking: { type: 'disabled' as const },
     // Force 5m prompt-cache tier on cnk worker. The bundled `claude` binary's
     // 1h-allowlist contains "sdk" — without this var, cnk worker gets the 1h
     // tier ($6/Mtok write) automatically. cnk runs are one-shot audits/impls
@@ -106,6 +215,14 @@ export function buildClaudeQueryOptions(
       FORCE_PROMPT_CACHING_5M: '1',
     },
   }
+
+  // Suppress the operator's global ~/.claude/CLAUDE.md unless explicitly opted in.
+  // (contractText is injected into the agent prompt above, not here — see note.)
+  const out: typeof base & { settingSources?: ('user' | 'project' | 'local')[] } = { ...base }
+  if (spec?.projectContext?.loadGlobalUserMemory === false) {
+    out.settingSources = []
+  }
+  return out
 }
 
 const DEFAULT_MODELS = [
@@ -221,6 +338,10 @@ export class ClaudeAgentAdapter implements AgentAdapter {
 
   async cancel(): Promise<void> {
     this._abort?.abort()
+  }
+
+  planSpec(spec: SubagentSpec | undefined, _args: AgentAdapterStartArgs): AppliedSpec {
+    return buildClaudeAppliedSpec(spec)
   }
 }
 
