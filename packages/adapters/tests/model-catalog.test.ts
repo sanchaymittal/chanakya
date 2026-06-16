@@ -55,6 +55,7 @@ describe('adapter model catalog', () => {
     expect(defaultModel).toMatch(/^opencode\//)
     expect(listModelsForAdapter('opencode').map((m) => m.id)).toContain(defaultModel)
     expect(defaultModel).not.toBe('opencode/nemotron-3-super-free')
+    expect(getAdapter('opencode').supportedModels()).toContain(defaultModel)
     expect(getAdapter('opencode').supportedModels()).not.toContain('opencode/nemotron-3-super-free')
   })
 
