@@ -49,7 +49,9 @@ describe('buildTerminalEnvelope', () => {
     expect(env.data['tokenUsage']).toEqual({
       inputTokens: 6, outputTokens: 28951, cacheReadTokens: 51435, cacheCreate5m: 88244, cacheCreate1h: 0,
     })
-    expect((env.data['burn'] as { costEstimate: { total: number } }).costEstimate.total).toBeGreaterThan(0)
+    expect((env.data['burn'] as { costActual: { total: number } }).costActual.total).toBeGreaterThan(0)
+    expect((env.data['burn'] as { costNormalized: { total: number } }).costNormalized.total).toBeGreaterThan(0)
+    expect((env.data['burn'] as { costActualEstimated: boolean }).costActualEstimated).toBe(true)
     expect(env.data['parentContext']).toMatchObject({ harness: 'claude-code', sessionId: '55eb86d4-c830-4070-b153-045e51d04e79' })
     expect(env.data['skillManifest']).toEqual([
       { name: 'improve-codebase-architecture', path: '/tmp/skills/improve-codebase-architecture.md', note: 'propagate architecture context' },
