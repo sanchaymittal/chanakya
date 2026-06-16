@@ -22,6 +22,7 @@ import type {
   AgentErrorKind,
   AgentEvent,
 } from '../adapter.js'
+import type { AppliedSpec, SubagentSpec } from '../spec.js'
 
 const DEFAULT_MODELS = [
   'gemini-3.5-flash',
@@ -251,6 +252,54 @@ class AsyncQueue<T> implements AsyncIterable<T>, AsyncIterator<T> {
 const INTENT_STDIN_THRESHOLD = 32 * 1024 // 32 KB
 
 /**
+ * Prepend the project contract (AGENTS.md/CLAUDE.md) to the intent, mirroring
+ * claude.ts's agent-prompt prepend. gemini has no native subagent/persona
+ * mechanism (unlike claude's `agents` option), so the contract can only reach
+ * the model via the prompt text itself — fidelity is 'prompt-prepend', not
+ * 'native-inject'. Returns the intent unchanged when no contractText is set.
+ */
+export function applyGeminiProjectContext(intent: string, spec: SubagentSpec | undefined): string {
+  if (!spec?.projectContext?.contractText) return intent
+  return `# Project contract (AGENTS.md)\n${spec.projectContext.contractText}\n\n${intent}`
+}
+
+/**
+ * Pure fidelity report for the gemini adapter. gemini-cli has no persona,
+ * skills, or confinement surface — only the project contract (prompt-prepend)
+ * and costBudget.model map onto the CLI's actual capabilities.
+ */
+export function buildGeminiAppliedSpec(spec: SubagentSpec | undefined): AppliedSpec {
+  const persona = spec?.persona ?? 'worker'
+  const hasContext = Boolean(spec?.projectContext?.contractText)
+  const confMode = spec?.confinement?.mode ?? 'unconfined'
+  const unsupported: string[] = []
+
+  if (spec?.persona) unsupported.push('persona')
+  if (spec?.skills?.preload && spec.skills.preload.length > 0) unsupported.push('skills')
+  if (confMode !== 'unconfined') unsupported.push('confinement')
+  if (spec?.costBudget?.effort) unsupported.push('costBudget.effort')
+  if (spec?.costBudget?.maxTurns !== undefined) unsupported.push('costBudget.maxTurns')
+  if (spec?.costBudget?.ephemeral) unsupported.push('costBudget.ephemeral')
+  if (spec?.costBudget?.maxConcurrency !== undefined) unsupported.push('costBudget.maxConcurrency')
+  if (spec?.costBudget?.maxDepth !== undefined) unsupported.push('costBudget.maxDepth')
+
+  const ceiling = Math.max(0, 0.4 - unsupported.length * 0.05)
+
+  return {
+    persona: { requested: spec?.persona, appliedAs: persona, fidelity: 'prompt-only' },
+    projectContext: {
+      method: hasContext ? 'prompt-prepend' : 'none',
+      globalMemorySuppressed: false,
+    },
+    skills: { preloaded: [], method: 'unsupported' },
+    confinement: { mode: confMode, enforcedBy: 'none' },
+    costBudget: { model: spec?.costBudget?.model, effort: spec?.costBudget?.effort, ephemeral: false },
+    ceiling,
+    unsupported,
+  }
+}
+
+/**
  * Build the gemini spawn argument list and determine whether intent should be
  * delivered via stdin (returns non-null stdinData) or via -p flag (null).
  *
@@ -396,7 +445,7 @@ export class GeminiAgentAdapter implements AgentAdapter {
     yield { type: 'agent_init_started' }
 
     const { spawnArgs, stdinData } = buildSpawnArgs({
-      intent: args.intent,
+      intent: applyGeminiProjectContext(args.intent, args.spec),
       model: args.model,
     })
 
@@ -587,6 +636,10 @@ export class GeminiAgentAdapter implements AgentAdapter {
       terminateChildWithGrace(child)
     }
     this._activeChildren.clear()
+  }
+
+  planSpec(spec: SubagentSpec | undefined, _args: AgentAdapterStartArgs): AppliedSpec {
+    return buildGeminiAppliedSpec(spec)
   }
 }
 

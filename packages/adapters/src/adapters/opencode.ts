@@ -19,6 +19,7 @@
  */
 
 import type { AgentAdapter, AgentAdapterStartArgs, AgentEvent } from '../adapter.js'
+import type { AppliedSpec, SubagentSpec } from '../spec.js'
 
 export interface OpencodeAdapterOptions {
   permissionMode?: 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions'
@@ -81,6 +82,55 @@ const DEFAULT_SUPPORTED_MODELS = [
   'anthropic/claude-sonnet-4-6',   // CI-allow-literal — direct anthropic key
   'openai/gpt-4.1',                // CI-allow-literal — direct openai key
 ] as const
+
+/**
+ * Prepend the project contract (AGENTS.md/CLAUDE.md) to the intent, mirroring
+ * claude.ts's agent-prompt prepend. opencode's `build` agent has no native
+ * subagent/persona config surface exposed via the SDK, so the contract can
+ * only reach the model via the prompt text itself — fidelity is
+ * 'prompt-prepend', not 'native-inject'. Returns the intent unchanged when no
+ * contractText is set.
+ */
+export function applyOpencodeProjectContext(intent: string, spec: SubagentSpec | undefined): string {
+  if (!spec?.projectContext?.contractText) return intent
+  return `# Project contract (AGENTS.md)\n${spec.projectContext.contractText}\n\n${intent}`
+}
+
+/**
+ * Pure fidelity report for the opencode adapter. The SDK's `build` agent has
+ * no persona, skills, or confinement config surface — only the project
+ * contract (prompt-prepend) and costBudget.model map onto real capabilities.
+ */
+export function buildOpencodeAppliedSpec(spec: SubagentSpec | undefined): AppliedSpec {
+  const persona = spec?.persona ?? 'worker'
+  const hasContext = Boolean(spec?.projectContext?.contractText)
+  const confMode = spec?.confinement?.mode ?? 'unconfined'
+  const unsupported: string[] = []
+
+  if (spec?.persona) unsupported.push('persona')
+  if (spec?.skills?.preload && spec.skills.preload.length > 0) unsupported.push('skills')
+  if (confMode !== 'unconfined') unsupported.push('confinement')
+  if (spec?.costBudget?.effort) unsupported.push('costBudget.effort')
+  if (spec?.costBudget?.maxTurns !== undefined) unsupported.push('costBudget.maxTurns')
+  if (spec?.costBudget?.ephemeral) unsupported.push('costBudget.ephemeral')
+  if (spec?.costBudget?.maxConcurrency !== undefined) unsupported.push('costBudget.maxConcurrency')
+  if (spec?.costBudget?.maxDepth !== undefined) unsupported.push('costBudget.maxDepth')
+
+  const ceiling = Math.max(0, 0.4 - unsupported.length * 0.05)
+
+  return {
+    persona: { requested: spec?.persona, appliedAs: persona, fidelity: 'prompt-only' },
+    projectContext: {
+      method: hasContext ? 'prompt-prepend' : 'none',
+      globalMemorySuppressed: false,
+    },
+    skills: { preloaded: [], method: 'unsupported' },
+    confinement: { mode: confMode, enforcedBy: 'none' },
+    costBudget: { model: spec?.costBudget?.model, effort: spec?.costBudget?.effort, ephemeral: false },
+    ceiling,
+    unsupported,
+  }
+}
 
 export class OpencodeAgentAdapter implements AgentAdapter {
   readonly name = 'opencode' as const
@@ -216,7 +266,7 @@ export class OpencodeAgentAdapter implements AgentAdapter {
         body: {
           model: { providerID, modelID },
           agent: 'build',
-          parts: [{ type: 'text', text: args.intent }],
+          parts: [{ type: 'text', text: applyOpencodeProjectContext(args.intent, args.spec) }],
         },
       })
 
@@ -433,6 +483,10 @@ export class OpencodeAgentAdapter implements AgentAdapter {
         .catch((err: unknown) => console.error('[opencode] session.abort failed:', err))
     }
     this._abort?.abort()
+  }
+
+  planSpec(spec: SubagentSpec | undefined, _args: AgentAdapterStartArgs): AppliedSpec {
+    return buildOpencodeAppliedSpec(spec)
   }
 }
 
