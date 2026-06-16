@@ -117,9 +117,9 @@ export const BUILTIN_ADAPTER_MODEL_CATALOG: Record<AdapterName, AdapterModelCata
     models: [],
   },
   opencode: {
-    defaultModel: 'opencode/nemotron-3-super-free',
+    defaultModel: 'opencode/nemotron-3-ultra-free',
     models: [
-      { id: 'opencode/nemotron-3-super-free', effort: 'low' },
+      { id: 'opencode/nemotron-3-ultra-free', effort: 'low' },
       { id: 'opencode/deepseek-v4-flash-free', effort: 'medium', autoSelect: false },
       { id: 'opencode/minimax-m2.7', effort: 'medium', autoSelect: false },
       { id: 'opencode/gemini-3.1-pro', effort: 'high', autoSelect: false },
