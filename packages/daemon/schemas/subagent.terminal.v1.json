@@ -59,7 +59,7 @@
     "burn": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["adapter", "model", "effort", "routeType", "terminalKind", "wallMs", "inputTokens", "outputTokens", "cacheTokens", "costEstimate"],
+      "required": ["adapter", "model", "effort", "routeType", "terminalKind", "wallMs", "inputTokens", "outputTokens", "cacheTokens", "costActual", "costActualEstimated", "costNormalized"],
       "properties": {
         "adapter": { "type": "string", "maxLength": 128 },
         "model": { "type": "string", "maxLength": 128 },
@@ -80,7 +80,9 @@
         "inputTokens": { "type": "integer", "minimum": 0 },
         "outputTokens": { "type": "integer", "minimum": 0 },
         "cacheTokens": { "$ref": "#/$defs/burnCacheTokens" },
-        "costEstimate": { "$ref": "#/$defs/burnCostEstimate" }
+        "costActual": { "$ref": "#/$defs/burnCostEstimate" },
+        "costActualEstimated": { "type": "boolean" },
+        "costNormalized": { "$ref": "#/$defs/burnCostEstimate" }
       }
     },
     "burnCacheTokens": {
