@@ -32,7 +32,9 @@ const SAMPLE_DONE_ENVELOPE = {
       inputTokens: 1,
       outputTokens: 2,
       cacheTokens: { readTokens: 0, create5m: 0, create1h: 0, total: 0 },
-      costEstimate: { input: 0, output: 0, cacheCreate5m: 0, cacheCreate1h: 0, cacheRead: 0, total: 0 },
+      costActual: { input: 0, output: 0, cacheCreate5m: 0, cacheCreate1h: 0, cacheRead: 0, total: 0 },
+      costActualEstimated: false,
+      costNormalized: { input: 0, output: 0, cacheCreate5m: 0, cacheCreate1h: 0, cacheRead: 0, total: 0 },
     },
   },
 }

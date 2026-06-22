@@ -33,7 +33,19 @@ export interface BurnSummary {
     create1h: number
     total: number
   }
-  costEstimate: BurnCostEstimate
+  /**
+   * Honest real spend. 0 is correct for genuinely free tiers (e.g. gemini
+   * free-oauth). For a paid adapter whose SDK doesn't expose price, this is
+   * imputed from costNormalized and `costActualEstimated` is set true.
+   */
+  costActual: BurnCostEstimate
+  /** True when costActual was imputed (tokens × reference price) rather than reported by the adapter's own SDK/API. */
+  costActualEstimated: boolean
+  /**
+   * tokens × public-API reference price, always computed regardless of
+   * pricing tier — used for cross-adapter quality-per-$ comparison.
+   */
+  costNormalized: BurnCostEstimate
 }
 
 interface PricingRow {
@@ -48,7 +60,23 @@ const PRICING: Record<string, PricingRow> = {
   'claude-sonnet-4-6': { input: 3, output: 15, cacheCreate5m: 3.75, cacheCreate1h: 6, cacheRead: 0.3 },
   'claude-haiku-4-5': { input: 1, output: 5, cacheCreate5m: 1.25, cacheCreate1h: 2, cacheRead: 0.1 },
   'claude-opus-4-6': { input: 15, output: 75, cacheCreate5m: 18.75, cacheCreate1h: 30, cacheRead: 1.5 },
+  // Public reference rates (no cache-write/read tiers published; reuse input
+  // rate for cache-create and a nominal discount for cache-read so
+  // costNormalized stays comparable across adapters rather than zeroing out).
+  'gpt-5.5': { input: 1.75, output: 14, cacheCreate5m: 1.75, cacheCreate1h: 1.75, cacheRead: 0.175 },
+  'gpt-5': { input: 1.25, output: 10, cacheCreate5m: 1.25, cacheCreate1h: 1.25, cacheRead: 0.125 },
+  'gpt-4o': { input: 2.5, output: 10, cacheCreate5m: 2.5, cacheCreate1h: 2.5, cacheRead: 1.25 },
+  'gemini-2.5-flash': { input: 0.3, output: 2.5, cacheCreate5m: 0.3, cacheCreate1h: 0.3, cacheRead: 0.075 },
+  'gemini-2.5-pro': { input: 1.25, output: 10, cacheCreate5m: 1.25, cacheCreate1h: 1.25, cacheRead: 0.31 },
 }
+
+/**
+ * Adapter serviceTier values that are genuinely free (no real spend to
+ * impute). Used to decide whether a reported costUsd of 0 means "free tier"
+ * (costActual stays 0, not flagged) vs "paid but unreported" (costActual
+ * falls back to costNormalized, flagged costActualEstimated).
+ */
+export const FREE_TIER_SERVICE_TIERS: readonly string[] = ['free-oauth']
 
 function zeroCost(): BurnCostEstimate {
   return { input: 0, output: 0, cacheCreate5m: 0, cacheCreate1h: 0, cacheRead: 0, total: 0 }
@@ -85,11 +113,16 @@ export interface BuildBurnSummaryArgs {
   effort?: ModelEffort | null
   routeType?: BurnRouteType
   terminalKind?: BurnTerminalKind | null
-  costEstimate?: BurnCostEstimate
+  /** Real spend reported by the adapter's own SDK/API, when available. Omit when the adapter has no real-cost signal at all (costActual falls back to the normalized estimate, flagged). */
+  costActual?: BurnCostEstimate
+  /** Set true when the adapter is on a genuinely free/no-cost tier (e.g. gemini free-oauth) so costActual of 0 is NOT treated as an estimate. */
+  costActualIsFree?: boolean
 }
 
 export function buildBurnSummary(a: BuildBurnSummaryArgs): BurnSummary {
-  const costEstimate = a.costEstimate ?? estimateBurnCost(a.model, a.tokenUsage)
+  const costNormalized = estimateBurnCost(a.model, a.tokenUsage)
+  const costActual = a.costActual ?? (a.costActualIsFree ? zeroCost() : costNormalized)
+  const costActualEstimated = a.costActual === undefined && !a.costActualIsFree
   return {
     adapter: a.adapter,
     model: a.model,
@@ -105,6 +138,8 @@ export function buildBurnSummary(a: BuildBurnSummaryArgs): BurnSummary {
       create1h: a.tokenUsage.cacheCreate1h,
       total: a.tokenUsage.cacheReadTokens + a.tokenUsage.cacheCreate5m + a.tokenUsage.cacheCreate1h,
     },
-    costEstimate,
+    costActual,
+    costActualEstimated,
+    costNormalized,
   }
 }

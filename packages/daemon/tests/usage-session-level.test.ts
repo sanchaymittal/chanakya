@@ -70,6 +70,51 @@ describe('computeUsage — adapter session-level fallback', () => {
       inputTokens: 1200,
       outputTokens: 100,
     })
+    // gemini free-oauth: costActual is honestly 0 (not an estimate), but
+    // costNormalized still reflects tokens × public reference price so the
+    // run is comparable to paid adapters on a quality-per-$ basis.
+    expect(result.burn.costActual.total).toBe(0)
+    expect(result.burn.costActualEstimated).toBe(false)
+    expect(result.burn.costNormalized.total).toBeGreaterThan(0)
+  })
+
+  it('paid adapter with no real-cost signal (codex-style serviceTier): costActual is imputed and flagged', () => {
+    const subagentId = '00000000-0000-4000-8000-000000000125'
+    const subagentsDir = join(dir, 'subagents')
+    mkdirSync(subagentsDir, { recursive: true })
+    const subagentJsonlPath = join(subagentsDir, `${subagentId}.jsonl`)
+    writeFileSync(subagentJsonlPath, [
+      JSON.stringify({
+        ts: '2026-05-19T00:00:00.000Z',
+        event: { type: 'subagent_started', agent: 'codex', model: 'gpt-5.5', cwd: '/repo' },
+      }),
+      JSON.stringify({
+        ts: '2026-05-19T00:00:02.500Z',
+        event: {
+          type: 'usage',
+          sessionLevel: true,
+          inputTokens: 1200,
+          outputTokens: 100,
+          cachedTokens: 30,
+          model: 'gpt-5.5',
+          sessionId: 'codex-session-1',
+          costUsd: 0,
+          durationMs: 2300,
+          numTurns: 1,
+          serviceTier: 'codex',
+        },
+      }),
+      JSON.stringify({
+        ts: '2026-05-19T00:00:03.000Z',
+        event: { type: 'done', summary: 'ok' },
+      }),
+    ].join('\n') + '\n')
+
+    const result = computeUsage(subagentId, { subagentJsonlPath })
+
+    expect(result.burn.costNormalized.total).toBeGreaterThan(0)
+    expect(result.burn.costActual.total).toBe(result.burn.costNormalized.total)
+    expect(result.burn.costActualEstimated).toBe(true)
   })
 
   it('aggregates CNK usage events when an adapter has no session-level sidecar', () => {

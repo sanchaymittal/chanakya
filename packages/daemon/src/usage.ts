@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, parse as parsePath, resolve } from 'node:path'
-import { buildBurnSummary, estimateBurnCost, type BurnSummary } from '@sanchaymittal/cnk-event'
+import { buildBurnSummary, estimateBurnCost, FREE_TIER_SERVICE_TIERS, type BurnSummary } from '@sanchaymittal/cnk-event'
 import { TERMINAL_TYPES } from '@sanchaymittal/cnk-adapters'
 
 const DEFAULT_MODEL = 'claude-sonnet-4-6'
@@ -495,7 +495,7 @@ export function computeUsage(subagentId: string, opts: ComputeUsageOptions = {})
       cacheCreate5m: tokens.cacheCreate5m,
       cacheCreate1h: tokens.cacheCreate1h,
     },
-    costEstimate: cost,
+    costActual: cost,
     wallMs: metadata.wallMs,
   })
 
@@ -533,6 +533,14 @@ function buildUsageFromCnkSessionEvent(
     cacheRead: 0,
     total: typeof usage.costUsd === 'number' ? usage.costUsd : 0,
   }
+  // The adapter only reports a real costUsd for tiers that expose pricing
+  // (e.g. claude-code session JSONL above). Elsewhere costUsd is hardcoded
+  // 0 either because the tier is genuinely free (serviceTier free-oauth) or
+  // because the SDK/CLI exposes no pricing at all (codex, cursor, qwen,
+  // headless-cli) — in the latter case fall through to the normalized
+  // estimate so costActual isn't a misleading "free".
+  const isFreeTier = usage.serviceTier !== undefined && FREE_TIER_SERVICE_TIERS.includes(usage.serviceTier)
+  const hasReportedCost = typeof usage.costUsd === 'number' && usage.costUsd > 0
   const burn = buildBurnSummary({
     adapter: metadata.agent ?? 'unknown',
     model,
@@ -545,7 +553,8 @@ function buildUsageFromCnkSessionEvent(
       cacheCreate5m: tokens.cacheCreate5m,
       cacheCreate1h: tokens.cacheCreate1h,
     },
-    costEstimate: cost,
+    ...(hasReportedCost ? { costActual: cost } : {}),
+    costActualIsFree: !hasReportedCost && isFreeTier,
     wallMs: metadata.wallMs,
   })
 

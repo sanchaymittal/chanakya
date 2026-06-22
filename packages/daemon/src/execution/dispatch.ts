@@ -27,8 +27,10 @@ import {
   buildTerminalEnvelope,
   createTransientSubs,
   emit,
+  FREE_TIER_SERVICE_TIERS,
   getPidStore,
   getSeqStore,
+  type BurnCostEstimate,
   type NotifyTarget,
   type ParentContext,
   type TokenUsage,
@@ -184,6 +186,25 @@ export function _resetTerminalEmittedForTests(): void {
   _terminalEmitted.clear()
 }
 
+/**
+ * Real-spend signal accumulated from `usage` events alongside tokenUsage.
+ * `costUsd` is the adapter-reported real cost (0 if unreported or free);
+ * `serviceTier` discriminates free tiers (e.g. 'free-oauth') from paid tiers
+ * that simply don't expose pricing — see FREE_TIER_SERVICE_TIERS.
+ */
+interface CostInfo {
+  costUsd: number
+  serviceTier: string | undefined
+}
+
+function costActualFromCostInfo(cost: CostInfo): { costActual?: BurnCostEstimate; costActualIsFree?: boolean } {
+  if (cost.costUsd > 0) {
+    return { costActual: { input: 0, output: 0, cacheCreate5m: 0, cacheCreate1h: 0, cacheRead: 0, total: cost.costUsd } }
+  }
+  const isFree = cost.serviceTier !== undefined && FREE_TIER_SERVICE_TIERS.includes(cost.serviceTier)
+  return { costActualIsFree: isFree }
+}
+
 async function emitTerminalEnvelope(
   subagentId: string,
   agent: string,
@@ -195,6 +216,7 @@ async function emitTerminalEnvelope(
   startedAt: number,
   parentContext: ParentContext | undefined,
   skillManifest: SkillManifestEntry[] | undefined,
+  costInfo: CostInfo = { costUsd: 0, serviceTier: undefined },
 ): Promise<void> {
   const env = buildTerminalEnvelope({
     subagentId,
@@ -208,6 +230,7 @@ async function emitTerminalEnvelope(
     parentContext: parentContext ?? {},
     skillManifest,
     sequence: await getSeqStore().nextSubjectSeq(subagentId),
+    ...costActualFromCostInfo(costInfo),
   })
   try {
     await emit(env)
@@ -337,6 +360,7 @@ export function dispatch(
     const tokenUsage: TokenUsage = {
       inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreate5m: 0, cacheCreate1h: 0,
     }
+    const costInfo: CostInfo = { costUsd: 0, serviceTier: undefined }
     // Block on transient-sub creation BEFORE pumping events so the first
     // terminal emit fan-out sees the row in the projection.
     await subsReady
@@ -418,6 +442,8 @@ export function dispatch(
         tokenUsage.cacheReadTokens = 0
         tokenUsage.cacheCreate5m = 0
         tokenUsage.cacheCreate1h = 0
+        costInfo.costUsd = 0
+        costInfo.serviceTier = undefined
 
         let retryDelayMs = 0
         let shouldRetry = false
@@ -440,6 +466,8 @@ export function dispatch(
               tokenUsage.cacheReadTokens += evt.cachedTokens ?? 0
               tokenUsage.cacheCreate5m += evt.ephemeral5mInputTokens ?? 0
               tokenUsage.cacheCreate1h += evt.ephemeral1hInputTokens ?? 0
+              costInfo.costUsd += evt.costUsd ?? 0
+              if (evt.serviceTier !== undefined) costInfo.serviceTier = evt.serviceTier
             }
             if (evt.type === 'done' || evt.type === 'error' || evt.type === 'agent_init_failed') {
               if (evt.type === 'error' && evt.retryable && attempt < maxRetries) {
@@ -484,7 +512,7 @@ export function dispatch(
                   // never throw out of the pump
                 }
               }
-              await emitTerminalEnvelope(subagentId, input.agent, resolvedModel ?? input.model ?? 'claude-sonnet-4-6', input.effort, routeType, evt, tokenUsage, startedAt, input.parentContext, input.skillManifest)
+              await emitTerminalEnvelope(subagentId, input.agent, resolvedModel ?? input.model ?? 'claude-sonnet-4-6', input.effort, routeType, evt, tokenUsage, startedAt, input.parentContext, input.skillManifest, costInfo)
               break
             }
             let stored: ReturnType<typeof appendEvent>

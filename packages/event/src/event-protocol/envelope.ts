@@ -1,6 +1,6 @@
 import { ulid } from 'ulid'
 import type { AgentEvent, BurnRouteType, ModelEffort, ParentContext, SkillManifestEntry } from '@sanchaymittal/cnk-adapters'
-import { buildBurnSummary } from './burn.js'
+import { buildBurnSummary, type BurnCostEstimate } from './burn.js'
 import type { CEEnvelope } from './types.js'
 
 export type { ParentContext } from '@sanchaymittal/cnk-adapters'
@@ -26,6 +26,10 @@ export interface BuildTerminalArgs {
   skillManifest?: SkillManifestEntry[]
   sequence: number
   resultRef?: string
+  /** Real spend reported by the adapter's usage event, when available. See buildBurnSummary. */
+  costActual?: BurnCostEstimate
+  /** The adapter's tier is genuinely free (e.g. gemini free-oauth) — costActual of 0 is not an estimate. */
+  costActualIsFree?: boolean
 }
 
 const SUMMARY_LIMIT_CHARS = 2048
@@ -69,6 +73,8 @@ export function buildTerminalEnvelope(a: BuildTerminalArgs): CEEnvelope {
       terminalKind: terminal,
       wallMs: a.wallMs,
       tokenUsage: a.tokenUsage,
+      costActual: a.costActual,
+      costActualIsFree: a.costActualIsFree,
     }),
     wallMs: a.wallMs,
   }
