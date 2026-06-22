@@ -44,10 +44,19 @@ describe('adapter model catalog', () => {
   })
 
   it('routes opencode auto-selection to a free model that is available locally', () => {
-    expect(defaultModelForAdapter('opencode')).toBe('opencode/nemotron-3-super-free')
-    expect(resolveModelForEffort('opencode', 'low')).toBe('opencode/nemotron-3-super-free')
-    expect(resolveModelForEffort('opencode', 'medium')).toBe('opencode/nemotron-3-super-free')
-    expect(resolveModelForEffort('opencode', 'max')).toBe('opencode/nemotron-3-super-free')
+    expect(defaultModelForAdapter('opencode')).toBe('opencode/nemotron-3-ultra-free')
+    expect(resolveModelForEffort('opencode', 'low')).toBe('opencode/nemotron-3-ultra-free')
+    expect(resolveModelForEffort('opencode', 'medium')).toBe('opencode/nemotron-3-ultra-free')
+    expect(resolveModelForEffort('opencode', 'max')).toBe('opencode/nemotron-3-ultra-free')
+  })
+
+  it('keeps the opencode default provider-prefixed, supported, and off the retired model', () => {
+    const defaultModel = defaultModelForAdapter('opencode')
+    expect(defaultModel).toMatch(/^opencode\//)
+    expect(listModelsForAdapter('opencode').map((m) => m.id)).toContain(defaultModel)
+    expect(defaultModel).not.toBe('opencode/nemotron-3-super-free')
+    expect(getAdapter('opencode').supportedModels()).toContain(defaultModel)
+    expect(getAdapter('opencode').supportedModels()).not.toContain('opencode/nemotron-3-super-free')
   })
 
   it('manual model override always wins over effort routing', () => {

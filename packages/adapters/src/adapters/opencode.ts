@@ -54,15 +54,21 @@ export function permissionGates(
 // D7: DEFAULT_MODEL bumped from opencode/hy3-preview-free (retired, "Model not found")
 // to a currently available free zen-tier model.
 // 2026-05-25 smoke: opencode/minimax-m2.5-free is retired; nemotron-3-super-free works.
+// 2026-06-16 smoke: opencode/nemotron-3-super-free is retired ("Model not found");
+// nemotron-3-ultra-free works. This literal is a fallback only — catalog.ts's
+// BUILTIN_ADAPTER_MODEL_CATALOG (catalog-data.ts) is the source of truth that
+// dispatch actually resolves against (not imported here to avoid a circular
+// import: catalog.ts -> adapters/index.ts -> opencode.ts). Keep both in sync;
+// `cnk catalog` regenerates catalog-data.ts.
 // CI-allow-literal — adapter must pass provider/model strings to the SDK directly.
-const DEFAULT_MODEL = 'opencode/nemotron-3-super-free' // CI-allow-literal
+const DEFAULT_MODEL = 'opencode/nemotron-3-ultra-free' // CI-allow-literal
 
 // CI-allow-literal
 // D7: Updated model list. Free zen-tier first (no billing required), then paid/manual.
 // Source-of-truth catalog query: client.config.providers() — dynamic catalog is
 // out of scope; cnk maintains a curated stable set.
 const DEFAULT_SUPPORTED_MODELS = [
-  'opencode/nemotron-3-super-free', // CI-allow-literal — free zen tier, live-smoked 2026-05-25
+  'opencode/nemotron-3-ultra-free', // CI-allow-literal — free zen tier, live-smoked 2026-06-16 (super-free retired)
   'opencode/deepseek-v4-flash-free', // CI-allow-literal — free zen tier, timed out in 2026-05-25 smoke
   'opencode/minimax-m2.7',         // CI-allow-literal — paid zen
   'opencode/claude-sonnet-4-6',    // CI-allow-literal — paid zen / direct anthropic key

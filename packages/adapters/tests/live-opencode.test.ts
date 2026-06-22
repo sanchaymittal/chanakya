@@ -75,7 +75,7 @@ async function pollUntilTerminal(
 
 describeIfLive('tier-2 live opencode smoke', () => {
   it('dispatches a real opencode turn and writes the requested file', async () => {
-    // DEFAULT_MODEL = opencode/nemotron-3-super-free (free zen tier; no billing).
+    // DEFAULT_MODEL = opencode/nemotron-3-ultra-free (free zen tier; no billing).
     // Override via CNK_LIVE_OPENCODE_MODEL for paid models (e.g.
     // opencode/claude-sonnet-4-6, anthropic/claude-sonnet-4-6).
     const model = process.env.CNK_LIVE_OPENCODE_MODEL
