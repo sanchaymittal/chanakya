@@ -1,5 +1,7 @@
 # cnk
 
+[![npm](https://img.shields.io/npm/v/@sanchaymittal/cnk)](https://www.npmjs.com/package/@sanchaymittal/cnk) [![license: ISC](https://img.shields.io/npm/l/@sanchaymittal/cnk)](LICENSE)
+
 Run any coding agent as a subagent from any other coding agent.
 
 cnk lets Claude Code, Codex, Antigravity CLI, OpenCode, Aider, Cursor Agent, and
@@ -38,8 +40,7 @@ npm install -g @sanchaymittal/cnk
 cnk --help
 ```
 
-> Status: not yet published to npm. Until the first release, install from
-> source. The dev workspace links the same `cnk` binary:
+> Or install from source (development) — the dev workspace links the same `cnk` binary:
 >
 > ```bash
 > git clone https://github.com/sanchaymittal/chanakya && cd chanakya
