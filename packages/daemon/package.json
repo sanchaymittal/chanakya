@@ -1,6 +1,6 @@
 {
   "name": "@sanchaymittal/cnk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Cross-provider subagent relay CLI, daemon, and TUI",
   "license": "ISC",
   "repository": "github:sanchaymittal/chanakya",
@@ -42,10 +42,12 @@
     "@sanchaymittal/cnk-runtime",
     "@sanchaymittal/cnk-storage"
   ],
-  "dependencies": {
+  "optionalDependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.2.126",
     "@openai/codex-sdk": "^0.128.0",
-    "@opencode-ai/sdk": "^1.14.31",
+    "@opencode-ai/sdk": "^1.14.31"
+  },
+  "dependencies": {
     "@sanchaymittal/cnk-adapters": "0.1.0",
     "@sanchaymittal/cnk-client": "0.1.0",
     "@sanchaymittal/cnk-event": "0.1.0",
@@ -54,6 +56,7 @@
     "@opentui/core": "^0.2.6",
     "@opentui/react": "^0.2.6",
     "chokidar": "^4.0.3",
+    "cross-spawn": "^7.0.6",
     "react": "^19.2.0",
     "ulid": "^2.4.0",
     "uuid": "^11.0.0"
