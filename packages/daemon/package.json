@@ -1,6 +1,6 @@
 {
   "name": "@sanchaymittal/cnk",
-  "version": "0.2.0",
+  "version": "0.1.1",
   "description": "Cross-provider subagent relay CLI, daemon, and TUI",
   "license": "ISC",
   "repository": "github:sanchaymittal/chanakya",
