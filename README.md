@@ -40,6 +40,18 @@ npm install -g @sanchaymittal/cnk
 cnk --help
 ```
 
+The `claude`, `codex`, and `opencode` adapters drive their provider through an
+npm SDK; those SDKs are **optional dependencies** that install by default. For a
+much smaller footprint (≈60 MB vs ≈490 MB), skip them — the CLI-based adapters
+(gemini, aider, cursor, antigravity, …) need no SDK:
+
+```bash
+npm install -g @sanchaymittal/cnk --omit=optional
+```
+
+With `--omit=optional` the SDK-backed adapters report a clear error until you
+reinstall without the flag.
+
 > Or install from source (development) — the dev workspace links the same `cnk` binary:
 >
 > ```bash
