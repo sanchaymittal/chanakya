@@ -12,10 +12,11 @@ dist/
 .DS_Store
 .obsidian/
 .gemini/
+.hermes/
 graphify-out/
 mempalace.yaml
 entities.json
-GEMINI.md
+# CLAUDE.md + GEMINI.md are tracked symlinks to AGENTS.md (one contract for all agents)
 .claude/ralph-loop.local.md
 .claude/settings.local.json
 # docs/superpowers/ — removed, specs are committed
@@ -37,3 +38,4 @@ skills-lock.json
 !.agents/skills/cnk-expert-runner/SKILL.md
 !.agents/skills/cnk-harness-feedback/
 !.agents/skills/cnk-harness-feedback/SKILL.md
+.gstack/

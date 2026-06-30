@@ -1,7 +1,9 @@
 # AGENTS.md — cnk coding-agent contract
 
 This file is the single contract for AI coding agents working in this
-repository. It supersedes the deleted `CLAUDE.md` and `GEMINI.md`.
+repository. `CLAUDE.md` and `GEMINI.md` are symlinks to this file, so every
+harness — Claude Code, Codex, Gemini CLI, OpenCode, Cursor — loads one
+contract. Edit `AGENTS.md`; never fork the symlinks into separate content.
 
 ## Repo shape
 
@@ -194,11 +196,8 @@ Single-context repo: root `CONTEXT.md` plus `docs/adr/` for architectural decisi
 ## Subagent dispatch (this repo's own dogfood path)
 
 When working on cnk inside an agent harness, you can dispatch sibling
-subagents via cnk itself. Use the `cnk-subagents` skill when deciding whether
-to delegate, which adapter/model to use, and how to frame specialist prompts.
-This one skill is the repo's canonical CNK subagent path, including when
-another skill wants to spawn agents or when fan-out should go through CNK
-instead of provider-native subagent APIs.
+subagents via cnk itself — to delegate a bounded task, pick an adapter/model,
+or fan out through CNK instead of provider-native subagent APIs.
 
 From a parent harness (Claude Code, Codex, etc.), invoke cnk as a shell
 command — the host agent shells out to the `cnk` CLI; there is no MCP server.
@@ -241,7 +240,8 @@ See `packages/daemon/README.md` for the full CLI surface.
 - Don't re-introduce harness-wiring directories (`.claude-plugin/`,
   `.codex/`, `.opencode/`, `.ag/`). Users self-wire per
   `packages/daemon/README.md`.
-- Don't recreate `CLAUDE.md` or `GEMINI.md`. This file is the contract.
+- Don't fork `CLAUDE.md` or `GEMINI.md` into separate content — they are
+  symlinks to this file. Edit `AGENTS.md`.
 - Don't `npm publish` without an explicit decision recorded in a spec.
 - Don't add `_underscore`-prefixed fields to RPC inputs without stripping
   them at the trust boundary (see
