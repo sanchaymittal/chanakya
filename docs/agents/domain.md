@@ -4,8 +4,8 @@
 
 Read these files first when working on architecture or diagnosis:
 
-- `AGENTS.md`
 - `CONTEXT.md`
+- `AGENTS.md`
 - `docs/adr/` when architectural decisions exist or are added later
 
 Rules for using the domain docs:

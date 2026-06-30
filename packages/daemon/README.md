@@ -234,6 +234,40 @@ Default routing policy in the script:
 The script prints JSON so an orchestrator can consume it directly. A non-zero
 exit means at least one requested complexity tier had no working adapter route.
 
+## cnk-bench alpha
+
+`cnk-bench` is the measured-routing successor to the autonomous smoke. It runs
+task directories through real `cnk run`, verifies each task with `verify.sh`,
+records rows, and emits a per-class routing table. The alpha corpus intentionally
+contains only a hermetic seed task; treat its output as harness validation, not
+production routing policy.
+
+Build first, because the script imports compiled bench modules from `dist`:
+
+```bash
+npm run build --workspace @sanchaymittal/cnk
+```
+
+Safe no-provider smoke using the synthetic `mock` adapter:
+
+```bash
+cd packages/daemon
+CNK_BIN="$PWD/dist/bin.js" npm run bench -- \
+  --tasks bench/tasks \
+  --classes edit-localized \
+  --adapters mock \
+  --efforts low \
+  --n 1 \
+  --out-dir /tmp/cnk-bench
+```
+
+This writes `/tmp/cnk-bench/rows.jsonl` and
+`/tmp/cnk-bench/routing-table.json`, and also prints the routing table to
+stdout. Without `--out-dir`, the routing table defaults to
+`${CNK_HOME:-~/.cnk}/bench/routing-table.json`. For a live authenticated run,
+replace `mock` with adapters such as
+`codex,claude-code` and keep `CNK_BIN` pointed at the built local binary.
+
 ### cnk vs direct provider CLI
 
 cnk adds value when you need lifecycle supervision, push terminal delivery,

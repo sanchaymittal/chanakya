@@ -1,6 +1,7 @@
 # Issue Tracker
 
 `chanakya` tracks work in GitHub Issues for `https://github.com/sanchaymittal/chanakya`.
+External pull requests are not a triage surface — they are reviewed separately, not folded into the issue triage queue.
 
 Use these commands when you need to file or inspect work:
 

@@ -24,11 +24,16 @@
     "postpack": "node scripts/clean-bundle.mjs",
     "test": "bun --bun run vitest run",
     "smoke:autonomous": "node scripts/autonomous-smoke.mjs",
+    "bench": "node scripts/cnk-bench.mjs",
+    "bench:run": "node scripts/cnk-bench.mjs",
     "test:watch": "bun --bun run vitest"
   },
   "files": [
     "dist",
-    "schemas"
+    "schemas",
+    "scripts/cnk-bench.mjs",
+    "scripts/lib",
+    "bench/tasks"
   ],
   "bundledDependencies": [
     "@sanchaymittal/cnk-adapters",

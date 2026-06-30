@@ -1,0 +1,7 @@
+{
+  "id": "edit-localized-file-write",
+  "class": "edit-localized",
+  "effortHint": "low",
+  "timeoutMs": 1200000,
+  "intentTemplate": "Write the exact text 'hello cnk bench {{id}}' (no quotes, no trailing newline) to the absolute path {{workspace}}/out.txt. Verify by reading it back. Do not modify any other files. Do not commit. Do not create a PR."
+}
