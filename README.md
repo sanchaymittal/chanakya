@@ -1,230 +1,68 @@
 # cnk
 
-[![npm](https://img.shields.io/npm/v/@sanchaymittal/cnk)](https://www.npmjs.com/package/@sanchaymittal/cnk) [![license: ISC](https://img.shields.io/npm/l/@sanchaymittal/cnk)](LICENSE)
+Give a job from one coding agent to another, and get the answer back from one command.
 
-Run any coding agent as a subagent from any other coding agent.
+```bash
+cnk run --agent codex --format summary 'Review this diff. Worst problem first.'
+```
 
-cnk lets Claude Code, Codex, Antigravity CLI, OpenCode, Aider, Cursor Agent, and
-other coding-agent CLIs call each other through one daemon, one CLI, and one event stream. Use the harness you like; spend the model
-subscription that fits the task.
+Claude Code, Codex, Gemini CLI and the others each have their own login, their own way of starting and their own idea of what output looks like. cnk sits between them. The agent you're working in runs the command above, another agent does the job under its own login, and you get back a summary, a transcript, and an exit code that a script can use.
 
-## Why cnk
+The agent that asked doesn't keep checking whether the job is done, because every check costs tokens. It waits on one command, and cnk wakes it when the answer is there. If cnk itself dies in the middle of a job, it looks at its unfinished jobs when it starts again, and one whose process is gone shows up as failed instead of still running.
 
-Coding-agent tools are usually locked to one model family and one runtime. That
-is awkward when a task would be cheaper, faster, or higher quality in another
-agent.
+It's a pre-release (0.1.1, June 2026).
 
-cnk turns those agents into ephemeral subagents:
+## Try it without any accounts
 
-- dispatch one bounded task to another provider;
-- use that provider's native auth, memory, and subscription;
-- stream normalized events and transcripts;
-- get push completion through file or exec notify targets;
-- keep the parent harness in control of review, retries, and commits.
-
-Use it for cross-provider reviews, parallel investigations, implementation
-slices, test generation, model comparisons, and agent-harness integrations.
-
-The repository is named Chanakya after the strategist. The public tool is
-`cnk`: a short command for delegating bounded work to the right dedicated
-agent instead of forcing every task through one subscription or model family.
-
-## Quickstart
-
-cnk ships as a single self-contained npm package. One global install pulls in
-the daemon, CLI, TUI, and every bundled adapter — there are no
-separate `@sanchaymittal/cnk-*` packages to install.
+You need Node 20 and [Bun](https://bun.sh) 1.3 or newer.
 
 ```bash
 npm install -g @sanchaymittal/cnk
-cnk --help
+cnk run --agent mock --format text 'hello'
 ```
 
-The `claude`, `codex`, and `opencode` adapters drive their provider through an
-npm SDK; those SDKs are **optional dependencies** that install by default. For a
-much smaller footprint (≈60 MB vs ≈490 MB), skip them — the CLI-based adapters
-(gemini, aider, cursor, antigravity, …) need no SDK:
+`mock` is a pretend agent for checking the install. For a real one, install and sign in to that agent first, then use its name. If you only use agents that come as a command line tool, `npm install -g @sanchaymittal/cnk --omit=optional` skips the three large SDKs.
 
-```bash
-npm install -g @sanchaymittal/cnk --omit=optional
-```
+## Agents it can call
 
-With `--omit=optional` the SDK-backed adapters report a clear error until you
-reinstall without the flag.
-
-> Or install from source (development) — the dev workspace links the same `cnk` binary:
->
-> ```bash
-> git clone https://github.com/sanchaymittal/chanakya && cd chanakya
-> npm install && npm run build
-> npm link --workspace @sanchaymittal/cnk
-> ```
-
-Runtime requirements:
-
-- Bun >= 1.3 for the daemon and OpenTUI interface. The npm binary checks this
-  and prints a setup error if Bun is missing.
-- Node >= 20 for the CLI wrapper.
-- Provider CLIs/auth for whichever adapters you dispatch.
-
-Verify the install with zero credentials — the `mock` adapter needs no API keys:
-
-```bash
-cnk run --agent mock 'hello'
-```
-
-Run one subagent and return a compact result:
-
-```bash
-cnk run --agent codex --model gpt-5.5 --format summary \
-  'Review this repo README for launch clarity. Return the top 5 fixes.'
-```
-
-Use effort routing from the catalog instead of pinning a model:
-
-```bash
-cnk run --agent codex --effort max --format summary \
-  'Find correctness risks in this diff. Findings first.'
-```
-
-Fan out asynchronously and get pushed terminal events:
-
-```bash
-OUT="$(mktemp -t cnk-out.XXXXXX.jsonl)"
-cnk dispatch \
-  --agent antigravity \
-  --effort high \
-  --intent 'Map the adapter code paths. Do not edit files.' \
-  --notify-file "$OUT"
-```
-
-## Product Surfaces
-
-| Surface | Use it for |
+| What you can see while it works | Agents |
 |---|---|
-| `cnk run` | Blocking, scriptable subagent calls with useful exit codes |
-| `cnk dispatch` | Async fan-out with push terminal delivery |
-| `cnk` / `cnk tui` | Interactive OpenTUI interface with AgentPicker and LiveTail |
-| `cnk tail`, `cnk transcript`, `cnk usage` | Debugging, audit trails, and burn summaries |
+| Each tool it uses, and the result | `claude-code`, `codex`, `cursor`, `gemini`, `mimo`, `opencode` |
+| Only the text it prints | `aider`, `amp`, `antigravity`, `auggie`, `goose`, `openhands`, `qwen` |
 
-All surfaces proxy into the same daemon. Pick by caller ergonomics, not by
-capability.
+For Codex, some of those tool events are put together after the step has finished. What each agent does and doesn't report is written down in [`stream-contracts.ts`](packages/adapters/src/adapters/stream-contracts.ts).
 
-### Use cnk inside a coding agent
+## Commands
 
-cnk's primary use is embedded inside another coding agent. A host agent (Claude Code, Codex, etc.) shells out to `cnk run` / `cnk dispatch` to delegate a bounded task to a subagent running on a different model or provider — a second opinion, a cross-provider review, or a parallel implementation slice — then reconciles the result. There is no MCP server to wire; cnk is just a CLI. The `cnk-subagents` skill (`.agents/skills/cnk-subagents/SKILL.md`) is the canonical guidance for when and how to delegate.
+| Command | What it does |
+|---|---|
+| `cnk run` | Runs one job and waits for the answer |
+| `cnk dispatch` | Starts a job and tells you when it's done, through a file or a command you name |
+| `cnk` | Opens the terminal screen, to pick an agent and watch it work |
+| `cnk transcript`, `cnk usage` | Shows what an agent did, and the tokens it used where the agent reports them |
 
-## Adapters And Models
+`cnk run` exits with 0 when the job is done, 1 on an error, 124 on a timeout and 130 if you cancel it.
 
-Adapters today: `aider`, `amp`, `antigravity`, `auggie`, `claude-code`,
-`codex`, `cursor`, `gemini`, `goose`, `mimo`, `opencode`, `openhands`,
-`qwen`, plus `mock` for tests.
+## Before you point it at real code
 
-Event fidelity varies by adapter. SDK-backed adapters (`claude-code`,
-`codex`, `opencode`, `mimo`) and `gemini` stream structured tool-call and
-tool-result events. Headless CLI adapters (`aider`, `amp`, `antigravity`,
-`auggie`, `goose`, `openhands`, `qwen`) stream text output only — tool
-activity inside those agents is not visible to cnk. The per-adapter contract
-lives in
-[`packages/adapters/src/adapters/stream-contracts.ts`](./packages/adapters/src/adapters/stream-contracts.ts).
+Some of these agents are started with their approval questions turned off, since nobody is there to answer them. Run cnk in a folder you're willing to let them change, and read the transcript before you commit.
 
-The model catalog lives in
-[`packages/adapters/src/adapters/catalog.ts`](./packages/adapters/src/adapters/catalog.ts).
-That file is the source of truth for default models, effort routing, and
-manual-only model pins. The generated table is documented in
-[`docs/model-catalog.md`](./docs/model-catalog.md).
+Prompts, transcripts and usage are kept in `~/.cnk/` on your own machine, readable only by you. cnk holds no API keys. See [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md).
 
-Current expert/advisor default for high-reasoning work is:
+## How it got here
+
+It started in April 2026 as something much bigger, a framework that planned the work as well as running the agents. In May I dropped that and kept the part that passes a job across. An MCP server went too, in June. A coding agent can already run a shell command, so that's how it calls cnk.
+
+## Working on it
 
 ```bash
-cnk run --agent codex --model gpt-5.5 --format summary '...'
-```
-
-## Architecture
-
-cnk is daemon-first.
-
-- The daemon owns process lifecycle, adapter event streams, CloudEvents
-  terminal logs, append-only JSONL control-plane stores, and notification
-  delivery.
-- The CLI and TUI are thin clients over the same UDS-RPC daemon.
-- Adapter auth stays provider-native: `~/.claude/`, `~/.codex/`,
-  Antigravity/Gemini homes, and equivalent provider state. cnk does not hold
-  API keys.
-- Persistent state is JSONL under `~/.cnk/`; no SQLite control plane.
-
-For full daemon, adapter, and storage details, read
-[`packages/daemon/README.md`](./packages/daemon/README.md).
-
-## Security And Privacy
-
-cnk persists local run data under `~/.cnk/`, including prompts, working
-directories, adapter event streams, transcripts, terminal envelopes, usage
-metadata, and notification subscription state. Top-level state files are
-created with mode `0o600`; state directories are created with mode `0o700`.
-
-Provider CLIs may keep their own auth, memory, telemetry, and transcripts in
-their provider-specific home directories. Review each provider's settings if a
-run contains private code or prompts.
-
-Some adapters use unattended tool-approval modes so subagents can complete a
-bounded task without interactive prompts. Run cnk from a working directory you
-trust, review transcripts before committing changes, and pass stricter
-provider options where the underlying adapter supports them.
-
-Delete local cnk state with:
-
-```bash
-rm -rf ~/.cnk
-```
-
-Security reporting details are in [`SECURITY.md`](./SECURITY.md). Privacy
-details are in [`PRIVACY.md`](./PRIVACY.md).
-
-## Demo Plan
-
-Before public launch, record these assets:
-
-- 15-second hero GIF: Codex parent dispatches a Gemini/Codex subagent and gets
-  a clean summary.
-- 60-75 second terminal video: fan out review/investigation tasks, show TUI
-  LiveTail, terminal notification, transcript, and usage.
-- 2-5 minute narrated walkthrough: install, first run, and how the
-  model catalog chooses routes.
-
-The public launch checklist is in [`docs/launch.md`](./docs/launch.md).
-
-## Repo Layout
-
-```text
-packages/
-  adapters/        provider adapters and canonical model catalog
-  client/          daemon client helpers
-  daemon/          cnk daemon, CLI, and OpenTUI TUI
-  event/           CloudEvents-shaped event protocol and JSONL stores
-  notify/          cnk-notify exec subscriber transport
-  runtime/         runtime paths, daemon lifecycle, UDS RPC, singleton lock
-docs/
-  model-catalog.md generated adapter/model table
-  launch.md        public launch checklist
-```
-
-## Contributing
-
-```bash
+git clone https://github.com/sanchaymittal/chanakya
+cd chanakya
 npm install
 npm run build
 npm test
 ```
 
-See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for contribution flow,
-[`SECURITY.md`](./SECURITY.md) for auth/security notes, and
-[`AGENTS.md`](./AGENTS.md) for coding-agent conventions.
+One background process owns the agents and their logs. The command line and the terminal screen are both thin clients of it. [`packages/daemon/README.md`](packages/daemon/README.md) explains how that works, and [`docs/model-catalog.md`](docs/model-catalog.md) lists which model each agent uses by default.
 
-## Status
-
-cnk is pre-release software. The public launch checklist is tracked in
-[`docs/launch.md`](./docs/launch.md): demo assets, GitHub metadata, release
-tag, and seeded issues.
-
-ISC License.
+The repository is named after Chanakya, the strategist. ISC license.
